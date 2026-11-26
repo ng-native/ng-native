@@ -34,6 +34,7 @@ interface Tile {
       [contentInset]="inset()"
       [virtualListNumColumns]="columns()"
       [virtualListColumnGap]="columnGap()"
+      [virtualListFullLine]="fullLine()"
       (viewableItemsChanged)="viewable.set($event.viewable.map(indexOf))"
       (endReached)="ends.push($event.distanceFromEnd)"
       [style]="fill"
@@ -56,6 +57,7 @@ export class VirtualColumns {
   readonly columns = signal(3);
   readonly columnGap = signal(0);
   readonly sticky = signal<readonly number[]>([]);
+  readonly fullLine = signal<((tile: Tile, index: number) => boolean) | null>(null);
   readonly horizontal = signal(false);
   readonly windowSize = signal(5);
   readonly inset = signal<{ top?: number; bottom?: number } | undefined>(undefined);
@@ -103,6 +105,7 @@ function tiles(count: number): Tile[] {
       [items]="tiles"
       [itemHeight]="40"
       [virtualListNumColumns]="3"
+      [virtualListFullLine]="fullLine()"
       [style]="fill"
     >
       <ng-template virtualListSeparator let-index="leadingIndex" let-trailing="trailingItem"
@@ -118,5 +121,6 @@ function tiles(count: number): Tile[] {
 })
 export class VirtualColumnsSeparated {
   readonly tiles = tiles(6);
+  readonly fullLine = signal<((tile: Tile, index: number) => boolean) | null>(null);
   readonly fill = { flex: 1 };
 }

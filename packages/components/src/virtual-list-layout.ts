@@ -18,6 +18,11 @@ export interface VirtualListLayout {
    * column's props name the same keys, so moving between columns overwrites them all.
    */
   across(column: number, left: number, right: number): Record<string, unknown>;
+  /**
+   * What says a row takes a line to itself, as a sticky row does, such as a section's header or
+   * footer across a grid of its items, or null when nothing does.
+   */
+  readonly fullLineOf?: Signal<((item: unknown, index: number) => boolean) | null>;
 }
 
 export const VIRTUAL_LIST_LAYOUT = new InjectionToken<VirtualListLayout>(

@@ -186,13 +186,19 @@ interface AskedScroll<T> {
   send: () => void;
 }
 
+/** No row takes a line to itself but the sticky ones. */
+const noFullLine = (): boolean => false;
+
 /**
  * Items in columns: the line each item is on, and the first item of each line. A sticky row takes
- * a line to itself, so lines are not every `columns` items once there is one.
+ * a line to itself, as does a row the layout says is a full line, so lines are not every `columns`
+ * items once there is one.
  */
 interface Lines {
   readonly of: Int32Array;
   readonly starts: readonly number[];
+  /** 1 for a row with a line to itself. */
+  readonly alone: Uint8Array;
 }
 
 /** What the window is built from: the visible row and the edges of what is rendered. */
@@ -507,21 +513,25 @@ export class VirtualList<T> extends ScrollViewProps {
   private readonly lines = computed<Lines | null>(() => {
     const columns = this.columns();
     if (columns === 1) return null;
-    const count = this.items().length;
+    const items = this.items();
+    const count = items.length;
     const sticky = this.sticky.rows();
+    const fullLine = this.columnLayout?.fullLineOf?.() ?? noFullLine;
     const of = new Int32Array(count);
+    const alone = new Uint8Array(count);
     const starts: number[] = [];
     let column = columns;
     for (let i = 0; i < count; i++) {
-      const alone = sticky.has(i);
-      if (alone || column === columns) {
+      const own = sticky.has(i) || fullLine(items[i], i);
+      if (own || column === columns) {
         starts.push(i);
         column = 0;
       }
       of[i] = starts.length - 1;
-      column = alone ? columns : column + 1;
+      alone[i] = own ? 1 : 0;
+      column = own ? columns : column + 1;
     }
-    return { of, starts };
+    return { of, starts, alone };
   });
 
   /** The props across each column, built once per change of columns, gap or padding. */
@@ -537,7 +547,7 @@ export class VirtualList<T> extends ScrollViewProps {
   /** An item's insets across the axis: its column's, or the whole width's. */
   private acrossOf(index: number): Record<string, unknown> {
     const lines = this.lines();
-    if (!lines || this.sticky.rows().has(index)) return this.across();
+    if (!lines || lines.alone[index] === 1) return this.across();
     return this.columnAcross()[index - lines.starts[lines.of[index]!]!]!;
   }
 

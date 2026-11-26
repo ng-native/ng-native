@@ -361,6 +361,9 @@ Items fill a line from the leading edge, so the first column is on the right in 
 layout, and every column is the same width. A line is as tall as its tallest item, and the others
 on it stretch to that height. A sticky row takes a line to itself, so a month's header can pin
 across a whole grid while its photos scroll under it, which `SectionList` cannot do with columns.
+`[virtualListFullLine]` gives other rows a line to themselves the same way: a function of each
+item and its index, true for a row that spans the grid, such as a month's header that scrolls with
+its photos rather than pinning, or a footer under them. The row after it starts a new line.
 `contentPadding` insets the grid as it does rows. A separator template is drawn under each item but
 those on the last line, as wide as its column, with the first item of the next line as its
 `trailingItem`; `FlatList` draws one a line, given the line's items.

@@ -20,7 +20,8 @@ import { VIRTUAL_LIST_LAYOUT, type VirtualListLayout } from './virtual-list-layo
  * is the same as a plain list's. Items fill a line left to right, right to left in a
  * right-to-left layout, and every column is the same width. A line is as tall as its tallest item,
  * and its items stretch to it, as they do in FlatList's row. A sticky row takes a line to itself,
- * so a month's header pins across the whole grid.
+ * so a month's header pins across the whole grid. A row `virtualListFullLine` picks takes one too,
+ * such as a section's header that scrolls with the rest.
  *
  * Columns are for vertical lists with `itemHeight`, as FlatList's `numColumns` is vertical only.
  *
@@ -36,11 +37,15 @@ import { VIRTUAL_LIST_LAYOUT, type VirtualListLayout } from './virtual-list-layo
     { provide: VIRTUAL_LIST_LAYOUT, useExisting: forwardRef(() => VirtualListNumColumns) },
   ],
 })
-export class VirtualListNumColumns implements VirtualListLayout {
+export class VirtualListNumColumns<T = unknown> implements VirtualListLayout {
   /** Items to a line, as FlatList's `numColumns`. */
   readonly numColumns = input(1, { alias: 'virtualListNumColumns', transform: numberOr(1) });
   /** Space between one column and the next. `rowGap` on the list spaces the lines. */
   readonly columnGap = input(0, { alias: 'virtualListColumnGap', transform: numberOr(0) });
+  /** Whether a row takes a line to itself, given each item and its index. */
+  readonly fullLine = input<((item: T, index: number) => boolean) | null | undefined>(undefined, {
+    alias: 'virtualListFullLine',
+  });
 
   // Looked up once the list exists: the list injects this directive while it is being made.
   private readonly injector = inject(Injector);
@@ -48,6 +53,11 @@ export class VirtualListNumColumns implements VirtualListLayout {
   readonly columns = computed(() => {
     const columns = this.numColumns();
     return Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1;
+  });
+
+  readonly fullLineOf = computed(() => {
+    const fullLine = this.fullLine();
+    return fullLine ? (item: unknown, index: number) => fullLine(item as T, index) : null;
   });
 
   constructor() {
