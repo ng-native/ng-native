@@ -1,7 +1,9 @@
 # My Angular Native desktop app
 
-A native macOS and Linux app in Angular, created from `@ng-native/template-desktop`: real AppKit
-views on a Mac and real GTK views on Linux, a sidebar and a menu bar, and no web view.
+A native macOS, Linux and Windows app in Angular, created from `@ng-native/template-desktop`: real
+AppKit views on a Mac and real GTK views on Linux, a sidebar and a menu bar, and no web view. The
+Windows host, with WinUI 3 views, is in alpha: it does not yet have menus or packaging, so see
+https://ng-native.com/guide/desktop-windows before you count on it.
 
 Expo is your build tool here, not your runtime. Its CLI, config, autolinking and Metro build the
 app, and none of Expo ships in it: the `@ng-native/desktop` host runs it.
@@ -10,6 +12,7 @@ app, and none of Expo ships in it: the `@ng-native/desktop` host runs it.
 npm start          # Metro, the dev server the app loads from; leave it running
 npm run macos      # on a Mac: builds the desktop host and opens the app, with Fast Refresh
 npm run linux      # on Linux: the same, in GTK
+npm run windows    # on Windows: the same, in WinUI 3 (alpha)
 npm test           # the example test in src/app/app.test.ts, in Node with no app window
 npm run typecheck
 npm run package    # dist/macos/my-app.app, or dist/linux/ on Linux
@@ -29,7 +32,7 @@ The `linux` project runs the debug host `npm run linux` uses. On a Mac it runs t
 host for the Mac's architecture in the `ngn-el9` image, which you build once with Docker or Colima:
 `docker build -t ngn-el9 node_modules/@ng-native/desktop/native/docker`.
 
-`npm test` runs the two Node projects, `node-macos` and `node-linux`, alone.
+`npm test` runs the three Node projects, `node-macos`, `node-linux` and `node-windows`, alone.
 
 `npm run macos` uses the prebuilt debug desktop host, with React Native's debugger, published for
 the app's React Native version when the app links no native code of its own and its host libraries

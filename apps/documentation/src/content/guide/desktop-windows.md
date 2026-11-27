@@ -1,0 +1,97 @@
+---
+title: Build for Windows
+summary: The same Angular app as a native Windows app with WinUI 3 views, in an alpha host.
+---
+
+# Build for Windows
+
+An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by the
+[desktop host](/packages/desktop), React Native's C++ core and Hermes, with no web view.
+
+The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
+draws a first screen of views, text and images, scrolls, and takes the pointer. It does not yet
+have menus, more than one window, packaging, or most of the desktop host's modules, which the
+pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+
+## Start
+
+The desktop template lists Windows beside macOS and Linux:
+
+```sh
+npx create-expo-app@latest my-app --template @ng-native/template-desktop
+cd my-app
+npm start            # the dev server, in one terminal
+npm run windows      # on Windows: builds the host the first time, then opens the app
+```
+
+`npm run windows` is `ng-native-desktop run --os windows`, and it runs on Windows only. On another
+OS it stops before it fetches or builds anything.
+
+To add Windows to an app you have, add `windows` to `expo.platforms` in `app.json`, set
+`expo.experiments.outOfTreePlatforms` to `true`, and add the script
+`"windows": "ng-native-desktop run --os windows"` to `package.json`. See
+[Desktop setup](/packages/desktop#setup), which also covers Nx and the Angular CLI.
+`npx expo export -p windows` is refused by Expo until `app.config.js` calls `registerWindows` from
+`@ng-native/metro/windows.cjs`:
+
+```js
+// app.config.js
+require('@ng-native/metro/windows.cjs').registerWindows(__dirname);
+module.exports = ({ config }) => config;
+```
+
+`npm start` and `npm run windows` do not need it.
+
+## What runs where
+
+The host needs Windows 10 version 1809 or later, on x64 or arm64. It asks Windows for UTF-8 as its
+code page, which takes version 1903, so on an older one a path or an argument that is not ASCII can
+go wrong.
+
+The host carries the Windows App SDK's runtime beside its executable, and links the C runtime
+statically, so a machine needs neither installed to run it.
+
+## Build the host from source
+
+There is no prebuilt Windows host, so `npm run windows` builds one from source: React Native,
+Hermes and libcurl compile, which takes a long time on the first run. Later runs reuse it, in
+`%LOCALAPPDATA%\ng-native\desktop`, or in `NGN_DESKTOP_CACHE` when that is set. The build needs:
+
+| Tool                            | Notes                                                  |
+| ------------------------------- | ------------------------------------------------------ |
+| Visual Studio 2022, Build Tools | with "Desktop development with C++"                    |
+| clang-cl and lld-link           | Visual Studio's "C++ Clang tools for Windows", or LLVM |
+| CMake                           | 3.25 or later, on `PATH`                               |
+| Ninja                           | on `PATH`                                              |
+| Git                             | on `PATH`: the pinned sources are fetched with it      |
+
+`NGN_LLVM` names the directory of the LLVM to use. Without it the build takes the `clang-cl` on
+`PATH`, then Visual Studio's, then the one in `%ProgramFiles%\LLVM`. Nothing needs Bash.
+
+## Test it
+
+`render(X, { os: 'windows' })` renders a component as on Windows, with recording fakes of the
+windows, menus and tray, and the desktop template's `node-windows` project resolves `.windows`
+files. `npm test` runs it. The fakes answer for parts the Windows host does not have yet, so a
+passing test does not show that a feature works in the host. There is no in-app test project for
+Windows yet.
+
+## Package the app
+
+`ng-native-desktop package` does not make Windows packages yet: `--os` takes `macos` or `linux`.
+On Windows, `npm run package` stops, because without `--os` it packages for macOS.
+
+## What differs on Windows
+
+- **The OS.** The `OS` token and `Platform.OS` are `'windows'`, `DESKTOP` is true and `APPLE` is
+  false.
+- **Files.** A Windows build resolves `.windows`, then `.ios`, then `.native` files, and
+  `Platform.select` answers from `windows`, then `ios`, `native` and `default`.
+- **Styles.** The root has the `platform-windows` class, so
+  `:host-context(.platform-windows)` styles a component for Windows. Tailwind has no `windows:`
+  variant yet, and its `desktop:` and `native:` variants do not match on Windows.
+- **Expo modules.** The services in `@ng-native/expo` are not connected to the Windows host yet.
+- **Intl.** Hermes is built without `Intl`, as on Linux, and `import 'expo'` installs polyfills with
+  English data. See [Localization](/guide/localization-formatting).
+- **Network.** HTTP requests use HTTP/1.1, not yet HTTP/2, over Windows' own TLS and certificate
+  store.

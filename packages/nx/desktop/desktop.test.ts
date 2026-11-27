@@ -47,11 +47,11 @@ const run = (tree: Tree, project = 'mobile') =>
   desktop(tree, { project, skipFormat: true, skipInstall: true });
 
 describe('the desktop generator', () => {
-  it('lists macos and linux with the out-of-tree platforms flag and the config plugin', async () => {
+  it('lists the desktop OSes with the out-of-tree platforms flag and the config plugin', async () => {
     const tree = await app();
     await run(tree);
     const { expo } = readJson(tree, 'apps/mobile/app.json');
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     assert.equal(expo.experiments.outOfTreePlatforms, true);
     assert.deepEqual(expo.plugins, ['@ng-native/metro', '@ng-native/desktop']);
   });
@@ -64,13 +64,14 @@ describe('the desktop generator', () => {
     assert.equal(dependencies['@ng-native/desktop'], require('../package.json').version);
   });
 
-  it('adds macos, linux and package targets that run ng-native-desktop in the app', async () => {
+  it('adds macos, linux, windows and package targets that run ng-native-desktop in the app', async () => {
     const tree = await app();
     await run(tree);
     const { targets } = readProjectConfiguration(tree, 'mobile');
     for (const [os, command] of [
       ['macos', 'ng-native-desktop run'],
       ['linux', 'ng-native-desktop run --os linux'],
+      ['windows', 'ng-native-desktop run --os windows'],
     ] as const) {
       assert.deepEqual(targets![os], {
         executor: 'nx:run-commands',
@@ -91,6 +92,10 @@ describe('the desktop generator', () => {
     const { targets } = readProjectConfiguration(tree, 'second');
     assert.equal(targets!['macos'].options.command, 'ng-native-desktop run --port 8082');
     assert.equal(targets!['linux'].options.command, 'ng-native-desktop run --os linux --port 8082');
+    assert.equal(
+      targets!['windows'].options.command,
+      'ng-native-desktop run --os windows --port 8082',
+    );
   });
 
   it('loads from a port its start target names in commands, as a string or an object', async () => {
@@ -117,7 +122,7 @@ describe('the desktop generator', () => {
     assert.ok(ignore.startsWith(native.GITIGNORE), 'keeps what was there');
   });
 
-  it('adds linux to an app that already runs on macOS, and keeps what it has', async () => {
+  it('adds linux and windows to an app that already runs on macOS, and keeps what it has', async () => {
     const tree = await app();
     // What an earlier release of this generator wrote: macos alone, and its ignore rule.
     updateJson(tree, 'apps/mobile/app.json', ({ expo }) => ({
@@ -136,11 +141,12 @@ describe('the desktop generator', () => {
     await run(tree);
 
     const { expo } = readJson(tree, 'apps/mobile/app.json');
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     assert.deepEqual(expo.experiments, { typedRoutes: true, outOfTreePlatforms: true });
     const { targets } = readProjectConfiguration(tree, 'mobile');
     assert.deepEqual(targets!['macos'], macos, 'keeps its own macos target');
     assert.equal(targets!['linux'].options.command, 'ng-native-desktop run --os linux');
+    assert.equal(targets!['windows'].options.command, 'ng-native-desktop run --os windows');
     assert.match(tree.read('apps/mobile/.gitignore', 'utf-8')!, /^\/dist\/linux$/m);
   });
 

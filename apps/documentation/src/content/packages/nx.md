@@ -271,11 +271,11 @@ for any native module.
 nx g @ng-native/nx:desktop mobile
 ```
 
-This adds macOS and Linux to an app, as
+This adds macOS, Linux and Windows (alpha) to an app, as
 [the Angular CLI's `desktop` schematic](/packages/schematics#macos-and-linux) does, with
-`@ng-native/desktop` where the app's dependencies go, and three targets: `nx run mobile:macos`,
-`nx run mobile:linux` and `nx run mobile:package`. `macos` and `linux` load the app from the dev
-server `nx start` runs, on the app's own port. `package` passes on what follows it, so
+`@ng-native/desktop` where the app's dependencies go, and four targets: `nx run mobile:macos`,
+`nx run mobile:linux`, `nx run mobile:windows` and `nx run mobile:package`. `macos`, `linux` and
+`windows` load the app from the dev server `nx start` runs, on the app's own port. `package` passes on what follows it, so
 `nx run mobile:package --format dmg` makes the `.dmg`, `--format mas` the Mac App Store package,
 and `nx run mobile:package --os linux --format deb --maintainer "Ada Lovelace <ada@example.com>"` a
 `.deb` from a Mac. See [`@ng-native/desktop`](/packages/desktop) for the commands and the plugin
@@ -313,7 +313,8 @@ Nx does not check, and tags change nothing.
 In Nx, a desktop-only app is also added to the `exclude` list of `@nx/expo`'s plugin in `nx.json`,
 with `export` and `install` written in its `project.json`, so it has no `run-ios`, `run-android`,
 `prebuild` or EAS targets until [`nx g @ng-native/nx:mobile`](#ios-and-android) adds iOS and
-Android back. Its `test` target runs `vitest run --project node-macos --project node-linux`.
+Android back. Its `test` target runs
+`vitest run --project node-macos --project node-linux --project node-windows`.
 `nx g @ng-native/nx:init --desktopOnly`, the generator `nx add` runs, makes it the default of every
 app generated in the workspace, in `nx.json`.
 

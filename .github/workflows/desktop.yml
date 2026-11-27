@@ -342,6 +342,40 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.key }}-${{ github.run_id }}
 
+  # Windows: the core and its tests through the Node build entry point (scripts/build.mjs), then the
+  # WinUI host, with clang-cl (the runner's LLVM) over Visual Studio's MSVC headers and the Windows
+  # SDK. The cache sits at a short path: Windows paths stop at 260 characters.
+  host-windows:
+    needs: changes
+    if: >-
+      !cancelled() && github.event.pull_request.draft != true &&
+      (github.event_name == 'workflow_dispatch' ||
+      ((github.event_name == 'push' || github.event_name == 'pull_request') &&
+      (needs.changes.outputs.desktop-core != 'false')))
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      NGN_DESKTOP_CACHE: C:\ngn
+      NGN_LLVM: C:\Program Files\LLVM
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/cache@v6
+        with:
+          path: C:\ngn\*\src
+          key: desktop-src-${{ runner.os }}-${{ hashFiles('packages/desktop/native/scripts/fetch.sh', 'packages/desktop/native/scripts/fetch.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build the core and run its tests on the fake backend
+        working-directory: packages/desktop
+        shell: bash
+        run: node native/scripts/build.mjs --backend none --test
+
+      - name: Build the WinUI host
+        working-directory: packages/desktop
+        shell: bash
+        run: node native/scripts/build.mjs --backend winui --no-tests
+
   host-macos:
     needs: changes
     if: >-

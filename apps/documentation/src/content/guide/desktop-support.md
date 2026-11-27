@@ -16,5 +16,8 @@ The desktop APIs and macOS inputs, and what each does on every OS.
 
 <!-- os-support -->
 
+The table has no Windows column: the Windows host is in alpha, and [Build for
+Windows](/guide/desktop-windows) says what it does so far.
+
 Each service's own page says the same for that service. The services from `@ng-native/expo` work
 on macOS through the desktop host where their pages say so.

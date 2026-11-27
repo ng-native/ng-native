@@ -22,8 +22,8 @@ The operating system an app runs on: iOS, Android, macOS, Windows, Linux, or the
 _Avoid_: platform, target, device
 
 **Desktop**:
-macOS, Windows and Linux as a family, set against iOS and Android. macOS is the one desktop OS
-ng-native runs on.
+macOS, Windows and Linux as a family, set against iOS and Android. ng-native runs on all three,
+on Windows in alpha.
 _Avoid_: computer, PC, Mac when every desktop OS is meant
 
 **Desktop host**:

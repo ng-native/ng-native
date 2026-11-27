@@ -67,7 +67,7 @@ describe('the generated app', () => {
     // Not in the device projects, which compile nothing of the app's.
     assert.equal(config.match(/tsconfigPaths/g)?.length, 1);
     const desktop = native.vitestConfig(true, 'desktop', true);
-    assert.equal(desktop.match(/resolve: \{ tsconfigPaths: true \}/g)?.length, 2);
+    assert.equal(desktop.match(/resolve: \{ tsconfigPaths: true \}/g)?.length, 3);
   });
 
   it('leaves the aliases to Vite from Vite 8, or a Vitest that takes it where Vite is not listed', () => {
@@ -109,9 +109,9 @@ describe('the generated app', () => {
     assert.match(config, /plugins: \[tsconfigPaths\(\), ngNative\(\)\],/);
   });
 
-  it("resolves the aliases in each of the desktop template's Node projects, macos and linux", () => {
+  it("resolves the aliases in each of the desktop template's Node projects, one for each OS", () => {
     const config = native.vitestConfig(true, 'desktop');
-    for (const os of ['macos', 'linux']) {
+    for (const os of ['macos', 'linux', 'windows']) {
       assert.match(
         config,
         new RegExp(`plugins: \\[tsconfigPaths\\(\\), ngNative\\(\\{ os: '${os}' \\}\\)\\]`),
@@ -290,12 +290,14 @@ describe('the generated app', () => {
     assert.deepEqual(JSON.parse(native.appJson('mobile')).expo.plugins, ['@ng-native/metro']);
   });
 
-  it('turns on the same flag and plugin for linux alone, which is a desktop OS as macos is', () => {
-    const { expo } = JSON.parse(native.appJson('mobile', undefined, ['ios', 'android', 'linux']));
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'linux']);
-    assert.deepEqual(expo.experiments, { outOfTreePlatforms: true });
-    assert.deepEqual(expo.plugins, ['@ng-native/metro', '@ng-native/desktop']);
-  });
+  for (const os of ['linux', 'windows']) {
+    it(`turns on the same flag and plugin for ${os} alone, which is a desktop OS as macos is`, () => {
+      const { expo } = JSON.parse(native.appJson('mobile', undefined, ['ios', 'android', os]));
+      assert.deepEqual(expo.platforms, ['ios', 'android', os]);
+      assert.deepEqual(expo.experiments, { outOfTreePlatforms: true });
+      assert.deepEqual(expo.plugins, ['@ng-native/metro', '@ng-native/desktop']);
+    });
+  }
 
   it('writes a desktop-only app.json with no phone settings, keeping the bundle identifier', () => {
     const { expo } = JSON.parse(native.appJson('@org/notes', 'com.org.notes', ['macos', 'linux']));
@@ -337,7 +339,7 @@ describe('the generated desktop-only app', () => {
   });
 
   it("writes the desktop template's app.json, with the app's name and bundle identifier", () => {
-    const { expo } = JSON.parse(native.appJson('notes', 'com.acme.notes', ['macos', 'linux']));
+    const { expo } = JSON.parse(native.appJson('notes', 'com.acme.notes', native.DESKTOP_OSES));
     const theirs = JSON.parse(desktopFile('app.json')).expo;
     for (const key of ['version', 'platforms', 'experiments', 'userInterfaceStyle', 'extra']) {
       assert.deepEqual(expo[key], theirs[key], key);
@@ -353,24 +355,30 @@ describe('withDesktop', () => {
       experiments: { typedRoutes: true },
       plugins: ['@ng-native/metro', ['expo-camera', {}]],
     });
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     assert.deepEqual(expo.experiments, { typedRoutes: true, outOfTreePlatforms: true });
     assert.deepEqual(expo.plugins, ['@ng-native/metro', ['expo-camera', {}], '@ng-native/desktop']);
   });
 
   it("keeps Expo's default iOS and Android where the config names no platforms", () => {
-    assert.deepEqual(native.withDesktop({}).platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(native.withDesktop({}).platforms, [
+      'ios',
+      'android',
+      'macos',
+      'linux',
+      'windows',
+    ]);
   });
 
-  it('adds linux to a config that has macos alone, and only the OSes asked for', () => {
+  it('adds linux and windows to a config that has macos alone, and only the OSes asked for', () => {
     const mac = native.withDesktop({ platforms: ['macos'] }, ['macos']);
     assert.deepEqual(mac.platforms, ['macos']);
-    assert.deepEqual(native.withDesktop(mac).platforms, ['macos', 'linux']);
+    assert.deepEqual(native.withDesktop(mac).platforms, ['macos', 'linux', 'windows']);
   });
 
   it('changes nothing the second time, and keeps the options of a plugin entry', () => {
     const entry = ['@ng-native/desktop', { deny: ['x'] }];
-    const once = native.withDesktop({ platforms: ['macos', 'linux'], plugins: [entry] });
+    const once = native.withDesktop({ platforms: ['macos', 'linux', 'windows'], plugins: [entry] });
     assert.deepEqual(native.withDesktop(once), once);
     assert.deepEqual(once.plugins, [entry]);
   });
@@ -381,9 +389,12 @@ describe('withDesktop', () => {
     assert.deepEqual(native.DESKTOP_SCRIPTS, {
       macos: 'ng-native-desktop run',
       linux: 'ng-native-desktop run --os linux',
+      windows: 'ng-native-desktop run --os windows',
       package: 'ng-native-desktop package',
     });
     assert.match(native.DESKTOP_GITIGNORE, /^\/dist\/macos$\n^\/dist\/linux$/m);
+    // Nothing packages for Windows yet, so there is nothing of its to ignore.
+    assert.doesNotMatch(native.DESKTOP_GITIGNORE, /windows/);
   });
 });
 

@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This is an Angular app rendering real native macOS (AppKit) and Linux (GTK) views with
-[Angular Native](https://ng-native.com): Angular components on React Native's Fabric renderer, in
-the `@ng-native/desktop` host. Expo is the build tool (CLI, config, autolinking, Metro), not the
+This is an Angular app rendering real native macOS (AppKit), Linux (GTK) and, in alpha, Windows
+(WinUI 3) views with [Angular Native](https://ng-native.com): Angular components on React Native's
+Fabric renderer, in the `@ng-native/desktop` host. Expo is the build tool (CLI, config, autolinking, Metro), not the
 runtime. It is not a web app, not Electron and not React: there is no DOM, no web view and no JSX.
 
 The whole documentation, for reading before a change: https://ng-native.com/llms-full.txt. An
@@ -18,6 +18,7 @@ browser-only parts do not: there is no `NgOptimizedImage` (use `<image>`), and n
 npm start           # Metro, the dev server the app loads from
 npm run macos       # on a Mac: builds the desktop host (the first time) and opens the app from Metro
 npm run linux       # on Linux: the same, in GTK
+npm run windows     # on Windows: the same, in WinUI 3 (alpha: no menus or packaging yet)
 npm test            # Vitest, in Node against a fake native layer: no app window needed
 npx vitest --project macos   # tests in src/**/*.device.ts, inside the running app, which it
                              # starts, with its own Metro

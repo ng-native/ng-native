@@ -12,7 +12,7 @@ Linux adds: setting up, testing from a Mac, and packaging.
 
 ## Start
 
-The desktop template runs on both desktop OSes:
+The desktop template runs on Linux as on macOS:
 
 ```sh
 npx create-expo-app@latest my-app --template @ng-native/template-desktop

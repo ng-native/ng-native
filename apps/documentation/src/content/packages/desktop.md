@@ -8,7 +8,9 @@ summary: The macOS and Linux hosts and the command that builds, runs and package
 `@ng-native/desktop` is the desktop host, for macOS and for Linux: React Native's C++ core and
 Hermes, mounting an app's views into AppKit on a Mac and into GTK 4 and libadwaita on Linux, and the
 `ng-native-desktop` command that builds the host and runs the app in it. You install the package and
-never import it. [Build for Linux](/guide/desktop-linux) is the guide for the Linux half.
+never import it. [Build for Linux](/guide/desktop-linux) is the guide for the Linux half. A WinUI 3
+host for Windows is in alpha: this page and the ones under it describe macOS and Linux, and [Build
+for Windows](/guide/desktop-windows) says what Windows does so far.
 
 How the host draws an app, and what it does with each part of it, is on the pages under this one:
 [Views and controls](/packages/desktop/views),
@@ -27,7 +29,8 @@ An app made from the desktop template has it already. To add macOS to an app:
 npx expo install @ng-native/desktop
 ```
 
-Then, in `app.json`, add `macos` (and `linux`, for Linux) to `expo.platforms`, set
+Then, in `app.json`, add `macos` (and `linux` for Linux, `windows` for Windows) to
+`expo.platforms`, set
 `expo.experiments.outOfTreePlatforms` to
 `true` (without it Expo drops `macos` from every bundle and export, and says nothing), add
 `@ng-native/desktop` to `expo.plugins`, and add these scripts to `package.json`:
@@ -37,13 +40,14 @@ Then, in `app.json`, add `macos` (and `linux`, for Linux) to `expo.platforms`, s
   "scripts": {
     "macos": "ng-native-desktop run",
     "linux": "ng-native-desktop run --os linux",
+    "windows": "ng-native-desktop run --os windows",
     "package": "ng-native-desktop package"
   }
 }
 ```
 
-In an Nx workspace, `nx g @ng-native/nx:desktop <app>` does all of this, for macOS and Linux, and in
-an Angular CLI workspace `ng generate @ng-native/schematics:desktop <app>` does. See
+In an Nx workspace, `nx g @ng-native/nx:desktop <app>` does all of this, for macOS, Linux and
+Windows, and in an Angular CLI workspace `ng generate @ng-native/schematics:desktop <app>` does. See
 [Nx](/packages/nx#macos-and-linux) and [Angular CLI](/packages/schematics#macos-and-linux).
 
 ## Run the app
@@ -65,7 +69,7 @@ options:
 
 | Option            | What it does                                              |
 | ----------------- | --------------------------------------------------------- |
-| `--os <os>`       | `macos` or `linux`. Default: this machine's OS.           |
+| `--os <os>`       | `macos`, `linux` or `windows`. Default: this machine's.   |
 | `--module <name>` | The registered app to start. Default `main`.              |
 | `--port <port>`   | The dev server's port. Default `8081`.                    |
 | `--url <link>`    | A link to open the app on, as `Linking`'s initial URL.    |
@@ -113,6 +117,12 @@ host offers it to GTK as the windows' default icon. GNOME on Wayland takes a win
 from the installed desktop entry, so a dev run there shows the app id and a generic icon unless an
 installed package of the same app id supplies one.
 
+### On Windows
+
+`npm run windows` (`ng-native-desktop run --os windows`) runs the app in the WinUI 3 host, which is
+in alpha, on Windows only, and builds it from source the first time. [Build for
+Windows](/guide/desktop-windows#build-the-host-from-source) lists the tools the build needs.
+
 ## Package the app
 
 ```sh
@@ -127,7 +137,7 @@ Packaging needs full Xcode, which compiles the app icon (an image, or an Icon Co
 the Command Line Tools cannot, and the command says so before it builds anything. `--output`
 puts the packages somewhere other than `dist/macos`, and `--arch x64` or `--arch arm64` cuts the
 universal build to one architecture. `--os` defaults to the machine's own, so on Linux `npm run
-package` makes a Linux package and `--os macos` a Mac one.
+package` makes a Linux package and `--os macos` a Mac one. There are no Windows packages yet.
 
 - **`app`** is signed ad hoc, for this Mac and for testing. With no `ios.bundleIdentifier` it gets
   one made from the slug.

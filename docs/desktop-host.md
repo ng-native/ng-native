@@ -151,6 +151,17 @@ author needs is on the documentation site, under [Desktop](https://ng-native.com
   StatusNotifierWatcher runs at launch, and the Dock's always is. The badge count goes out as the
   `com.canonical.Unity.LauncherEntry` `Update` signal (`launcher-badge.h`), as the
   notification centre's `showBadge`.
+- `native/winui`: the WinUI 3 backend and the `ngn-windows` binary, in alpha, built against the
+  Windows App SDK 2.7 and carrying its runtime self-contained: the runtime's files go beside the
+  executable and its WinRT classes into the executable's manifest
+  (`scripts/winappsdk-payload.mjs`). Each view is a `Canvas` that places its children where Yoga laid
+  them out, over a `Border` drawing the box the core describes. A Paragraph's text is a DirectWrite
+  layout drawn into a Direct2D surface that an `Image` shows, a ScrollView is a `ScrollViewer`, and
+  the pointer goes from each surface's root to the core's input dispatcher. HTTP and WebSocket are
+  the core's libcurl client. The core's Windows halves are `core/src/windows-launcher.cpp` and
+  `core/src/crash-report-windows.cpp`, and every executable embeds
+  `cmake/windows/utf8.manifest`: a UTF-8 code page (Windows 10 1903 and later), long paths and
+  per-monitor DPI awareness.
 - `native/scripts`: fetching the pinned sources, building Hermes and building the host.
   `NGN_DESKTOP_CACHE` moves the cache and `NGN_JOBS` caps parallel compiles. `build.sh --library
   <dir>` compiles a library's component codegen and its own C++ in, as React Native's Android
@@ -164,6 +175,39 @@ author needs is on the documentation site, under [Desktop](https://ng-native.com
 pnpm --filter @ng-native/desktop test:native   # the core and its tests, no Hermes, any OS
 pnpm --filter @ng-native/desktop build:host     # the macOS host
 ```
+
+### Windows
+
+Windows builds through `native/scripts/build.mjs`, a Node entry point that needs no bash; macOS and
+Linux still build with `build.sh`.
+
+```sh
+node packages/desktop/native/scripts/build.mjs <node_modules/react-native>        # ngn-windows
+node packages/desktop/native/scripts/build.mjs <node_modules/react-native> --backend none --test
+```
+
+It takes `--backend winui|none`, `--runtime`, `--arch x64|arm64`, `--debug`, `--release`, `--test`,
+`--no-tests`, `--build-dir` and `--library`, and prints the build folder, which is under
+`%LOCALAPPDATA%
+g-nativedesktop` or `NGN_DESKTOP_CACHE`. Folder names there are short, and
+React Native is reached through a junction in the cache, since Windows paths stop at 260
+characters. The compiler is clang-cl with lld-link on the MSVC ABI, from `NGN_LLVM`, `PATH`, Visual
+Studio's Clang component or `%ProgramFiles%LLVM`, over the headers and libraries of Visual
+Studio's "Desktop development with C++" and the Windows SDK, whose environment it takes from
+`vcvarsall`. The C runtime is linked statically. It needs CMake 3.25 or later, Ninja and Git.
+`NGN_JOBS` caps parallel compiles and `NGN_KEEP_GOING` builds on past a failed step.
+
+`fetch.mjs` fetches the sources `fetch.sh` does, reading its pins from `fetch.sh` so the two cannot
+disagree, and pins what only Windows needs itself, each by SHA-256: the SQLite amalgamation and
+zlib, which are compiled in, curl as a zip of the same release (Windows' `tar` reads no xz),
+python.org's embeddable Python, which Hermes's build runs, and the NuGet packages of the Windows App
+SDK, C++/WinRT and WebView2. C++/WinRT's projection is generated into the build folder as CMake
+configures. `build-hermes.mjs` builds Hermes with the debugger and Windows' own ICU
+(`HERMES_ENABLE_WIN10_ICU_FALLBACK`), so no ICU is compiled, and without `Intl`, as on Linux.
+curl's TLS is Schannel, with the system's certificate store, and it is built without HTTP/2 for now.
+No prebuilt Windows host is published.
+
+### Linux
 
 On Linux, `build.sh --backend gtk` builds `ngn-linux` over the core, Hermes and the runtime half,
 and `--test` runs the core, runtime and GTK view tests (`ngn_gtk_tests`, which need a display:

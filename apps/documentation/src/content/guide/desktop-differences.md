@@ -19,6 +19,9 @@ for `macos`; a `macos` key does not answer on Linux. React Native's types have n
 check `OS` from `@ng-native/device` rather than `Platform.OS`. [On Linux](#on-linux) below says
 what else differs.
 
+Windows, whose host is in alpha, answers `'windows'`: see [Build for
+Windows](/guide/desktop-windows#what-differs-on-windows).
+
 ## Which files a Mac build takes
 
 An import without an extension resolves `.macos` first, then `.ios`, then `.native`, then the

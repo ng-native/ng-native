@@ -1176,11 +1176,11 @@ describe('generators.json', () => {
 });
 
 describe('with --desktopOnly', () => {
-  it("writes the desktop template's app: macOS and Linux alone, with its starter screen", async () => {
+  it("writes the desktop template's app: the desktop OSes alone, with its starter screen", async () => {
     const tree = pnpmWorkspace();
     await generate(tree, { directory: 'apps/desktop', desktopOnly: true });
     const { expo } = JSON.parse(tree.read('apps/desktop/app.json', 'utf-8')!);
-    assert.deepEqual(expo.platforms, ['macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['macos', 'linux', 'windows']);
     assert.deepEqual(expo.experiments, { outOfTreePlatforms: true });
     assert.ok(expo.plugins.includes('@ng-native/desktop'));
     assert.equal(expo.android, undefined);
@@ -1210,17 +1210,19 @@ describe('with --desktopOnly', () => {
     assert.ok(readJson(integratedTree, 'package.json').dependencies['@ng-native/desktop']);
   });
 
-  it('runs on macOS and Linux with macos, linux and package targets, and names them in AGENTS.md', async () => {
+  it('runs on the desktop with macos, linux, windows and package targets, and names them in AGENTS.md', async () => {
     const tree = pnpmWorkspace();
     await generate(tree, { directory: 'apps/desktop', desktopOnly: true });
     const { targets } = readProjectConfiguration(tree, '@proj/desktop');
     assert.equal(targets!['macos'].options.command, 'ng-native-desktop run');
     assert.equal(targets!['linux'].options.command, 'ng-native-desktop run --os linux');
+    assert.equal(targets!['windows'].options.command, 'ng-native-desktop run --os windows');
     assert.equal(targets!['package'].options.command, 'ng-native-desktop package');
     assert.equal(targets!['run-ios'], undefined);
     const agents = tree.read('apps/desktop/AGENTS.md', 'utf-8')!;
     assert.match(agents, /^nx run @proj\/desktop:macos +# /m);
     assert.match(agents, /^nx run @proj\/desktop:linux +# /m);
+    assert.match(agents, /^nx run @proj\/desktop:windows +# on Windows/m);
     assert.doesNotMatch(agents, /run-ios|Expo Go/);
     const ignore = tree.read('apps/desktop/.gitignore', 'utf-8')!;
     assert.match(ignore, /^\/dist\/macos$/m);
@@ -1351,7 +1353,7 @@ describe('with --desktopOnly', () => {
     assert.equal(targets!['test'].options.command, template.scripts.test);
     assert.equal(
       targets!['test'].options.command,
-      'vitest run --project node-macos --project node-linux',
+      'vitest run --project node-macos --project node-linux --project node-windows',
     );
   });
 

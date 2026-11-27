@@ -84,10 +84,10 @@ describe('the mobile generator', () => {
     const bundle = expo.ios.bundleIdentifier;
     // What an app generated for iOS and Android, then given the desktop OSes, has.
     const expected = JSON.parse(
-      native.appJson('desktop', bundle, ['ios', 'android', 'macos', 'linux']),
+      native.appJson('desktop', bundle, ['ios', 'android', 'macos', 'linux', 'windows']),
     );
     assert.deepEqual(expo, expected.expo);
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     assert.equal(expo.android.package, bundle);
   });
 
