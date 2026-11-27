@@ -24,6 +24,9 @@
 // (`read` or `readwrite`). Symbolic links are followed before the check, so one cannot lead out.
 #pragma once
 
+#include <filesystem>
+#include <string_view>
+
 #include "ngn/native-module.h"
 
 #include <functional>
@@ -37,10 +40,18 @@
 
 namespace ngn {
 
-// A path as a file:// uri, percent-encoded as expo-file-system writes them.
+// Whether `path` is absolute on this OS: rooted at `/` (on Windows, the current drive's root), or on
+// Windows at a drive (`C:/` or `C:\`) or a share (`//server/`).
+bool isAbsolutePath(std::string_view path);
+// A std::filesystem path as the core keeps paths: on Windows with `/` between its parts (`C:/Users`),
+// as a file uri writes them and as Windows' own calls take them.
+std::string pathText(const std::filesystem::path &path);
+
+// A path as a file:// uri, percent-encoded as expo-file-system writes them. On Windows a drive path
+// is `file:///C:/...`, its colon kept.
 std::string fileUri(const std::string &path);
-// The absolute path a file:// uri or a plain absolute path names, percent-decoded. Nothing for
-// another scheme or a relative path.
+// The absolute path a file:// uri or a plain absolute path names, percent-decoded (on Windows
+// `C:/...`, with `/` between its parts). Nothing for another scheme or a relative path.
 std::optional<std::string> pathOfUri(const std::string &uri);
 
 // Writes `bytes` to `path` through a temporary file beside it, renamed over `path` only once the

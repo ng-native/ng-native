@@ -1,4 +1,5 @@
 #include "ngn/web-view.h"
+#include "ngn/file-system.h"
 
 #include "ngn/processes.h"
 
@@ -117,7 +118,7 @@ std::shared_ptr<NativeModule> makeWebViewModule(std::shared_ptr<NavigationLocks>
 }
 
 std::optional<WebViewFile> webViewFile(const FileAccess *access, const std::string &uri) {
-  if (!uri.starts_with('/') && !isFileScheme(uri)) {
+  if (!isAbsolutePath(uri) && !isFileScheme(uri)) {
     return std::nullopt;
   }
   auto source = readableSource(access, uri);

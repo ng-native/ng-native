@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 #include <folly/json.h>
 
 #include <filesystem>
@@ -316,7 +316,7 @@ TEST_CASE("NgNativeImagePicker takes a photo with the host's camera sheet, answe
   auto sheet = std::make_shared<FakeSheet>();
   auto folder = std::filesystem::temp_directory_path() / ("ngn-picker-" + std::to_string(getpid()) + "-" + std::to_string(rand()));
   auto module = ngn::makeImagePickerModule(
-      library, library, false, ngn::PickerCamera{.hardware = camera, .microphone = std::make_shared<FakeMicrophone>(), .sheet = sheet, .folder = folder.string()});
+      library, library, false, ngn::PickerCamera{.hardware = camera, .microphone = std::make_shared<FakeMicrophone>(), .sheet = sheet, .folder = folder.generic_string()});
 
   auto shot = ask(*module, "launchCameraAsync", dynamic::array(dynamic::object("quality", 0.4)));
   REQUIRE(shot.value);
@@ -330,7 +330,7 @@ TEST_CASE("NgNativeImagePicker takes a photo with the host's camera sheet, answe
   CHECK_FALSE(sheet->asked->videos);
   CHECK(sheet->asked->photo.format == "jpg");
   CHECK(sheet->asked->photo.quality == doctest::Approx(0.4));
-  CHECK(sheet->asked->photo.path.rfind(folder.string() + "/", 0) == 0);
+  CHECK(sheet->asked->photo.path.rfind(folder.generic_string() + "/", 0) == 0);
   CHECK(sheet->asked->photo.path.ends_with(".jpg"));
   CHECK(asset["uri"] == dynamic(ngn::fileUri(sheet->asked->photo.path)));
   CHECK(asset["width"] == dynamic(1920));
@@ -405,7 +405,7 @@ TEST_CASE("NgNativeImagePicker records a video with the host's camera sheet, ans
   sheet->user = FakeSheet::User::Records;
   auto folder = std::filesystem::temp_directory_path() / ("ngn-picker-" + std::to_string(getpid()) + "-" + std::to_string(rand()));
   auto module = ngn::makeImagePickerModule(
-      library, library, false, ngn::PickerCamera{.hardware = camera, .microphone = std::make_shared<FakeMicrophone>(), .sheet = sheet, .folder = folder.string()});
+      library, library, false, ngn::PickerCamera{.hardware = camera, .microphone = std::make_shared<FakeMicrophone>(), .sheet = sheet, .folder = folder.generic_string()});
 
   // base64 and exif asked for, which iOS gives a photo only.
   auto clip = ask(*module, "launchCameraAsync",
@@ -413,7 +413,7 @@ TEST_CASE("NgNativeImagePicker records a video with the host's camera sheet, ans
   REQUIRE(clip.value);
   REQUIRE(sheet->asked);
   // A QuickTime movie in the caches' ImagePicker folder, beside where a photo would go.
-  CHECK(sheet->asked->video.path.rfind(folder.string() + "/", 0) == 0);
+  CHECK(sheet->asked->video.path.rfind(folder.generic_string() + "/", 0) == 0);
   CHECK(sheet->asked->video.path.ends_with(".mov"));
   CHECK(sheet->asked->video.maxDuration == 5);
   CHECK(sheet->asked->video.preset == "High");
@@ -469,7 +469,7 @@ TEST_CASE("NgNativeImagePicker asks for the microphone for a video as iOS does: 
   sheet->user = FakeSheet::User::Records;
   auto microphone = std::make_shared<FakeMicrophone>();
   auto folder = std::filesystem::temp_directory_path() / ("ngn-picker-" + std::to_string(getpid()) + "-" + std::to_string(rand()));
-  ngn::PickerCamera picker{.hardware = camera, .microphone = microphone, .sheet = sheet, .folder = folder.string()};
+  ngn::PickerCamera picker{.hardware = camera, .microphone = microphone, .sheet = sheet, .folder = folder.generic_string()};
   auto module = ngn::makeImagePickerModule(library, library, false, picker);
   const std::string missing = "ImagePicker: Missing microphone permission. Please enable it with the `expo-image-picker` config plugin";
   auto videos = dynamic::array(dynamic::object("mediaTypes", dynamic::array("images", "videos")));
@@ -593,9 +593,9 @@ TEST_CASE("NgNativeMediaLibrary saves only files FileSystem could read into Phot
   auto root = std::filesystem::temp_directory_path() / ("ngn-photos-" + std::to_string(getpid()) + "-" + std::to_string(rand()));
   std::filesystem::create_directories(root / "cache");
   std::filesystem::create_directories(root / "home/Desktop");
-  ngn::FileAccess::Folders folders{.cache = (root / "cache").string(), .home = (root / "home").string()};
+  ngn::FileAccess::Folders folders{.cache = (root / "cache").generic_string(), .home = (root / "home").generic_string()};
   auto module = ngn::makeMediaLibraryModule(library, false, std::make_shared<ngn::FileAccess>(folders, dynamic::array()));
-  auto outside = (root / "home/Desktop/Screenshot.png").string();
+  auto outside = (root / "home/Desktop/Screenshot.png").generic_string();
   auto refused = ask(*module, "createAsset", dynamic::array(ngn::fileUri(outside), nullptr));
   REQUIRE(refused.failure);
   CHECK(refused.failure->find("MediaLibrary: " + outside + " is outside the files this app may read") == 0);

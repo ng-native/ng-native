@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -173,17 +173,17 @@ TEST_CASE("NgNativeImageManipulator saves the edited image as a new file in its 
   Folder folder;
   auto codec = std::make_shared<FakeCodec>();
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeImageManipulatorModule(codec, http, (folder.path / "ImageManipulator").string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeImageManipulatorModule(codec, http, (folder.path / "ImageManipulator").generic_string(), ngn::testing::readsEverywhere());
   auto actions = dynamic::array(dynamic::object("flip", "vertical"), dynamic::object("resize", dynamic::object("width", 20)));
   auto jpeg = call(*module, "saveAsync", dynamic::array("http://localhost:8081/assets/cat.png", actions, nullptr, nullptr));
   CHECK(http->sent[0]->request.url == "http://localhost:8081/assets/cat.png");
   serve(*http, 0, "image:40x10");
   REQUIRE(jpeg->value);
   auto uri = (*jpeg->value)["uri"].asString();
-  CHECK(uri.rfind("file://" + (folder.path / "ImageManipulator").string() + "/", 0) == 0);
+  CHECK(uri.rfind(ngn::fileUri((folder.path / "ImageManipulator").generic_string() + "/"), 0) == 0);
   CHECK(uri.substr(uri.size() - 4) == ".jpg");
   // JPEG at full quality unless the options say otherwise, with no base64.
-  CHECK(contents(uri.substr(7)) == "jpeg@1.0:2");
+  CHECK(contents(ngn::pathOfUri(uri).value()) == "jpeg@1.0:2");
   CHECK((*jpeg->value)["width"] == dynamic(20));
   CHECK((*jpeg->value)["height"] == dynamic(5));
   CHECK((*jpeg->value).count("base64") == 0);
@@ -206,7 +206,7 @@ TEST_CASE("NgNativeImageManipulator refuses WebP where it cannot write it, befor
   Folder folder;
   auto codec = std::make_shared<FakeCodec>();
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeImageManipulatorModule(codec, http, folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeImageManipulatorModule(codec, http, folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto webp = call(*module, "saveAsync", dynamic::array("/a.png", dynamic::array(), nullptr, dynamic::object("format", "webp")));
   REQUIRE(webp->error);
   CHECK(*webp->error == "ImageManipulator: this Mac cannot write WebP images; save as jpeg or png");
@@ -223,7 +223,7 @@ TEST_CASE("NgNativeImageManipulator rejects a source it cannot read, an action t
   Folder folder;
   auto codec = std::make_shared<FakeCodec>();
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeImageManipulatorModule(codec, http, folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeImageManipulatorModule(codec, http, folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto scheme = call(*module, "renderAsync", dynamic::array("ph://ABC", dynamic::array(), nullptr));
   CHECK(*scheme->error == "ImageManipulator: Could not load the image: ph://ABC is not a file, data or http(s) uri");
   CHECK(http->sent.empty());
@@ -258,7 +258,7 @@ TEST_CASE("NgNativeImageManipulator rejects a source it cannot read, an action t
       throw std::runtime_error("Cannot create image data for given image format");
     }
   };
-  auto failing = ngn::makeImageManipulatorModule(std::make_shared<FailingCodec>(), http, folder.path.string(), ngn::testing::readsEverywhere());
+  auto failing = ngn::makeImageManipulatorModule(std::make_shared<FailingCodec>(), http, folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto failed = call(*failing, "saveAsync", dynamic::array("/a.png", dynamic::array(), nullptr, nullptr));
   serve(*http, 4, "x");
   CHECK(*failed->error == "ImageManipulator: Cannot create image data for given image format");
@@ -267,10 +267,10 @@ TEST_CASE("NgNativeImageManipulator rejects a source it cannot read, an action t
 TEST_CASE("NgNativeImageManipulator reads only files FileSystem could, so its copies in Caches widen nothing") {
   Folder folder;
   ngn::FileAccess::Folders folders{
-      .cache = (folder.path / "cache").string(),
-      .appData = (folder.path / "data").string(),
-      .home = (folder.path / "home").string(),
-      .bundle = (folder.path / "App.app/Contents/Resources").string(),
+      .cache = (folder.path / "cache").generic_string(),
+      .appData = (folder.path / "data").generic_string(),
+      .home = (folder.path / "home").generic_string(),
+      .bundle = (folder.path / "App.app/Contents/Resources").generic_string(),
   };
   for (const auto &made : {folder.path / "cache", folder.path / "data", folder.path / "home/Desktop"}) {
     std::filesystem::create_directories(made);
@@ -280,10 +280,10 @@ TEST_CASE("NgNativeImageManipulator reads only files FileSystem could, so its co
   auto http = std::make_shared<ngn::testing::FakeHttp>();
   auto output = folder.path / "cache/ImageManipulator";
   auto module = ngn::makeImageManipulatorModule(
-      codec, http, output.string(), std::make_shared<ngn::FileAccess>(folders, dynamic::array()));
+      codec, http, output.generic_string(), std::make_shared<ngn::FileAccess>(folders, dynamic::array()));
 
   // A file outside the app's folders: refused before anything is read or written.
-  auto shot = ngn::fileUri((folder.path / "home/Desktop/Screenshot.png").string());
+  auto shot = ngn::fileUri((folder.path / "home/Desktop/Screenshot.png").generic_string());
   auto refused = call(*module, "saveAsync", dynamic::array(shot, dynamic::array(), nullptr, nullptr));
   REQUIRE(refused->error);
   CHECK(refused->error->find("ImageManipulator: Could not load the image: ") == 0);
@@ -300,7 +300,7 @@ TEST_CASE("NgNativeImageManipulator reads only files FileSystem could, so its co
   CHECK(http->sent.size() == 3);
 
   // With no file access at all, every file is refused.
-  auto none = ngn::makeImageManipulatorModule(codec, http, output.string(), nullptr);
+  auto none = ngn::makeImageManipulatorModule(codec, http, output.generic_string(), nullptr);
   CHECK(call(*none, "renderAsync", dynamic::array(folders.cache + "/edited.png", dynamic::array(), nullptr))->error);
   CHECK(http->sent.size() == 3);
 }

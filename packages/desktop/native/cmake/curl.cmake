@@ -11,21 +11,38 @@
 # distribution's -devel packages; on a Mac Homebrew's, with
 # PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig".
 #
+# On Windows TLS is Schannel, the system's, with the system's certificate store, and zlib is the one
+# fetch.mjs pins, compiled in. HTTP/2 is not built there yet (no nghttp2): a request speaks HTTP/1.1.
+#
 # curl configures in a build of its own (ExternalProject), so its find_package(OpenSSL) never meets
 # the OpenSSL::Crypto shim cmake/runtime-dependencies.cmake defines for React Native.
 include(ExternalProject)
-find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-find_package(ZLIB REQUIRED)
-pkg_check_modules(NGN_OPENSSL REQUIRED openssl>=3.0)
-pkg_check_modules(NGN_NGHTTP2 REQUIRED libnghttp2)
+if(WIN32)
+  set(_zlib ${NGN_SOURCES}/zlib)
+  add_library(ngn_zlib STATIC
+      ${_zlib}/adler32.c ${_zlib}/compress.c ${_zlib}/crc32.c ${_zlib}/deflate.c ${_zlib}/gzclose.c
+      ${_zlib}/gzlib.c ${_zlib}/gzread.c ${_zlib}/gzwrite.c ${_zlib}/infback.c ${_zlib}/inffast.c
+      ${_zlib}/inflate.c ${_zlib}/inftrees.c ${_zlib}/trees.c ${_zlib}/uncompr.c ${_zlib}/zutil.c)
+  target_include_directories(ngn_zlib SYSTEM PUBLIC ${_zlib})
+  target_compile_options(ngn_zlib PRIVATE -w)
+else()
+  find_package(PkgConfig REQUIRED)
+  find_package(ZLIB REQUIRED)
+  pkg_check_modules(NGN_OPENSSL REQUIRED openssl>=3.0)
+  pkg_check_modules(NGN_NGHTTP2 REQUIRED libnghttp2)
+endif()
 
 if(NOT EXISTS ${NGN_SOURCES}/curl/CMakeLists.txt)
   message(FATAL_ERROR "${NGN_SOURCES} has no curl; build through scripts/build.sh")
 endif()
 
 set(_curl_build ${CMAKE_BINARY_DIR}/third-party/curl)
-set(_curl_library ${_curl_build}/lib/libcurl.a)
+if(WIN32)
+  set(_curl_library ${_curl_build}/lib/libcurl.lib)
+else()
+  set(_curl_library ${_curl_build}/lib/libcurl.a)
+endif()
 string(REPLACE ";" "|" _curl_archs "${CMAKE_OSX_ARCHITECTURES}")
 set(_curl_off
     BUILD_SHARED_LIBS BUILD_CURL_EXE BUILD_TESTING BUILD_EXAMPLES BUILD_LIBCURL_DOCS BUILD_MISC_DOCS
@@ -33,7 +50,7 @@ set(_curl_off
     USE_LIBIDN2 USE_APPLE_IDN CURL_USE_LIBPSL CURL_USE_LIBSSH2 CURL_USE_LIBSSH CURL_USE_GSSAPI
     CURL_USE_GSASL CURL_USE_LIBUV USE_NGTCP2 USE_QUICHE USE_ECH USE_HTTPSRR CURL_ENABLE_NTLM)
 set(_curl_on
-    BUILD_STATIC_LIBS CURL_DISABLE_INSTALL CURL_USE_OPENSSL USE_NGHTTP2 CURL_ZLIB ENABLE_THREADED_RESOLVER
+    BUILD_STATIC_LIBS CURL_DISABLE_INSTALL CURL_ZLIB ENABLE_THREADED_RESOLVER
     CURL_CA_FALLBACK CURL_DISABLE_VERBOSE_STRINGS CURL_DISABLE_DICT CURL_DISABLE_FTP CURL_DISABLE_GOPHER
     CURL_DISABLE_IMAP CURL_DISABLE_LDAP CURL_DISABLE_LDAPS CURL_DISABLE_MQTT CURL_DISABLE_POP3
     CURL_DISABLE_RTSP CURL_DISABLE_SMTP CURL_DISABLE_TELNET CURL_DISABLE_TFTP CURL_DISABLE_IPFS
@@ -45,6 +62,18 @@ endforeach()
 foreach(option ${_curl_on})
   list(APPEND _curl_args -D${option}=ON)
 endforeach()
+if(WIN32)
+  list(APPEND _curl_args
+      -DCURL_USE_SCHANNEL=ON -DCURL_USE_OPENSSL=OFF -DUSE_NGHTTP2=OFF
+      -DZLIB_INCLUDE_DIR=${_zlib} -DZLIB_LIBRARY=$<TARGET_FILE:ngn_zlib>
+      # The host's static C runtime, which every library it links must share.
+      -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+      -DCMAKE_C_COMPILER_TARGET=${CMAKE_C_COMPILER_TARGET} -DCMAKE_LINKER=${CMAKE_LINKER})
+  set(_curl_depends ngn_zlib)
+else()
+  list(APPEND _curl_args -DCURL_USE_OPENSSL=ON -DUSE_NGHTTP2=ON -DOPENSSL_ROOT_DIR=${NGN_OPENSSL_PREFIX})
+  set(_curl_depends)
+endif()
 
 ExternalProject_Add(ngn_curl_build
     SOURCE_DIR ${NGN_SOURCES}/curl
@@ -57,17 +86,21 @@ ExternalProject_Add(ngn_curl_build
         -DCMAKE_OSX_ARCHITECTURES=${_curl_archs}
         -DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-        -DOPENSSL_ROOT_DIR=${NGN_OPENSSL_PREFIX}
         # The certificates are found at run time (findCaCertificates), else OpenSSL's defaults.
         -DCURL_CA_BUNDLE=none
         -DCURL_CA_PATH=none
         ${_curl_args}
     BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target libcurl_static
     INSTALL_COMMAND ""
-    BUILD_BYPRODUCTS ${_curl_library})
+    BUILD_BYPRODUCTS ${_curl_library}
+    DEPENDS ${_curl_depends})
 
 add_library(ngn_libcurl STATIC IMPORTED GLOBAL)
-set(_curl_links ${NGN_OPENSSL_LINK_LIBRARIES} ${NGN_NGHTTP2_LINK_LIBRARIES} ZLIB::ZLIB Threads::Threads)
+if(WIN32)
+  set(_curl_links ngn_zlib ws2_32 crypt32 secur32 bcrypt advapi32 iphlpapi)
+else()
+  set(_curl_links ${NGN_OPENSSL_LINK_LIBRARIES} ${NGN_NGHTTP2_LINK_LIBRARIES} ZLIB::ZLIB Threads::Threads)
+endif()
 if(APPLE)
   list(APPEND _curl_links "-framework CoreFoundation" "-framework SystemConfiguration")
 endif()

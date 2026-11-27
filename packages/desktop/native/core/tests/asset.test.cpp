@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -48,11 +48,11 @@ void serve(ngn::testing::FakeHttp &http, size_t index, const std::string &body, 
 
 // File access whose only folder is the test's, as the caches.
 std::shared_ptr<ngn::FileAccess> cachesOnly(const Folder &folder) {
-  return std::make_shared<ngn::FileAccess>(ngn::FileAccess::Folders{.cache = folder.path.string()}, dynamic::array());
+  return std::make_shared<ngn::FileAccess>(ngn::FileAccess::Folders{.cache = folder.path.generic_string()}, dynamic::array());
 }
 
 std::string contents(const std::string &uri) {
-  std::ifstream in(uri.substr(7), std::ios::binary);
+  std::ifstream in(ngn::pathOfUri(uri).value(), std::ios::binary);
   return {std::istreambuf_iterator<char>(in), {}};
 }
 
@@ -61,14 +61,14 @@ std::string contents(const std::string &uri) {
 TEST_CASE("NgNativeAsset downloads an asset the dev server serves into the caches, by its hash, once") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeAssetModule(http, folder.path.string(), cachesOnly(folder));
+  auto module = ngn::makeAssetModule(http, folder.path.generic_string(), cachesOnly(folder));
   auto url = "http://localhost:8081/assets/hero.png?platform=macos&hash=abc123";
   auto first = download(*module, dynamic::array(url, "abc123", "png"));
   REQUIRE(http->sent.size() == 1);
   CHECK(http->sent[0]->request.url == url);
   serve(*http, 0, "png bytes");
   REQUIRE(first->value);
-  CHECK(*first->value == dynamic(ngn::fileUri((folder.path / "ExponentAsset-abc123.png").string())));
+  CHECK(*first->value == dynamic(ngn::fileUri((folder.path / "ExponentAsset-abc123.png").generic_string())));
   CHECK(contents(first->value->asString()) == "png bytes");
   // The same hash is the same file: it is not fetched again.
   auto again = download(*module, dynamic::array(url, "abc123", "png"));
@@ -77,7 +77,7 @@ TEST_CASE("NgNativeAsset downloads an asset the dev server serves into the cache
   // Without a hash, the url names the file, and it is fetched each time.
   auto unhashed = download(*module, dynamic::array("https://example.com/a/logo.svg", nullptr, nullptr));
   serve(*http, 1, "svg");
-  auto name = std::filesystem::path(unhashed->value->asString()).filename().string();
+  auto name = std::filesystem::path(unhashed->value->asString()).filename().generic_string();
   CHECK(name.rfind("ExponentAsset-", 0) == 0);
   CHECK(std::filesystem::path(name).extension() == ".svg");
   download(*module, dynamic::array("https://example.com/a/logo.svg", nullptr, nullptr));
@@ -87,22 +87,22 @@ TEST_CASE("NgNativeAsset downloads an asset the dev server serves into the cache
 TEST_CASE("NgNativeAsset answers a packaged app's asset file as it is, and rejects one that is not there") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeAssetModule(http, folder.path.string(), cachesOnly(folder));
+  auto module = ngn::makeAssetModule(http, folder.path.generic_string(), cachesOnly(folder));
   auto file = folder.path / "hero@2x.png";
   std::ofstream(file) << "x";
-  auto uri = ngn::fileUri(file.string());
+  auto uri = ngn::fileUri(file.generic_string());
   CHECK(uri.find("hero%402x.png") != std::string::npos);
   CHECK(*download(*module, dynamic::array(uri, "h", "png"))->value == dynamic(uri));
-  CHECK(*download(*module, dynamic::array(file.string(), nullptr, nullptr))->value == dynamic(uri));
-  auto missing = download(*module, dynamic::array(ngn::fileUri((folder.path / "gone.png").string()), "h", "png"));
-  CHECK(*missing->error == "Asset: there is no file at " + (folder.path / "gone.png").string());
+  CHECK(*download(*module, dynamic::array(file.generic_string(), nullptr, nullptr))->value == dynamic(uri));
+  auto missing = download(*module, dynamic::array(ngn::fileUri((folder.path / "gone.png").generic_string()), "h", "png"));
+  CHECK(*missing->error == "Asset: there is no file at " + (folder.path / "gone.png").generic_string());
   CHECK(http->sent.empty());
 }
 
 TEST_CASE("NgNativeAsset rejects a download that fails, and a uri it cannot read") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeAssetModule(http, folder.path.string(), cachesOnly(folder));
+  auto module = ngn::makeAssetModule(http, folder.path.generic_string(), cachesOnly(folder));
   auto missing = download(*module, dynamic::array("http://localhost:8081/assets/gone.png", "gone", "png"));
   serve(*http, 0, "", 404);
   CHECK(*missing->error == "Asset: http://localhost:8081/assets/gone.png could not be downloaded: HTTP 404");
@@ -120,29 +120,29 @@ TEST_CASE("NgNativeAsset answers a file only inside the file boundary, saying no
   std::ofstream(bundle.path / "logo.png") << "x";
   auto http = std::make_shared<ngn::testing::FakeHttp>();
   auto module = ngn::makeAssetModule(
-      http, folder.path.string(),
-      std::make_shared<ngn::FileAccess>(ngn::FileAccess::Folders{.cache = folder.path.string(), .bundle = bundle.path.string()}, dynamic::array()));
+      http, folder.path.generic_string(),
+      std::make_shared<ngn::FileAccess>(ngn::FileAccess::Folders{.cache = folder.path.generic_string(), .bundle = bundle.path.generic_string()}, dynamic::array()));
 
   // A packaged app's asset in its bundle is answered.
-  auto logo = ngn::fileUri((bundle.path / "logo.png").string());
+  auto logo = ngn::fileUri((bundle.path / "logo.png").generic_string());
   CHECK(*download(*module, dynamic::array(logo, "h", "png"))->value == dynamic(logo));
   // A file outside is refused in the same words as a path outside with nothing there.
-  auto there = download(*module, dynamic::array(ngn::fileUri((outside.path / "secret.db").string()), nullptr, nullptr));
-  auto none = download(*module, dynamic::array(ngn::fileUri((outside.path / "none.db").string()), nullptr, nullptr));
+  auto there = download(*module, dynamic::array(ngn::fileUri((outside.path / "secret.db").generic_string()), nullptr, nullptr));
+  auto none = download(*module, dynamic::array(ngn::fileUri((outside.path / "none.db").generic_string()), nullptr, nullptr));
   REQUIRE(there->error);
   REQUIRE(none->error);
   CHECK(there->error->find("outside the files this app may read") != std::string::npos);
   CHECK(there->error->substr(there->error->find(" is outside")) == none->error->substr(none->error->find(" is outside")));
   CHECK_FALSE(there->value);
   // Without file access every file is refused.
-  auto closed = ngn::makeAssetModule(http, folder.path.string(), nullptr);
+  auto closed = ngn::makeAssetModule(http, folder.path.generic_string(), nullptr);
   CHECK(download(*closed, dynamic::array(logo, "h", "png"))->error);
 }
 
 TEST_CASE("NgNativeAsset refuses a hash or type that would name a file outside the caches") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto module = ngn::makeAssetModule(http, folder.path.string(), cachesOnly(folder));
+  auto module = ngn::makeAssetModule(http, folder.path.generic_string(), cachesOnly(folder));
   auto url = "http://localhost:8081/assets/hero.png";
   for (const auto &[hash, type] : std::vector<std::pair<std::string, std::string>>{
            {"/../../escaped", "png"}, {"abc/def", "png"}, {"abc", "png/../../escaped"}, {"..", "png"}}) {

@@ -3,9 +3,14 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
-#include <pwd.h>
 #include <set>
+#ifdef _WIN32
+#include <windows.h>
+#include <shlobj.h>
+#else
+#include <pwd.h>
 #include <unistd.h>
+#endif
 #include <vector>
 
 namespace ngn {
@@ -305,6 +310,21 @@ std::map<std::string, std::string> filterEnvironment(
 }
 
 std::string accountHome() {
+#ifdef _WIN32
+  // The profile folder of the account the process runs as, from its token: never USERPROFILE,
+  // which whoever starts the app sets.
+  PWSTR wide = nullptr;
+  std::string out;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, KF_FLAG_DEFAULT, nullptr, &wide))) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+    out.resize(static_cast<size_t>(n > 0 ? n - 1 : 0));
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), n, nullptr, nullptr);
+  }
+  CoTaskMemFree(wide);
+  // With / between its parts, as the core keeps paths (C:/Users/me).
+  std::replace(out.begin(), out.end(), '\\', '/');
+  return out;
+#else
   long suggested = sysconf(_SC_GETPW_R_SIZE_MAX);
   // The suggestion is a start, not a bound: a larger record answers ERANGE, so the buffer grows to
   // a limit no account's entry reaches.
@@ -321,6 +341,7 @@ std::string accountHome() {
     return {};
   }
   return found->pw_dir;
+#endif
 }
 
 } // namespace ngn

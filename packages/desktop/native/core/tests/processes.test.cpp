@@ -1,5 +1,6 @@
 #include "helpers.h"
 #include "ngn/host-os.h"
+#include "ngn/posix-compat.h"
 #include "ngn/processes.h"
 
 #include <doctest/doctest.h>
@@ -14,8 +15,12 @@
 #include <mutex>
 #include <thread>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 using folly::dynamic;
 
@@ -86,7 +91,7 @@ struct Recorded {
 // A real launcher whose events go to a Recorded, and whose programs are all stopped, and their exits
 // heard, when the test ends, however it ends.
 struct RealLauncher {
-  std::shared_ptr<ngn::ProcessLauncher> launcher = ngn::makePosixLauncher();
+  std::shared_ptr<ngn::ProcessLauncher> launcher = ngn::makeSystemLauncher();
   std::shared_ptr<Recorded> recorded = std::make_shared<Recorded>();
   RealLauncher() {
     launcher->setEvents({
@@ -253,6 +258,7 @@ TEST_CASE("a reloaded module never sends the old runtime's programs' events") {
   CHECK(events == Lines{"stdout 8", "exit 8"});
 }
 
+#ifndef _WIN32
 TEST_CASE("the POSIX launcher runs a real program with only the environment given") {
   RealLauncher launcher;
   auto wait = [&](int h) { return launcher.wait(h); };
@@ -280,6 +286,7 @@ TEST_CASE("the POSIX launcher runs a real program with only the environment give
 
   CHECK(std::holds_alternative<std::string>(launcher->spawn("/nonexistent/tool", {}, std::nullopt, {})));
 }
+#endif
 
 TEST_CASE("Shell hands on urls with a scheme that is not a file's or a script's, and plain paths only") {
   CHECK(ngn::externalUrlAllowed("https://ng-native.com"));
@@ -392,6 +399,7 @@ TEST_CASE("Shell.openPath and showItemInFolder take a path only inside the file 
   CHECK(answers.back() == false);
 }
 
+#ifndef _WIN32
 TEST_CASE("the POSIX launcher's stdin writes never block the caller, and a closed reader never raises SIGPIPE") {
   RealLauncher launcher;
   auto wait = [&](int h) { return launcher.wait(h); };
@@ -430,6 +438,7 @@ TEST_CASE("the POSIX launcher's stdin writes never block the caller, and a close
   launcher->kill(closed, SIGKILL);
   REQUIRE(wait(closed));
 }
+#endif
 
 TEST_CASE("a module going, as on a reload, stops the programs it started that are still running") {
   auto launcher = std::make_shared<FakeLauncher>();
@@ -460,6 +469,7 @@ TEST_CASE("a program that exits before spawn answers is not stopped again when t
   CHECK(launcher->calls.size() == 1);
 }
 
+#ifndef _WIN32
 TEST_CASE("the POSIX launcher stops every program it started, for the host quitting") {
   RealLauncher launcher;
   auto a = std::get<int>(launcher->spawn("/bin/sleep", {"30"}, std::nullopt, {}));
@@ -470,7 +480,9 @@ TEST_CASE("the POSIX launcher stops every program it started, for the host quitt
   CHECK(launcher.exit(a) == "SIGKILL");
   CHECK(launcher.exit(b) == "SIGKILL");
 }
+#endif
 
+#ifndef _WIN32
 TEST_CASE("a test's real launcher has every program it started exited before the next test begins") {
   std::shared_ptr<Recorded> recorded;
   int a = 0;
@@ -485,7 +497,9 @@ TEST_CASE("a test's real launcher has every program it started exited before the
   CHECK(recorded->exits[a] == "SIGKILL");
   CHECK(recorded->exits[b] == "SIGKILL");
 }
+#endif
 
+#ifndef _WIN32
 TEST_CASE("the POSIX launcher forgets a program while its pid is still held, so a kill never reaches a reused pid") {
   pid_t pid = fork();
   REQUIRE(pid >= 0);
@@ -503,3 +517,124 @@ TEST_CASE("the POSIX launcher forgets a program while its pid is still held, so 
   // Reaped now.
   CHECK(::kill(pid, 0) == -1);
 }
+#endif
+
+
+#ifdef _WIN32
+namespace {
+
+// This test binary, which runs as a small program under `--ngn-test-program` (main.cpp).
+std::string testProgram() {
+  char path[MAX_PATH];
+  DWORD n = GetModuleFileNameA(nullptr, path, sizeof path);
+  return std::string(path, n);
+}
+
+std::vector<std::string> asProgram(std::vector<std::string> args) {
+  args.insert(args.begin(), "--ngn-test-program");
+  return args;
+}
+
+} // namespace
+
+TEST_CASE("the Windows launcher runs a real program with only the environment given") {
+  RealLauncher launcher;
+  auto self = testProgram();
+
+  auto env = launcher->spawn(self, asProgram({"env", "ONLY", "PATH"}), std::string("C:\\"), {{"ONLY", "this"}});
+  REQUIRE(std::holds_alternative<int>(env));
+  REQUIRE(launcher.wait(std::get<int>(env)));
+  CHECK(launcher.output(std::get<int>(env)) == "ONLY=this\r\nPATH unset\r\n");
+  CHECK(launcher.exit(std::get<int>(env)) == "code 0");
+
+  auto cat = launcher->spawn(self, asProgram({"cat"}), std::nullopt, {});
+  REQUIRE(std::holds_alternative<int>(cat));
+  launcher->write(std::get<int>(cat), "hello; $(reboot) & del *");
+  launcher->closeStdin(std::get<int>(cat));
+  REQUIRE(launcher.wait(std::get<int>(cat)));
+  CHECK(launcher.output(std::get<int>(cat)) == "hello; $(reboot) & del *");
+
+  auto exits = launcher->spawn(self, asProgram({"exit", "3"}), std::nullopt, {});
+  REQUIRE(launcher.wait(std::get<int>(exits)));
+  CHECK(launcher.exit(std::get<int>(exits)) == "code 3");
+
+  auto sleeper = launcher->spawn(self, asProgram({"sleep", "30"}), std::nullopt, {});
+  REQUIRE(std::holds_alternative<int>(sleeper));
+  launcher->kill(std::get<int>(sleeper), SIGTERM);
+  REQUIRE(launcher.wait(std::get<int>(sleeper)));
+  CHECK(launcher.exit(std::get<int>(sleeper)) == "SIGTERM");
+
+  CHECK(std::holds_alternative<std::string>(launcher->spawn("C:\\nonexistent\\tool.exe", {}, std::nullopt, {})));
+}
+
+TEST_CASE("the Windows launcher passes each argument through as given, with no shell to re-read it") {
+  RealLauncher launcher;
+  std::vector<std::string> args = {"", "two words", "a\"quote", "trailing\\", "back\\\\\"slash", "%PATH%", "&|<>^"};
+  auto program = asProgram({"args"});
+  program.insert(program.end(), args.begin(), args.end());
+  auto echo = launcher->spawn(testProgram(), program, std::nullopt, {});
+  REQUIRE(launcher.wait(std::get<int>(echo)));
+  std::string expected;
+  for (const auto &arg : args) {
+    expected += arg + "\r\n";
+  }
+  CHECK(launcher.output(std::get<int>(echo)) == expected);
+}
+
+TEST_CASE("the Windows launcher's stdin writes never block the caller, and a closed reader drops the rest") {
+  RealLauncher launcher;
+  auto self = testProgram();
+  const std::string big(4 * 1024 * 1024, 'x');
+
+  auto idle = std::get<int>(launcher->spawn(self, asProgram({"sleep", "30"}), std::nullopt, {}));
+  auto started = std::chrono::steady_clock::now();
+  launcher->write(idle, big);
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(500));
+  CHECK(launcher->lastHandle() == idle);
+  launcher->kill(idle, SIGKILL);
+  REQUIRE(launcher.wait(idle));
+  CHECK(launcher.exit(idle) == "SIGKILL");
+
+  auto cat = std::get<int>(launcher->spawn(self, asProgram({"cat"}), std::nullopt, {}));
+  launcher->write(cat, big);
+  launcher->write(cat, "end");
+  launcher->closeStdin(cat);
+  REQUIRE(launcher.wait(cat));
+  CHECK(launcher.received(cat) == big.size() + 3);
+
+  auto closed = std::get<int>(launcher->spawn(self, asProgram({"close-stdin"}), std::nullopt, {}));
+  {
+    std::unique_lock lock(launcher.recorded->mutex);
+    REQUIRE(launcher.recorded->done.wait_for(lock, std::chrono::seconds(10), [&] {
+      return launcher.recorded->output[closed] == "closed\r\n";
+    }));
+  }
+  launcher->write(closed, "anyone there?");
+  launcher->write(closed, big);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  launcher->kill(closed, SIGKILL);
+  REQUIRE(launcher.wait(closed));
+}
+
+TEST_CASE("the Windows launcher stops every program it started, for the host quitting") {
+  RealLauncher launcher;
+  auto self = testProgram();
+  auto a = std::get<int>(launcher->spawn(self, asProgram({"sleep", "30"}), std::nullopt, {}));
+  auto b = std::get<int>(launcher->spawn(self, asProgram({"sleep", "30"}), std::nullopt, {}));
+  launcher->killAll(SIGKILL);
+  REQUIRE(launcher.wait(a));
+  REQUIRE(launcher.wait(b));
+  CHECK(launcher.exit(a) == "SIGKILL");
+  CHECK(launcher.exit(b) == "SIGKILL");
+}
+
+TEST_CASE("a Windows command line quotes an argument only when it must, as CommandLineToArgvW reads it") {
+  CHECK(ngn::quoteWindowsArgument(L"plain") == L"plain");
+  CHECK(ngn::quoteWindowsArgument(L"") == L"\"\"");
+  CHECK(ngn::quoteWindowsArgument(L"two words") == L"\"two words\"");
+  CHECK(ngn::quoteWindowsArgument(L"a\"b") == L"\"a\\\"b\"");
+  CHECK(ngn::quoteWindowsArgument(L"end\\") == L"end\\");
+  CHECK(ngn::quoteWindowsArgument(L"end with\\") == L"\"end with\\\\\"");
+  CHECK(ngn::quoteWindowsArgument(L"C:\\Program Files\\x") == L"\"C:\\Program Files\\x\"");
+}
+#endif

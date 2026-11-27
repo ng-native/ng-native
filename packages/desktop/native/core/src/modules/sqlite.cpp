@@ -189,7 +189,7 @@ class Databases {
       auto file = fileFor(name, directoryArg(args, 2));
       use = writable(file);
       fs::create_directories(file.parent_path());
-      path = file.string();
+      path = pathText(file);
     }
     sqlite3 *db = nullptr;
     int code = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
@@ -230,7 +230,7 @@ class Databases {
       for (const auto &[id, open] : open_) {
         for (const auto &path : filesOf(open.db)) {
           std::error_code error;
-          if (path == file.string() || fs::equivalent(path, file, error)) {
+          if (path == pathText(file) || fs::equivalent(path, file, error)) {
             throw SqlError("Unable to delete database '" + name + "' that is currently open. Close it before deleting it.");
           }
         }
@@ -241,7 +241,7 @@ class Databases {
     }
     fs::remove(file);
     for (const char *suffix : {"-wal", "-shm", "-journal"}) {
-      fs::remove(file.string() + suffix);
+      fs::remove(pathText(file) + suffix);
     }
   }
 
@@ -310,9 +310,9 @@ class Databases {
   // folders, picks and readwrite declarations (FileAccess::writeFor).
   std::shared_ptr<FileAccess::Use> writable(const fs::path &file) const {
     if (!files_) {
-      throw FileRefused(file.string(), true);
+      throw FileRefused(pathText(file), true);
     }
-    return files_->writeFor(file.string());
+    return files_->writeFor(pathText(file));
   }
 
   std::string directoryArg(const folly::dynamic &args, size_t index) const {

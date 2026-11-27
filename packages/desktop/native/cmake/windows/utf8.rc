@@ -1,0 +1,2 @@
+// The manifest every Windows executable embeds (utf8.manifest): resource 1 of type RT_MANIFEST.
+1 24 "utf8.manifest"

@@ -28,7 +28,19 @@ import { fileURLToPath } from 'node:url';
 import { desktopAppConfig } from './app-config.mjs';
 import { desktopLinks, linkWarnings } from './autolink.mjs';
 import { choosePrebuilt, fetchPrebuilt, readManifest } from './prebuilt.mjs';
-import { checkToolchain, FIRST_BUILD_NOTE, LINUX_FIRST_BUILD_NOTE } from './toolchain.mjs';
+import {
+  checkToolchain,
+  FIRST_BUILD_NOTE,
+  LINUX_FIRST_BUILD_NOTE,
+  WINDOWS_FIRST_BUILD_NOTE,
+} from './toolchain.mjs';
+
+/** What a first build from source says about itself, by the OS the host is for. */
+const FIRST_BUILD_NOTES = {
+  macos: FIRST_BUILD_NOTE,
+  linux: LINUX_FIRST_BUILD_NOTE,
+  windows: WINDOWS_FIRST_BUILD_NOTE,
+};
 
 export const packageDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -45,10 +57,14 @@ export function cacheDir(
 ) {
   let root = env.NGN_DESKTOP_CACHE;
   if (!root) {
-    root =
-      platform === 'darwin'
-        ? path.join(home, 'Library', 'Caches', 'ng-native', 'desktop')
-        : path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'ng-native', 'desktop');
+    if (platform === 'darwin') root = path.join(home, 'Library', 'Caches', 'ng-native', 'desktop');
+    else if (platform === 'win32')
+      root = path.join(
+        env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'),
+        'ng-native',
+        'desktop',
+      );
+    else root = path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'ng-native', 'desktop');
   }
   return path.join(root, `rn-${version}`);
 }
@@ -348,6 +364,9 @@ export function prepareHost(sys, options) {
   if (os === 'macos' && sys.platform !== 'darwin') {
     throw new UsageError('The desktop host runs on macOS only for now.');
   }
+  if (os === 'windows' && sys.platform !== 'win32') {
+    throw new UsageError('The Windows desktop host builds and runs on Windows only.');
+  }
   const cwd = sys.cwd();
   const reactNative = resolveReactNative(sys, cwd);
   const expo = options.expo ?? readExpoConfig(sys, cwd, os);
@@ -427,9 +446,9 @@ function hostBuildDir(sys, reactNative, build) {
   const explained = prebuilt.reason !== NO_PREBUILT_HOSTS;
   if (explained) {
     const first =
-      os === 'linux'
-        ? 'many minutes'
-        : 'about 4 minutes on an Apple silicon Mac (about 6 for a universal release build)';
+      os === 'macos'
+        ? 'about 4 minutes on an Apple silicon Mac (about 6 for a universal release build)'
+        : 'many minutes';
     sys.warn(
       `The prebuilt desktop host is not used (${prebuilt.reason}), so the host builds ` +
         `from source: ${first} the first time for this app, then only what changed.`,
@@ -603,7 +622,7 @@ function prebuiltHost(sys, reactNative, { flavour, deny, linked, hostLibraries, 
 
 /**
  * Builds the host (a no-op when nothing changed) and returns its build directory: the AppKit host
- * on a Mac, the GTK one on Linux.
+ * on a Mac, the GTK one on Linux, the WinUI one on Windows.
  *
  * @param {typeof system} sys
  * @param {string} reactNative
@@ -616,6 +635,8 @@ function buildHost(sys, reactNative, libraries, { universal, release, os, explai
   checkToolchain(sys, os);
   const buildArgs = [reactNative, ...libraries.flatMap((dir) => ['--library', dir])];
   if (os === 'linux') buildArgs.push('--backend', 'gtk');
+  if (os === 'windows')
+    buildArgs.push('--backend', 'winui', '--arch', sys.arch === 'arm64' ? 'arm64' : 'x64');
   if (universal && os === 'macos') buildArgs.push('--universal');
   // The core tests are the repo's own (`test:native`): the published package has no sources for
   // them, so an app's build leaves them out.
@@ -624,12 +645,19 @@ function buildHost(sys, reactNative, libraries, { universal, release, os, explai
   // this install and these libraries (host-dir.sh), which only it names.
   /** @type {Record<string, string>} */
   const env = { NGN_DESKTOP_LINK: link };
-  if (!explained)
-    env['NGN_FIRST_BUILD_NOTE'] = os === 'linux' ? LINUX_FIRST_BUILD_NOTE : FIRST_BUILD_NOTE;
-  const build = sys.run(path.join(packageDir, 'native', 'scripts', 'build.sh'), buildArgs, {
-    capture: true,
-    env,
-  });
+  if (!explained) env['NGN_FIRST_BUILD_NOTE'] = FIRST_BUILD_NOTES[os];
+  // Windows builds through the Node entry point (build.mjs), which needs no bash.
+  const build =
+    os === 'windows'
+      ? sys.run(
+          process.execPath,
+          [path.join(packageDir, 'native', 'scripts', 'build.mjs'), ...buildArgs],
+          { capture: true, env },
+        )
+      : sys.run(path.join(packageDir, 'native', 'scripts', 'build.sh'), buildArgs, {
+          capture: true,
+          env,
+        });
   const buildDir = build.stdout.trim().split('\n').pop();
   if (build.status !== 0 || !buildDir) {
     throw new Error('The desktop host did not build; the output above says why.');

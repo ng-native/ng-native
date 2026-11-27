@@ -40,10 +40,14 @@ target_compile_definitions(ngn_rnworklets PUBLIC
     "WORKLETS_FEATURE_FLAGS=${_worklets_flags}"
     HERMES_V1_ENABLED=1)
 target_link_libraries(ngn_rnworklets PUBLIC react_native hermes-engine::hermesvm)
-target_compile_options(ngn_rnworklets PRIVATE -fexceptions -frtti -include cstdint -w)
+target_compile_options(ngn_rnworklets PRIVATE ${NGN_EXCEPTIONS} ${NGN_INCLUDE_CSTDINT} -w)
 # Linux: what the library takes from Apple's libc and libc++ that glibc and libstdc++ lack
 # (shim/worklets/linux-worklets.h).
-if(NOT APPLE)
+if(MSVC)
+  target_compile_options(ngn_rnworklets PRIVATE /FI${CMAKE_CURRENT_SOURCE_DIR}/shim/worklets/windows-worklets.h)
+  # <cxxabi.h>, which MSVC has no copy of.
+  target_include_directories(ngn_rnworklets PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shim/worklets/windows-include)
+elseif(NOT APPLE)
   target_compile_options(ngn_rnworklets PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/worklets/linux-worklets.h")
 endif()
 list(APPEND _lib_targets ngn_rnworklets)

@@ -6,7 +6,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 #include <folly/json.h>
 
 #include <fstream>
@@ -254,11 +254,11 @@ TEST_CASE("a fetch keeps the launch asset only when its hash is the manifest's, 
   REQUIRE(state.current);
   CHECK(state.current->id == "1f0e0a9c-2d3b-4c5d-8e6f-7a8b9c0d1e2a");
   CHECK(read(f.dir / state.current->file) == "bundle v2");
-  CHECK(client->bundleToRun() == (f.dir / state.current->file).string());
+  CHECK(client->bundleToRun() == (f.dir / state.current->file).generic_string());
 
   // The running update is not offered again.
   auto next = f.client();
-  CHECK(next->launch() == (f.dir / state.current->file).string());
+  CHECK(next->launch() == (f.dir / state.current->file).generic_string());
   CHECK(next->running()->id == "1f0e0a9c-2d3b-4c5d-8e6f-7a8b9c0d1e2a");
   std::optional<ngn::UpdatesClient::CheckResult> again;
   next->check([&](auto r) { again = std::move(r); });
@@ -325,7 +325,7 @@ TEST_CASE("an update for another runtime version is not launched after the app i
 
 TEST_CASE("a new embedded bundle, from a package or app update, runs over an update fetched for the old one") {
   Fixture f;
-  auto embedded = f.dir.parent_path() / (f.dir.filename().string() + "-embedded.js");
+  auto embedded = f.dir.parent_path() / (f.dir.filename().generic_string() + "-embedded.js");
   struct Remove {
     fs::path path;
     ~Remove() {
@@ -335,7 +335,7 @@ TEST_CASE("a new embedded bundle, from a package or app update, runs over an upd
   fs::create_directories(f.dir);
   std::ofstream(embedded) << "embedded v1";
   auto config = f.config();
-  config.embeddedBundle = embedded.string();
+  config.embeddedBundle = embedded.generic_string();
   auto client = [&] { return std::make_shared<ngn::UpdatesClient>(config, f.http, f.crypto); };
   {
     auto first = client();
@@ -348,14 +348,14 @@ TEST_CASE("a new embedded bundle, from a package or app update, runs over an upd
   {
     // The same embedded bundle: the update runs, with the one before it kept to roll back to.
     auto same = client();
-    CHECK(same->launch() == (f.dir / "2a1b0c9d-3e4f-4a5b-9c6d-7e8f9a0b1c2b" / "launch-asset").string());
+    CHECK(same->launch() == (f.dir / "2a1b0c9d-3e4f-4a5b-9c6d-7e8f9a0b1c2b" / "launch-asset").generic_string());
     CHECK(same->state().previous);
     same->markLaunchSucceeded();
   }
   // The package manager installs a new version of the app, with the same runtime version.
   std::ofstream(embedded, std::ios::trunc) << "embedded v3, newer";
   auto updated = client();
-  CHECK(updated->launch() == embedded.string());
+  CHECK(updated->launch() == embedded.generic_string());
   CHECK_FALSE(updated->running());
   CHECK_FALSE(updated->state().current);
   CHECK_FALSE(updated->state().previous);
@@ -509,7 +509,7 @@ TEST_CASE("a download that cannot be hashed fails the fetch with an error, and k
 
 TEST_CASE("an embedded bundle replaced by one of the same size and modification time still runs over the update") {
   Fixture f;
-  auto embedded = f.dir.parent_path() / (f.dir.filename().string() + "-embedded-same.js");
+  auto embedded = f.dir.parent_path() / (f.dir.filename().generic_string() + "-embedded-same.js");
   struct Remove {
     fs::path path;
     ~Remove() {
@@ -519,7 +519,7 @@ TEST_CASE("an embedded bundle replaced by one of the same size and modification 
   fs::create_directories(f.dir);
   std::ofstream(embedded) << "embedded v1";
   auto config = f.config();
-  config.embeddedBundle = embedded.string();
+  config.embeddedBundle = embedded.generic_string();
   {
     ngn::UpdatesClient first(config, f.http, f.crypto);
     first.launch();
@@ -530,7 +530,7 @@ TEST_CASE("an embedded bundle replaced by one of the same size and modification 
   std::ofstream(embedded, std::ios::trunc) << "embedded v2";
   fs::last_write_time(embedded, time);
   ngn::UpdatesClient second(config, f.http, f.crypto);
-  CHECK(second.launch() == embedded.string());
+  CHECK(second.launch() == embedded.generic_string());
   CHECK_FALSE(second.state().current);
 }
 
@@ -544,7 +544,7 @@ TEST_CASE("a launch hashes the kept update again, and runs the embedded bundle w
   }
   {
     auto client = f.client();
-    CHECK(client->launch() == (f.dir / kIdA / "launch-asset").string());
+    CHECK(client->launch() == (f.dir / kIdA / "launch-asset").generic_string());
     client->markLaunchSucceeded();
   }
   overwrite(f.dir / kIdA / "launch-asset", "tampered bundle");
@@ -588,7 +588,7 @@ TEST_CASE("with code signing on, a launch checks the kept manifest's signature a
   }
   {
     auto client = f.client("CERT");
-    CHECK(client->launch() == (f.dir / kIdA / "launch-asset").string());
+    CHECK(client->launch() == (f.dir / kIdA / "launch-asset").generic_string());
     // Ran long enough: the next launch does not take it for a crash.
     client->markLaunchSucceeded();
   }
@@ -720,6 +720,8 @@ TEST_CASE("the paths a bundle registers its assets at are where React Native's r
         std::map<std::string, std::string>{{"h", "_x.png"}});
   CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/",scales:[1],name:"manifest",type:"json",fileHashes:["h"]}))").empty());
   CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/a",scales:[1],name:".",type:"",fileHashes:["h"]}))").empty());
+  // A drive, which on Windows roots the path wherever it is joined.
+  CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/C:",scales:[1],name:"x",type:"png",fileHashes:["h"]}))").empty());
 }
 
 TEST_CASE("a fetch downloads the update's other assets, checks each hash, and lays them out beside its bundle") {
@@ -753,7 +755,7 @@ TEST_CASE("a fetch downloads the update's other assets, checks each hash, and la
   CHECK(read(f.dir / kAssetsId / "assets/_shared/icon@2x.png") == "icon bytes");
 
   auto next = f.client();
-  CHECK(next->launch() == (f.dir / kAssetsId / "launch-asset").string());
+  CHECK(next->launch() == (f.dir / kAssetsId / "launch-asset").generic_string());
   next->markLaunchSucceeded();
 
   // An asset gone from disk: the update is not launched, though its launch did not crash.
@@ -794,10 +796,23 @@ TEST_CASE("NgNativeUpdates answers the running update's assets by file hash, for
   CHECK(ngn::makeUpdatesModule(client, false, nullptr)->property("localAssets") == dynamic::object());
 
   auto next = f.client();
-  REQUIRE(next->launch() == (f.dir / kAssetsId / "launch-asset").string());
+  REQUIRE(next->launch() == (f.dir / kAssetsId / "launch-asset").generic_string());
   auto assets = ngn::makeUpdatesModule(next, false, nullptr)->property("localAssets");
-  CHECK(assets == dynamic::object("a1b2c3", ngn::fileUri((f.dir / kAssetsId / "assets/a1b2c3.png").string()))(
-                      "d4e5f6", ngn::fileUri((f.dir / kAssetsId / "assets/d4e5f6.png").string())));
+  CHECK(assets == dynamic::object("a1b2c3", ngn::fileUri((f.dir / kAssetsId / "assets/a1b2c3.png").generic_string()))(
+                      "d4e5f6", ngn::fileUri((f.dir / kAssetsId / "assets/d4e5f6.png").generic_string())));
+
+  // A kept path with a root names nothing, even one rooted at / without a drive, which Windows
+  // would join onto the drive: the update still runs, with the asset it can find.
+  std::ofstream(f.dir / "outside.png", std::ios::binary) << "secret";
+  auto outside = f.dir / "outside.png";
+  auto rooted = (outside.root_directory() / outside.relative_path()).generic_string();
+  std::ofstream(f.dir / kAssetsId / "assets.json", std::ios::binary | std::ios::trunc)
+      << folly::toJson(dynamic::object("a1b2c3", rooted)("d4e5f6", "assets/d4e5f6.png"));
+  next->markLaunchSucceeded();
+  auto kept = f.client();
+  REQUIRE(kept->launch() == (f.dir / kAssetsId / "launch-asset").generic_string());
+  CHECK(ngn::makeUpdatesModule(kept, false, nullptr)->property("localAssets") ==
+        dynamic::object("d4e5f6", ngn::fileUri((f.dir / kAssetsId / "assets/d4e5f6.png").generic_string())));
 }
 
 TEST_CASE("NgNativeUpdates answers a JavaScript bundle's assets where it registers them") {
@@ -813,8 +828,8 @@ TEST_CASE("NgNativeUpdates answers a JavaScript bundle's assets where it registe
   auto next = f.client();
   next->launch();
   auto assets = ngn::makeUpdatesModule(next, false, nullptr)->property("localAssets");
-  CHECK(assets["a1b2c3"] == ngn::fileUri((f.dir / kAssetsId / "assets/img/logo.png").string()));
-  CHECK(assets["d4e5f6"] == ngn::fileUri((f.dir / kAssetsId / "assets/_shared/icon@2x.png").string()));
+  CHECK(assets["a1b2c3"] == ngn::fileUri((f.dir / kAssetsId / "assets/img/logo.png").generic_string()));
+  CHECK(assets["d4e5f6"] == ngn::fileUri((f.dir / kAssetsId / "assets/_shared/icon@2x.png").generic_string()));
 }
 
 TEST_CASE("a fetch takes an asset the kept update has with the same hash from disk, not the server") {
@@ -881,7 +896,13 @@ TEST_CASE("a launch that cannot save its launch mark runs the embedded bundle") 
   REQUIRE(f.check(*client, kJson, folly::toJson(manifest("1f0e0a9c-2d3b-4c5d-8e6f-7a8b9c0d1e2a"))).isAvailable);
   REQUIRE(f.fetch(*client, "bundle v2").isNew);
   // Without the mark, a crash in the update would never roll it back: it is not run.
+#ifdef _WIN32
+  // Windows has no folder permission fs::permissions can take away: a folder where the state's
+  // temporary file goes stops the save instead.
+  fs::create_directory(f.dir / "state.json.partial");
+#else
   fs::permissions(f.dir, fs::perms::owner_read | fs::perms::owner_exec);
+#endif
   std::string launched;
   std::optional<ngn::LaunchState::Update> running;
   try {
@@ -891,7 +912,11 @@ TEST_CASE("a launch that cannot save its launch mark runs the embedded bundle") 
   } catch (...) {
     launched = "threw";
   }
+#ifdef _WIN32
+  fs::remove(f.dir / "state.json.partial");
+#else
   fs::permissions(f.dir, fs::perms::owner_all);
+#endif
   CHECK(launched == "/app/Contents/Resources/main.jsbundle");
   CHECK_FALSE(running);
 }

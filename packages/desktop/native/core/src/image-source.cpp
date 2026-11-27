@@ -1,4 +1,5 @@
 #include "ngn/image-source.h"
+#include "ngn/file-system.h"
 
 #include "ngn/download.h"
 
@@ -71,7 +72,7 @@ void loadImageSource(
   bool remote = uri.starts_with("http://") || uri.starts_with("https://");
   std::string url = uri;
   std::shared_ptr<FileAccess::Use> use;
-  if (uri.starts_with('/') || isFileScheme(uri)) {
+  if (isAbsolutePath(uri) || isFileScheme(uri)) {
     try {
       auto readable = readableSource(files, uri);
       url = readable.uri;

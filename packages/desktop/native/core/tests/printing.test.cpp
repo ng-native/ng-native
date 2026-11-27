@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -92,11 +92,11 @@ TEST_CASE("pageSetupOf sizes the page as expo's iOS module does: US Letter, swap
 TEST_CASE("NgNativePrint writes a PDF into the print folder and answers its uri, its pages and, when asked, its base64") {
   Folder folder;
   auto system = std::make_shared<FakePrintSystem>();
-  auto module = ngn::makePrintModule(system, std::make_shared<ngn::testing::FakeHttp>(), folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makePrintModule(system, std::make_shared<ngn::testing::FakeHttp>(), folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto answer = call(*module, "printToFileAsync", dynamic::object("html", "<h1>Invoice</h1>")("width", 400)("base64", true));
   REQUIRE(answer->value);
   auto uri = (*answer->value)["uri"].asString();
-  CHECK(uri.rfind("file://" + folder.path.string() + "/", 0) == 0);
+  CHECK(uri.rfind(ngn::fileUri(folder.path.generic_string() + "/"), 0) == 0);
   CHECK(uri.size() > 4);
   CHECK(uri.substr(uri.size() - 4) == ".pdf");
   CHECK((*answer->value)["numberOfPages"] == 3);
@@ -192,11 +192,11 @@ TEST_CASE("NgNativePrint prints only files FileSystem could read, with or withou
   Folder folder;
   std::filesystem::create_directories(folder.path / "cache");
   std::filesystem::create_directories(folder.path / "home");
-  ngn::FileAccess::Folders folders{.cache = (folder.path / "cache").string(), .home = (folder.path / "home").string()};
+  ngn::FileAccess::Folders folders{.cache = (folder.path / "cache").generic_string(), .home = (folder.path / "home").generic_string()};
   auto access = std::make_shared<ngn::FileAccess>(folders, dynamic::array());
   auto system = std::make_shared<FakePrintSystem>();
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto outside = (folder.path / "home/tax return.pdf").string();
+  auto outside = (folder.path / "home/tax return.pdf").generic_string();
   for (bool quiet : {false, true}) {
     auto module = ngn::makePrintModule(system, http, folders.cache + "/Print", access, quiet);
     auto refused = call(*module, "printAsync", dynamic::object("uri", ngn::fileUri(outside)));

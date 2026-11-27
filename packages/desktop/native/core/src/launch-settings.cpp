@@ -1,4 +1,5 @@
 #include "ngn/launch-settings.h"
+#include "ngn/file-system.h"
 
 #include <folly/json.h>
 
@@ -66,7 +67,7 @@ std::string LaunchSettings::setting(const std::string &plistKey, const std::stri
 
 // A link (`scheme:...`) or a file's absolute path, as a launcher's `%U` gives them.
 static bool isOpenArg(const std::string &arg) {
-  if (arg.starts_with("/")) {
+  if (isAbsolutePath(arg)) {
     return true;
   }
   auto colon = arg.find(':');
@@ -93,7 +94,8 @@ std::variant<LaunchSettings, std::string> launchSettings(LaunchSources sources, 
   if (auto file = plist("NGNBundleFile")) {
     // Packaged: argv and the environment are never read.
     std::filesystem::path relative(*file);
-    bool inside = !file->empty() && relative.is_relative();
+    // No root at all: on Windows /x and C:x are not absolute, but either leaves the Resources.
+    bool inside = !file->empty() && !relative.has_root_path();
     for (const auto &part : relative) {
       inside = inside && part != "..";
     }
@@ -101,7 +103,7 @@ std::variant<LaunchSettings, std::string> launchSettings(LaunchSources sources, 
       return std::string("NGNBundleFile must name a file inside the app's Resources: ") + *file;
     }
     settings.packaged = true;
-    settings.bundle = (std::filesystem::path(sources.resourcePath) / relative).string();
+    settings.bundle = pathText(std::filesystem::path(sources.resourcePath) / relative);
     settings.module = plist("NGNModuleName").value_or("main");
     settings.title = plist("CFBundleName").value_or(settings.title);
     settings.appId = plist("CFBundleIdentifier").value_or("");

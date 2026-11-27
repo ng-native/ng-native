@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 #include <folly/json.h>
 
 #include <filesystem>
@@ -239,7 +239,7 @@ TEST_CASE("form data goes out as multipart, with the content type and a part per
           "formData",
           dynamic::array(
               dynamic::object("fieldName", "title")("string", "Hello"),
-              dynamic::object("fieldName", "photo")("uri", "file://" + (dir / "photo.jpg").string())("type", "image/jpeg"))),
+              dynamic::object("fieldName", "photo")("uri", "file://" + (dir / "photo.jpg").generic_string())("type", "image/jpeg"))),
       blobs,
       "XYZ",
       ngn::testing::readsEverywhere().get());
@@ -407,10 +407,10 @@ TEST_CASE("a request body reads a file only where FileSystem could, and fails th
   std::filesystem::create_directories(root / "home/Desktop");
   std::ofstream(root / "home/Desktop/secret.txt") << "secret";
   std::ofstream(root / "cache/upload me.txt") << "upload";
-  ngn::FileAccess::Folders folders{.cache = (root / "cache").string(), .home = (root / "home").string()};
+  ngn::FileAccess::Folders folders{.cache = (root / "cache").generic_string(), .home = (root / "home").generic_string()};
   auto access = std::make_shared<ngn::FileAccess>(folders, dynamic::array());
   ngn::BlobStore blobs;
-  auto outside = (root / "home/Desktop/secret.txt").string();
+  auto outside = (root / "home/Desktop/secret.txt").generic_string();
 
   auto plain = ngn::requestBody(dynamic::object("uri", ngn::fileUri(outside)), blobs, "b", access.get());
   CHECK(plain.bytes.empty());
@@ -451,8 +451,8 @@ TEST_CASE("a request's file url and Image.getSize's file source are read only in
   std::filesystem::create_directories(root / "home/Desktop");
   std::ofstream(root / "home/Desktop/secret.png") << "IMG 1x1";
   std::ofstream(root / "cache/own image.png") << "IMG 2x2";
-  ngn::FileAccess::Folders folders{.cache = (root / "cache").string(), .home = (root / "home").string()};
-  auto outside = ngn::fileUri((root / "home/Desktop/secret.png").string());
+  ngn::FileAccess::Folders folders{.cache = (root / "cache").generic_string(), .home = (root / "home").generic_string()};
+  auto outside = ngn::fileUri((root / "home/Desktop/secret.png").generic_string());
   auto own = ngn::fileUri(folders.cache + "/own image.png");
 
   Fixture f;
@@ -461,7 +461,7 @@ TEST_CASE("a request's file url and Image.getSize's file source are read only in
   auto networking = f.make(ngn::makeNetworking(f.services));
 
   // fetch and XMLHttpRequest: refused before anything is sent, however the file url is spelled.
-  for (const auto &url : {outside, "FILE://" + (root / "home/Desktop/secret.png").string(), (root / "home/Desktop/secret.png").string(),
+  for (const auto &url : {outside, "FILE://" + (root / "home/Desktop/secret.png").generic_string(), (root / "home/Desktop/secret.png").generic_string(),
                           outside + "#/../../../cache/own%20image.png"}) {
     CAPTURE(url);
     f.events.clear();
@@ -483,7 +483,7 @@ TEST_CASE("a request's file url and Image.getSize's file source are read only in
   std::string out;
   ngn::JsPromise promise{[&](dynamic v) { out = folly::toJson(v); }, [&](const std::string &m) { out = "rejected " + m; }};
   loader->callWithPromise("getSize", dynamic::array(outside), promise);
-  CHECK(out.find("rejected " + (root / "home/Desktop/secret.png").string() + " is outside the files this app may read") == 0);
+  CHECK(out.find("rejected " + (root / "home/Desktop/secret.png").generic_string() + " is outside the files this app may read") == 0);
   loader->callWithPromise("prefetchImage", dynamic::array(outside), promise);
   CHECK(out.find("is outside the files this app may read") != std::string::npos);
   CHECK(f.http->sent.size() == 2);

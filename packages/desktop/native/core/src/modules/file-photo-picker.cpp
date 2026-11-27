@@ -2,6 +2,7 @@
 // the two file readers it describes a pick with: an MP4 or QuickTime file's moov box, and a JPEG's
 // EXIF.
 #include "ngn/photo-library.h"
+#include "ngn/file-system.h"
 
 #include <chrono>
 #include <cstdint>
@@ -267,21 +268,21 @@ class FilePhotoPicker final : public PhotoPicker, public std::enable_shared_from
       return std::nullopt;
     }
     Picked out;
-    out.uri = fileUri(at.string());
+    out.uri = fileUri(pathText(at));
     out.fileName = source.filename().string();
     out.mimeType = mimeTypeOf(out.fileName);
     auto size = fs::file_size(at, error);
     out.fileSize = error ? 0 : static_cast<double>(size);
     if (out.mimeType.starts_with("video/")) {
       out.type = "video";
-      if (auto facts = isoVideoFacts(at.string())) {
+      if (auto facts = isoVideoFacts(pathText(at))) {
         out.width = facts->width;
         out.height = facts->height;
         out.duration = facts->duration;
       }
     } else {
       out.type = "image";
-      if (auto measured = imageSize_ ? imageSize_(at.string()) : std::nullopt) {
+      if (auto measured = imageSize_ ? imageSize_(pathText(at)) : std::nullopt) {
         out.width = measured->first;
         out.height = measured->second;
       }

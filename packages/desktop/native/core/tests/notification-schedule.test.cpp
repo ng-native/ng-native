@@ -4,7 +4,8 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
+#include "ngn/posix-compat.h"
 
 #include <algorithm>
 #include <cstdlib>

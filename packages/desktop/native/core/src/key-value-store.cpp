@@ -93,7 +93,11 @@ bool KeyValueStore::save(const std::string &db, std::map<std::string, std::strin
   out << folly::toJson(json);
   // Closed and checked first: a write that fails as it is flushed leaves the old file in place.
   out.close();
-  if (!out || std::rename(temp.c_str(), target.c_str()) != 0) {
+  // std::filesystem::rename replaces the file on Windows too, where std::rename refuses to.
+  if (out) {
+    std::filesystem::rename(temp, target, error);
+  }
+  if (!out || error) {
     std::filesystem::remove(temp, error);
     return false;
   }

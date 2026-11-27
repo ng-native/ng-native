@@ -3,7 +3,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -149,7 +149,7 @@ TEST_CASE("isoVideoFacts reads an MP4's video track size and duration, turned as
   auto write = [&](const std::string &name, const std::string &bytes) {
     auto at = dir.path / name;
     std::ofstream(at, std::ios::binary) << bytes;
-    return at.string();
+    return at.generic_string();
   };
   auto facts = ngn::isoVideoFacts(write("a.mp4", mp4(1920, 1080, 2.5, false)));
   REQUIRE(facts);
@@ -161,7 +161,7 @@ TEST_CASE("isoVideoFacts reads an MP4's video track size and duration, turned as
   CHECK(portrait->width == 1080);
   CHECK(portrait->height == 1920);
   CHECK_FALSE(ngn::isoVideoFacts(write("c.webm", "\x1a\x45\xdf\xa3 not an mp4")));
-  CHECK_FALSE(ngn::isoVideoFacts((dir.path / "missing.mp4").string()));
+  CHECK_FALSE(ngn::isoVideoFacts((dir.path / "missing.mp4").generic_string()));
 }
 
 TEST_CASE("jpegExif names a JPEG's TIFF, Exif and GPS tags as iOS does, and reads nothing from bytes with no EXIF") {
@@ -182,12 +182,12 @@ TEST_CASE("jpegExif names a JPEG's TIFF, Exif and GPS tags as iOS does, and read
 TEST_CASE("makeFilePhotoPicker asks the open panel for the media types, copies each file into the caches and describes it") {
   TempDir dir;
   auto dialogs = std::make_shared<Dialogs>();
-  auto photo = (dir.path / "beach.jpg").string();
+  auto photo = (dir.path / "beach.jpg").generic_string();
   std::ofstream(photo, std::ios::binary) << jpegWithExif(1);
-  auto clip = (dir.path / "walk.mp4").string();
+  auto clip = (dir.path / "walk.mp4").generic_string();
   std::ofstream(clip, std::ios::binary) << mp4(640, 480, 3, false);
   std::vector<std::string> measured;
-  auto picker = ngn::makeFilePhotoPicker(dialogs, (dir.path / "caches").string(), [&](const std::string &path) {
+  auto picker = ngn::makeFilePhotoPicker(dialogs, (dir.path / "caches").generic_string(), [&](const std::string &path) {
     measured.push_back(path);
     return std::optional<std::pair<double, double>>({4032, 3024});
   });
@@ -244,19 +244,19 @@ TEST_CASE("makeFilePhotoPicker asks the open panel for the media types, copies e
   CHECK(pick(dynamic::object("allowsMultipleSelection", true)("selectionLimit", 1))->size() == 1);
   CHECK(pick(dynamic::object("allowsMultipleSelection", true)("selectionLimit", 0))->size() == 2);
   // A file that has gone is left out.
-  dialogs->chosen = std::vector<std::string>{(dir.path / "gone.png").string()};
+  dialogs->chosen = std::vector<std::string>{(dir.path / "gone.png").generic_string()};
   CHECK(pick(dynamic::object())->empty());
 }
 
 TEST_CASE("NgNativeImagePicker with no photo library answers its permissions granted, and gives base64 and exif when asked, for images only") {
   TempDir dir;
   auto dialogs = std::make_shared<Dialogs>();
-  auto photo = (dir.path / "p.jpg").string();
+  auto photo = (dir.path / "p.jpg").generic_string();
   auto bytes = jpegWithExif(8);
   std::ofstream(photo, std::ios::binary) << bytes;
-  auto clip = (dir.path / "v.mp4").string();
+  auto clip = (dir.path / "v.mp4").generic_string();
   std::ofstream(clip, std::ios::binary) << mp4(320, 240, 1, false);
-  auto picker = ngn::makeFilePhotoPicker(dialogs, (dir.path / "caches").string(), [](const std::string &) { return std::nullopt; });
+  auto picker = ngn::makeFilePhotoPicker(dialogs, (dir.path / "caches").generic_string(), [](const std::string &) { return std::nullopt; });
   auto module = ngn::makeImagePickerModule(picker, nullptr, false);
   for (const char *method : {"getMediaLibraryPermissionsAsync", "requestMediaLibraryPermissionsAsync"}) {
     auto permission = *ask(*module, method).value;
@@ -294,7 +294,7 @@ namespace {
 
 std::string writeFile(const fs::path &at, const std::string &bytes) {
   std::ofstream(at, std::ios::binary) << bytes;
-  return at.string();
+  return at.generic_string();
 }
 
 // A version 0 tkhd box with `payload` bytes after its header, width and height last when whole.
@@ -384,7 +384,7 @@ TEST_CASE("jpegExif reads an APP1 that fill bytes come before") {
 TEST_CASE("makeFilePhotoPicker describes a 3GPP file as a video, and takes a huge selectionLimit as none") {
   TempDir dir;
   auto dialogs = std::make_shared<Dialogs>();
-  auto picker = ngn::makeFilePhotoPicker(dialogs, (dir.path / "caches").string(), [](const std::string &) { return std::nullopt; });
+  auto picker = ngn::makeFilePhotoPicker(dialogs, (dir.path / "caches").generic_string(), [](const std::string &) { return std::nullopt; });
   auto clip = writeFile(dir.path / "phone.3gp", "not parsed");
   auto other = writeFile(dir.path / "phone.3gpp", "not parsed");
   dialogs->chosen = std::vector<std::string>{clip, other};

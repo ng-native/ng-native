@@ -13,7 +13,7 @@
 #include <set>
 #include <utility>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <folly/json.h>
 
@@ -64,13 +64,13 @@ ngn::FileAccess::Folders foldersIn(const fs::path &root) {
     fs::create_directories(root / name);
   }
   return {
-      .cache = (root / "cache").string(),
-      .document = (root / "document").string(),
-      .appData = (root / "data").string(),
-      .temp = (root / "tmp").string(),
-      .home = (root / "home").string(),
-      .desktop = (root / "home/Desktop").string(),
-      .downloads = (root / "home/Downloads").string(),
+      .cache = (root / "cache").generic_string(),
+      .document = (root / "document").generic_string(),
+      .appData = (root / "data").generic_string(),
+      .temp = (root / "tmp").generic_string(),
+      .home = (root / "home").generic_string(),
+      .desktop = (root / "home/Desktop").generic_string(),
+      .downloads = (root / "home/Downloads").generic_string(),
   };
 }
 
@@ -111,32 +111,32 @@ TEST_CASE("FileAccess lets the app at its own folders, and at the user's only as
   TempDir dir;
   auto folders = foldersIn(dir.path);
   ngn::FileAccess none(folders, dynamic::array());
-  CHECK(none.accessTo((dir.path / "cache/a.txt").string()) == Access::ReadWrite);
-  CHECK(none.accessTo((dir.path / "data/sub/b").string()) == Access::ReadWrite);
-  CHECK(none.accessTo((dir.path / "home/Desktop").string()) == Access::None);
-  CHECK(none.accessTo((dir.path / "outside").string()) == Access::None);
+  CHECK(none.accessTo((dir.path / "cache/a.txt").generic_string()) == Access::ReadWrite);
+  CHECK(none.accessTo((dir.path / "data/sub/b").generic_string()) == Access::ReadWrite);
+  CHECK(none.accessTo((dir.path / "home/Desktop").generic_string()) == Access::None);
+  CHECK(none.accessTo((dir.path / "outside").generic_string()) == Access::None);
   // A sibling whose name starts the same is not inside.
-  CHECK(none.accessTo((dir.path / "cache-other").string()) == Access::None);
+  CHECK(none.accessTo((dir.path / "cache-other").generic_string()) == Access::None);
 
   ngn::FileAccess declared(
       folders,
       dynamic::array(dynamic::object("path", "~/Desktop")("access", "read"),
-                     dynamic::object("path", (dir.path / "outside").string())("access", "readwrite"),
+                     dynamic::object("path", (dir.path / "outside").generic_string())("access", "readwrite"),
                      dynamic::object("path", "relative/ignored")("access", "readwrite")));
-  CHECK(declared.accessTo((dir.path / "home/Desktop/n.txt").string()) == Access::Read);
-  CHECK(declared.accessTo((dir.path / "home/Downloads").string()) == Access::None);
-  CHECK(declared.accessTo((dir.path / "outside/x").string()) == Access::ReadWrite);
+  CHECK(declared.accessTo((dir.path / "home/Desktop/n.txt").generic_string()) == Access::Read);
+  CHECK(declared.accessTo((dir.path / "home/Downloads").generic_string()) == Access::None);
+  CHECK(declared.accessTo((dir.path / "outside/x").generic_string()) == Access::ReadWrite);
 }
 
 TEST_CASE("FileAccess follows a symbolic link before it decides, and reaches what the user picked") {
   TempDir dir;
   ngn::FileAccess access(foldersIn(dir.path), dynamic::array());
   fs::create_directory_symlink(dir.path / "outside", dir.path / "data/link");
-  CHECK(access.accessTo((dir.path / "data/link/secret").string()) == Access::None);
-  CHECK(access.accessTo((dir.path / "data/../outside").string()) == Access::None);
+  CHECK(access.accessTo((dir.path / "data/link/secret").generic_string()) == Access::None);
+  CHECK(access.accessTo((dir.path / "data/../outside").generic_string()) == Access::None);
 
-  access.allowPicked((dir.path / "outside").string());
-  CHECK(access.accessTo((dir.path / "data/link/secret").string()) == Access::ReadWrite);
+  access.allowPicked((dir.path / "outside").generic_string());
+  CHECK(access.accessTo((dir.path / "data/link/secret").generic_string()) == Access::ReadWrite);
 }
 
 TEST_CASE("replaceFile writes through no entry already at its temporary file's name") {
@@ -145,12 +145,12 @@ TEST_CASE("replaceFile writes through no entry already at its temporary file's n
   // The temporary name is the target's with the process id and a count: an entry put at each of
   // the next names, here a link to another file, is never opened, written or removed.
   auto target = dir.path / "note.txt";
-  auto prefix = target.string() + ".part-" + std::to_string(::getpid()) + "-";
+  auto prefix = target.generic_string() + ".part-" + std::to_string(::getpid()) + "-";
   constexpr int planted = 4096;
   for (int n = 1; n <= planted; n++) {
     fs::create_symlink(dir.path / "victim.txt", prefix + std::to_string(n));
   }
-  CHECK_FALSE(ngn::replaceFile(target.string(), "overwrite"));
+  CHECK_FALSE(ngn::replaceFile(target.generic_string(), "overwrite"));
   std::ifstream victim(dir.path / "victim.txt");
   std::string text((std::istreambuf_iterator<char>(victim)), std::istreambuf_iterator<char>());
   CHECK(text == "kept");
@@ -165,7 +165,7 @@ TEST_CASE("replaceFile writes through no entry already at its temporary file's n
   for (int n = 1; n <= planted; n++) {
     fs::remove(prefix + std::to_string(n));
   }
-  CHECK(ngn::replaceFile(target.string(), "written"));
+  CHECK(ngn::replaceFile(target.generic_string(), "written"));
   std::ifstream written(target);
   CHECK(std::string((std::istreambuf_iterator<char>(written)), std::istreambuf_iterator<char>()) == "written");
 }
@@ -212,7 +212,7 @@ TEST_CASE("FileSystem reads folders and describes what is at a path, within reac
   CHECK((*file.value)["modified"].asDouble() > 1.7e12);
   CHECK(ask(*module, "stat", dynamic::array(docs + "/missing")).value == dynamic(nullptr));
 
-  auto outside = ngn::fileUri((dir.path / "outside").string());
+  auto outside = ngn::fileUri((dir.path / "outside").generic_string());
   CHECK(ask(*module, "readdir", dynamic::array(outside)).error);
   CHECK(ask(*module, "stat", dynamic::array(outside)).error);
   CHECK(ask(*module, "readdir", dynamic::array(docs + "/b.txt")).error);
@@ -223,7 +223,7 @@ TEST_CASE("FileSystem reads and writes text and base64, and refuses to write whe
   auto folders = foldersIn(dir.path);
   auto module = ngn::makeFileSystemModule(
       std::make_shared<ngn::FileAccess>(
-          folders, dynamic::array(dynamic::object("path", (dir.path / "outside").string())("access", "read"))),
+          folders, dynamic::array(dynamic::object("path", (dir.path / "outside").generic_string())("access", "read"))),
       std::make_shared<FakeWatcher>());
   auto file = ngn::fileUri(folders.cache + "/n.txt");
   CHECK(ask(*module, "writeAsStringAsync", dynamic::array(file, "one")).value == dynamic(nullptr));
@@ -235,7 +235,7 @@ TEST_CASE("FileSystem reads and writes text and base64, and refuses to write whe
         dynamic("AAEC/w=="));
 
   write(dir.path / "outside/r.txt", "read me");
-  auto readOnly = ngn::fileUri((dir.path / "outside/r.txt").string());
+  auto readOnly = ngn::fileUri((dir.path / "outside/r.txt").generic_string());
   CHECK(ask(*module, "readAsStringAsync", dynamic::array(readOnly)).value == dynamic("read me"));
   CHECK(ask(*module, "writeAsStringAsync", dynamic::array(readOnly, "x")).error);
   CHECK(ask(*module, "deleteAsync", dynamic::array(readOnly)).error);
@@ -267,7 +267,7 @@ TEST_CASE("FileSystem makes folders and files, moves, copies and deletes, within
   CHECK_FALSE(fs::exists(dir.path / "data/copy.md"));
   CHECK(fs::exists(dir.path / "data/moved.md"));
   CHECK(ask(*module, "moveAsync",
-            dynamic::array(dynamic::object("from", data + "/moved.md")("to", ngn::fileUri((dir.path / "outside/m.md").string()))))
+            dynamic::array(dynamic::object("from", data + "/moved.md")("to", ngn::fileUri((dir.path / "outside/m.md").generic_string()))))
             .error);
 
   CHECK(ask(*module, "deleteAsync", dynamic::array(data + "/a")).value == dynamic(nullptr));
@@ -286,7 +286,7 @@ TEST_CASE("FileSystem checks the path a call uses, not one a symbolic link and .
   fs::create_directory_symlink(dir.path / "data/sub", dir.path / "outside/link");
   auto module = ngn::makeFileSystemModule(std::make_shared<ngn::FileAccess>(folders, dynamic::array()),
                                           std::make_shared<FakeWatcher>());
-  auto through = ngn::fileUri((dir.path / "outside/link/../secret.txt").string());
+  auto through = ngn::fileUri((dir.path / "outside/link/../secret.txt").generic_string());
   auto read = ask(*module, "readAsStringAsync", dynamic::array(through));
   CHECK(read.error);
   CHECK_FALSE(read.value);
@@ -299,11 +299,22 @@ TEST_CASE("FileSystem checks the path a call uses, not one a symbolic link and .
   write(dir.path / "data/sub/secret.txt", "sub");
   fs::create_directory_symlink(dir.path / "data/sub/nested", dir.path / "data/link");
   auto data = ngn::fileUri(folders.appData);
+#ifdef _WIN32
+  // Windows takes `..` away before it looks at a link, so data/link/.. is data to the OS as well:
+  // the call acts on the one file both mean, never on data/sub.
+  CHECK(ask(*module, "deleteAsync", dynamic::array(data + "/link/../secret.txt")).value == dynamic(nullptr));
+  CHECK_FALSE(fs::exists(dir.path / "data/secret.txt"));
+  CHECK(fs::exists(dir.path / "data/sub/secret.txt"));
+  CHECK(ask(*module, "writeAsStringAsync", dynamic::array(data + "/link/../new.txt", "x")).value == dynamic(nullptr));
+  CHECK(fs::exists(dir.path / "data/new.txt"));
+  CHECK_FALSE(fs::exists(dir.path / "data/sub/new.txt"));
+#else
   CHECK(ask(*module, "deleteAsync", dynamic::array(data + "/link/../secret.txt")).error);
   CHECK(fs::exists(dir.path / "data/secret.txt"));
   CHECK(fs::exists(dir.path / "data/sub/secret.txt"));
   CHECK(ask(*module, "writeAsStringAsync", dynamic::array(data + "/link/../new.txt", "x")).error);
   CHECK_FALSE(fs::exists(dir.path / "data/new.txt"));
+#endif
   // A .. that means the same either way, and a link as the last part, still work.
   CHECK(ask(*module, "readAsStringAsync", dynamic::array(data + "/sub/nested/../secret.txt")).value == dynamic("sub"));
   CHECK(ask(*module, "deleteAsync", dynamic::array(data + "/link")).value == dynamic(nullptr));
@@ -311,6 +322,9 @@ TEST_CASE("FileSystem checks the path a call uses, not one a symbolic link and .
   CHECK(fs::is_directory(dir.path / "data/sub/nested"));
 }
 
+// POSIX only: Windows takes a .. away by name before it follows a link, so data/link/../secret is
+// data/secret to the OS as to the boundary, and the two entries cannot be confused.
+#ifndef _WIN32
 TEST_CASE("FileSystem tells apart two final links to one file after a .. through a link") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
@@ -333,6 +347,7 @@ TEST_CASE("FileSystem tells apart two final links to one file after a .. through
             .error);
   CHECK(fs::is_symlink(fs::symlink_status(dir.path / "data/sub/secret")));
 }
+#endif
 
 TEST_CASE("FileSystem copies a folder's symbolic links as links, and never writes through one out of reach") {
   TempDir dir;
@@ -384,7 +399,7 @@ TEST_CASE("FileSystem answers each call synchronously too, as <name>Sync, throwi
   auto folders = foldersIn(dir.path);
   auto module = ngn::makeFileSystemModule(
       std::make_shared<ngn::FileAccess>(
-          folders, dynamic::array(dynamic::object("path", (dir.path / "outside").string())("access", "read"))),
+          folders, dynamic::array(dynamic::object("path", (dir.path / "outside").generic_string())("access", "read"))),
       std::make_shared<FakeWatcher>());
   auto data = ngn::fileUri(folders.appData);
   auto file = data + "/a/n.txt";
@@ -419,11 +434,11 @@ TEST_CASE("FileSystem answers each call synchronously too, as <name>Sync, throwi
   CHECK(module->call("deleteSync", dynamic::array(file, dynamic::object("idempotent", true))) == dynamic(nullptr));
 
   write(dir.path / "outside/r.txt", "read me");
-  auto readOnly = ngn::fileUri((dir.path / "outside/r.txt").string());
+  auto readOnly = ngn::fileUri((dir.path / "outside/r.txt").generic_string());
   CHECK(module->call("readAsStringSync", dynamic::array(readOnly)) == dynamic("read me"));
   CHECK_THROWS_WITH_AS(module->call("writeAsStringSync", dynamic::array(readOnly, "x")), doctest::Contains("can only be read"),
                        std::exception);
-  CHECK_THROWS_AS(module->call("statSync", dynamic::array(ngn::fileUri((dir.path / "home").string()))), std::exception);
+  CHECK_THROWS_AS(module->call("statSync", dynamic::array(ngn::fileUri((dir.path / "home").generic_string()))), std::exception);
   CHECK(fs::file_size(dir.path / "outside/r.txt") == 7);
 }
 
@@ -434,9 +449,9 @@ TEST_CASE("FileChanges names what happened in a folder, pairing a rename's two e
   fs::create_directories(dir.path / "sub");
   write(dir.path / "sub/deep.txt", "");
   auto exists = [](const std::string &p) { return fs::exists(p); };
-  auto at = [&](const char *name) { return (dir.path / name).string(); };
+  auto at = [&](const char *name) { return (dir.path / name).generic_string(); };
   using E = ngn::FileWatcher::Event;
-  ngn::FileChanges tracker(dir.path.string(), exists);
+  ngn::FileChanges tracker(dir.path.generic_string(), exists);
   // Seen before the watch began, so not created now.
   write(dir.path / "changed.txt", "");
   auto changes = tracker.changes(
@@ -487,7 +502,7 @@ TEST_CASE("FileSystem watches a path it can reach, reports its changes with the 
   {
     auto module = ngn::makeFileSystemModule(std::make_shared<ngn::FileAccess>(folders, dynamic::array()), watcher);
     module->setEmitter([&](const std::string &name, dynamic body) { events.emplace_back(name, body); });
-    CHECK(module->call("watch", dynamic::array(ngn::fileUri((dir.path / "outside").string()))) == dynamic(nullptr));
+    CHECK(module->call("watch", dynamic::array(ngn::fileUri((dir.path / "outside").generic_string()))) == dynamic(nullptr));
     CHECK(module->call("watch", dynamic::array(ngn::fileUri(folders.cache + "/missing"))) == dynamic(nullptr));
     CHECK(watcher->watches.empty());
 
@@ -603,7 +618,7 @@ struct Saved {
 TEST_CASE("picks are kept across launches through their bookmarks, and reachable again") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto picked = (dir.path / "outside").string();
+  auto picked = (dir.path / "outside").generic_string();
   write(dir.path / "outside/note.md", "kept");
   Saved saved;
   auto bookmarks = std::make_shared<FakeBookmarks>();
@@ -642,7 +657,7 @@ TEST_CASE("readFor lets a module read a file JavaScript names where FileSystem c
   TempDir dir;
   auto folders = foldersIn(dir.path);
   fs::create_directories(dir.path / "App.app/Contents/Resources/assets");
-  folders.bundle = (dir.path / "App.app/Contents/Resources").string();
+  folders.bundle = (dir.path / "App.app/Contents/Resources").generic_string();
   write(dir.path / "home/Desktop/shot.png", "png");
   write(dir.path / "home/Downloads/kept.png", "png");
   write(dir.path / "outside/picked.png", "png");
@@ -651,11 +666,11 @@ TEST_CASE("readFor lets a module read a file JavaScript names where FileSystem c
   // The app's own folders, a declared path, a pick and the bundle's assets.
   CHECK(access.readFor(folders.cache + "/ImageManipulator/a.png") != nullptr);
   CHECK(access.readFor(folders.temp + "/b.png") != nullptr);
-  CHECK(access.readFor((dir.path / "home/Downloads/kept.png").string()) != nullptr);
+  CHECK(access.readFor((dir.path / "home/Downloads/kept.png").generic_string()) != nullptr);
   CHECK(access.readFor(folders.bundle + "/assets/logo.png") != nullptr);
-  CHECK_THROWS_AS(access.readFor((dir.path / "outside/picked.png").string()), ngn::FileRefused);
-  access.allowPicked((dir.path / "outside/picked.png").string());
-  CHECK(access.readFor((dir.path / "outside/picked.png").string()) != nullptr);
+  CHECK_THROWS_AS(access.readFor((dir.path / "outside/picked.png").generic_string()), ngn::FileRefused);
+  access.allowPicked((dir.path / "outside/picked.png").generic_string());
+  CHECK(access.readFor((dir.path / "outside/picked.png").generic_string()) != nullptr);
 
   // The bundle is for assets: FileSystem itself still cannot reach it.
   CHECK(access.accessTo(folders.bundle + "/assets/logo.png") == Access::None);
@@ -664,12 +679,12 @@ TEST_CASE("readFor lets a module read a file JavaScript names where FileSystem c
   std::string there;
   std::string missing;
   try {
-    access.readFor((dir.path / "home/Desktop/shot.png").string());
+    access.readFor((dir.path / "home/Desktop/shot.png").generic_string());
   } catch (const ngn::FileRefused &refused) {
     there = refused.what();
   }
   try {
-    access.readFor((dir.path / "home/Desktop/none.png").string());
+    access.readFor((dir.path / "home/Desktop/none.png").generic_string());
   } catch (const ngn::FileRefused &refused) {
     missing = refused.what();
   }
@@ -679,9 +694,9 @@ TEST_CASE("readFor lets a module read a file JavaScript names where FileSystem c
   CHECK(missing.substr(missing.find(" is outside")) == there.substr(there.find(" is outside")));
   // A link out of the app's folders, a way up and a relative path are refused too.
   fs::create_directory_symlink(dir.path / "home/Desktop", dir.path / "data/desk");
-  CHECK_THROWS_AS(access.readFor((dir.path / "data/desk/shot.png").string()), ngn::FileRefused);
-  CHECK_THROWS_AS(access.readFor((dir.path / "data/../home/Desktop/shot.png").string()), ngn::FileRefused);
-  CHECK_THROWS_AS(access.readFor((dir.path / "App.app/Contents/Resources/../../../home/Desktop/shot.png").string()), ngn::FileRefused);
+  CHECK_THROWS_AS(access.readFor((dir.path / "data/desk/shot.png").generic_string()), ngn::FileRefused);
+  CHECK_THROWS_AS(access.readFor((dir.path / "data/../home/Desktop/shot.png").generic_string()), ngn::FileRefused);
+  CHECK_THROWS_AS(access.readFor((dir.path / "App.app/Contents/Resources/../../../home/Desktop/shot.png").generic_string()), ngn::FileRefused);
   CHECK_THROWS_AS(access.readFor("relative.png"), ngn::FileRefused);
 }
 
@@ -689,26 +704,26 @@ TEST_CASE("writeFor lets a module write where FileSystem could, and nowhere it c
   TempDir dir;
   auto folders = foldersIn(dir.path);
   fs::create_directories(dir.path / "App.app/Contents/Resources");
-  folders.bundle = (dir.path / "App.app/Contents/Resources").string();
+  folders.bundle = (dir.path / "App.app/Contents/Resources").generic_string();
   ngn::FileAccess access(folders, dynamic::array(dynamic::object("path", "~/Downloads")("access", "read"),
                                                  dynamic::object("path", "~/Desktop")("access", "readwrite")));
 
   CHECK(access.writeFor(folders.appData + "/SQLite/notes.db") != nullptr);
   CHECK(access.writeFor(folders.document + "/new/notes.db") != nullptr);
-  CHECK(access.writeFor((dir.path / "home/Desktop/notes.db").string()) != nullptr);
-  access.allowPicked((dir.path / "outside").string());
-  CHECK(access.writeFor((dir.path / "outside/notes.db").string()) != nullptr);
+  CHECK(access.writeFor((dir.path / "home/Desktop/notes.db").generic_string()) != nullptr);
+  access.allowPicked((dir.path / "outside").generic_string());
+  CHECK(access.writeFor((dir.path / "outside/notes.db").generic_string()) != nullptr);
 
   // Read-only declarations, the bundle, anything else and a way out are refused, in one set of words.
   std::string readOnly;
   try {
-    access.writeFor((dir.path / "home/Downloads/notes.db").string());
+    access.writeFor((dir.path / "home/Downloads/notes.db").generic_string());
   } catch (const ngn::FileRefused &refused) {
     readOnly = refused.what();
   }
   CHECK(readOnly.find("outside the files this app may write") != std::string::npos);
   CHECK_THROWS_AS(access.writeFor(folders.bundle + "/notes.db"), ngn::FileRefused);
-  CHECK_THROWS_AS(access.writeFor((dir.path / "home/notes.db").string()), ngn::FileRefused);
+  CHECK_THROWS_AS(access.writeFor((dir.path / "home/notes.db").generic_string()), ngn::FileRefused);
   CHECK_THROWS_AS(access.writeFor(folders.appData + "/../home/notes.db"), ngn::FileRefused);
   CHECK_THROWS_AS(access.writeFor("notes.db"), ngn::FileRefused);
 }
@@ -717,7 +732,7 @@ TEST_CASE("readableSource checks a file source with readFor and hands on exactly
   TempDir dir;
   auto folders = foldersIn(dir.path);
   fs::create_directories(dir.path / "App.app/Contents/Resources/assets");
-  folders.bundle = (dir.path / "App.app/Contents/Resources").string();
+  folders.bundle = (dir.path / "App.app/Contents/Resources").generic_string();
   write(dir.path / "cache/a b.png", "png");
   write(dir.path / "home/Desktop/shot.png", "png");
   ngn::FileAccess access(folders, dynamic::array());
@@ -738,15 +753,15 @@ TEST_CASE("readableSource checks a file source with readFor and hands on exactly
         ngn::fileUri(folders.bundle + "/assets/logo.png"));
   // A query or fragment is not part of the file, and cannot walk the check somewhere else.
   CHECK(ngn::readableSource(&access, cached + "?v=2").uri == cached);
-  auto desktop = ngn::fileUri((dir.path / "home/Desktop/shot.png").string());
+  auto desktop = ngn::fileUri((dir.path / "home/Desktop/shot.png").generic_string());
   CHECK_THROWS_AS(ngn::readableSource(&access, desktop + "#/../../../cache/a.png"), ngn::FileRefused);
   CHECK_THROWS_AS(ngn::readableSource(&access, desktop + "?/../../../cache/a.png"), ngn::FileRefused);
 
   // Outside the boundary, however the uri is spelled.
   CHECK_THROWS_AS(ngn::readableSource(&access, desktop), ngn::FileRefused);
-  CHECK_THROWS_AS(ngn::readableSource(&access, "File://" + (dir.path / "home/Desktop/shot.png").string()), ngn::FileRefused);
-  CHECK_THROWS_AS(ngn::readableSource(&access, (dir.path / "home/Desktop/shot.png").string()), ngn::FileRefused);
-  CHECK_THROWS_AS(ngn::readableSource(&access, "file:" + (dir.path / "home/Desktop/shot.png").string()), ngn::FileRefused);
+  CHECK_THROWS_AS(ngn::readableSource(&access, "File://" + (dir.path / "home/Desktop/shot.png").generic_string()), ngn::FileRefused);
+  CHECK_THROWS_AS(ngn::readableSource(&access, (dir.path / "home/Desktop/shot.png").generic_string()), ngn::FileRefused);
+  CHECK_THROWS_AS(ngn::readableSource(&access, "file:" + (dir.path / "home/Desktop/shot.png").generic_string()), ngn::FileRefused);
   CHECK_THROWS_AS(ngn::readableSource(&access, "file://localhost" + folders.cache + "/a%20b.png"), ngn::FileRefused);
   CHECK_THROWS_AS(ngn::readableSource(nullptr, cached), ngn::FileRefused);
 }
@@ -766,7 +781,7 @@ TEST_CASE("The views' file access is the host's, and refuses every file until it
 TEST_CASE("readFor opens a pick of an earlier launch for as long as the module reads it") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto picked = (dir.path / "outside").string();
+  auto picked = (dir.path / "outside").generic_string();
   write(dir.path / "outside/photo.png", "png");
   Saved saved;
   auto bookmarks = std::make_shared<FakeBookmarks>();
@@ -790,7 +805,7 @@ TEST_CASE("readFor opens a pick of an earlier launch for as long as the module r
 TEST_CASE("a drag item holds a pick of an earlier launch open until whatever takes it lets it go") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto picked = (dir.path / "outside").string();
+  auto picked = (dir.path / "outside").generic_string();
   write(dir.path / "outside/a.md", "a");
   write(dir.path / "outside/b.md", "b");
   Saved saved;
@@ -824,9 +839,9 @@ TEST_CASE("a drag item holds a pick of an earlier launch open until whatever tak
 TEST_CASE("a pick that moved is found where it is now, and one that is gone is forgotten") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto first = (dir.path / "outside/a").string();
-  auto second = (dir.path / "outside/b").string();
-  auto third = (dir.path / "outside/c").string();
+  auto first = (dir.path / "outside/a").generic_string();
+  auto second = (dir.path / "outside/b").generic_string();
+  auto third = (dir.path / "outside/c").generic_string();
   Saved saved;
   auto bookmarks = std::make_shared<FakeBookmarks>();
   {
@@ -852,18 +867,18 @@ TEST_CASE("a pick that moved is found where it is now, and one that is gone is f
   bookmarks->refuseRenew = false;
   bookmarks->log.clear();
 
-  bookmarks->moved[first] = (dir.path / "outside/a-renamed").string();
+  bookmarks->moved[first] = (dir.path / "outside/a-renamed").generic_string();
   bookmarks->gone.insert(second);
   int before = saved.saves;
   ngn::PickStore store(saved.persistence(), bookmarks);
   auto paths = store.restore();
-  CHECK(paths == std::vector<std::string>{(dir.path / "outside/a-renamed").string(), third});
+  CHECK(paths == std::vector<std::string>{(dir.path / "outside/a-renamed").generic_string(), third});
   CHECK(saved.saves == before + 1);
   auto json = folly::parseJson(*saved.text);
   REQUIRE(json["picks"].size() == 2);
-  CHECK(json["picks"][0]["path"] == (dir.path / "outside/a-renamed").string());
+  CHECK(json["picks"][0]["path"] == (dir.path / "outside/a-renamed").generic_string());
   // Renewed where it is now.
-  CHECK(json["picks"][0]["bookmark"] == ngn::base64Encode("bm:" + (dir.path / "outside/a-renamed").string()));
+  CHECK(json["picks"][0]["bookmark"] == ngn::base64Encode("bm:" + (dir.path / "outside/a-renamed").generic_string()));
   CHECK(bookmarks->log == std::vector<std::string>{"renew bm:" + first});
 
   // A pick gone with nothing else changed is forgotten too.
@@ -907,7 +922,7 @@ TEST_CASE("the innermost pick holding a path opens it, and a store that does not
 TEST_CASE("a watch keeps its pick open until it stops, and a refused start opens nothing") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto picked = (dir.path / "outside").string();
+  auto picked = (dir.path / "outside").generic_string();
   Saved saved;
   auto bookmarks = std::make_shared<FakeBookmarks>();
   auto access = std::make_shared<ngn::FileAccess>(folders, dynamic::array());
@@ -937,33 +952,35 @@ TEST_CASE("FileChanges lists the folder again when the OS dropped events, and re
   write(dir.path / "kept.txt", "");
   write(dir.path / "gone.txt", "");
   auto exists = [](const std::string &p) { return fs::exists(p); };
-  auto at = [&](const char *name) { return (dir.path / name).string(); };
+  auto at = [&](const char *name) { return (dir.path / name).generic_string(); };
   using E = ngn::FileWatcher::Event;
-  ngn::FileChanges tracker(dir.path.string(), exists);
+  ngn::FileChanges tracker(dir.path.generic_string(), exists);
   fs::remove(dir.path / "gone.txt");
   write(dir.path / "missed.txt", "");
-  auto rescanned = tracker.changes({E{.path = dir.path.string(), .rescan = true}}, exists);
+  auto rescanned = tracker.changes({E{.path = dir.path.generic_string(), .rescan = true}}, exists);
   CHECK(rescanned == dynamic::array(dynamic::object("type", "deleted")("uri", ngn::fileUri(at("gone.txt"))),
                                     dynamic::object("type", "created")("uri", ngn::fileUri(at("missed.txt")))));
   // Seen now: another rescan finds nothing new, and a later write is a modification.
-  CHECK(tracker.changes({E{.path = dir.path.string(), .rescan = true}}, exists).empty());
+  CHECK(tracker.changes({E{.path = dir.path.generic_string(), .rescan = true}}, exists).empty());
   CHECK(tracker.changes({E{.path = at("missed.txt"), .modified = true}}, exists) ==
         dynamic::array(dynamic::object("type", "modified")("uri", ngn::fileUri(at("missed.txt")))));
 }
 
+// POSIX permissions: Windows has none that fs::permissions can take away from a folder.
+#ifndef _WIN32
 TEST_CASE("FileChanges keeps what it saw when the folder cannot be listed, and lists it again at the next event") {
   TempDir dir;
   write(dir.path / "kept.txt", "");
   auto exists = [](const std::string &p) { return fs::exists(p); };
-  auto at = [&](const char *name) { return (dir.path / name).string(); };
+  auto at = [&](const char *name) { return (dir.path / name).generic_string(); };
   using E = ngn::FileWatcher::Event;
-  ngn::FileChanges tracker(dir.path.string(), exists);
+  ngn::FileChanges tracker(dir.path.generic_string(), exists);
   write(dir.path / "missed.txt", "");
   // Still there, but unreadable: an empty listing would report kept.txt deleted.
   fs::permissions(dir.path, fs::perms::owner_all, fs::perm_options::remove);
   folly::dynamic unreadable;
   try {
-    unreadable = tracker.changes({E{.path = dir.path.string(), .rescan = true}}, exists);
+    unreadable = tracker.changes({E{.path = dir.path.generic_string(), .rescan = true}}, exists);
   } catch (...) {
     fs::permissions(dir.path, fs::perms::owner_all, fs::perm_options::add);
     throw;
@@ -974,14 +991,15 @@ TEST_CASE("FileChanges keeps what it saw when the folder cannot be listed, and l
   CHECK(tracker.changes({E{.path = at("kept.txt"), .modified = true}}, exists) ==
         dynamic::array(dynamic::object("type", "created")("uri", ngn::fileUri(at("missed.txt"))),
                        dynamic::object("type", "modified")("uri", ngn::fileUri(at("kept.txt")))));
-  CHECK(tracker.changes({E{.path = dir.path.string(), .rescan = true}}, exists).empty());
+  CHECK(tracker.changes({E{.path = dir.path.generic_string(), .rescan = true}}, exists).empty());
 }
+#endif
 
 TEST_CASE("FileChanges reports a watched folder's entries deleted once a file takes its place") {
   TempDir dir;
   fs::create_directories(dir.path / "watched");
   write(dir.path / "watched/kept.txt", "");
-  auto watched = (dir.path / "watched").string();
+  auto watched = (dir.path / "watched").generic_string();
   auto exists = [](const std::string &p) { return fs::exists(p); };
   using E = ngn::FileWatcher::Event;
   ngn::FileChanges tracker(watched, exists);
@@ -998,7 +1016,7 @@ TEST_CASE("FileChanges keeps a watched folder that a dangling link replaced, and
   TempDir dir;
   fs::create_directories(dir.path / "watched");
   write(dir.path / "watched/kept.txt", "");
-  auto watched = (dir.path / "watched").string();
+  auto watched = (dir.path / "watched").generic_string();
   // As the module checks: the entry itself, not where a link leads.
   auto exists = [](const std::string &p) {
     std::error_code error;
@@ -1013,12 +1031,14 @@ TEST_CASE("FileChanges keeps a watched folder that a dangling link replaced, and
         dynamic::array(dynamic::object("type", "deleted")("uri", ngn::fileUri(watched + "/kept.txt"))));
 }
 
+// POSIX permissions: Windows has none that fs::permissions can take away from a folder.
+#ifndef _WIN32
 TEST_CASE("FileChanges keeps what it saw when a folder it cannot list has a type it cannot read either") {
   TempDir dir;
   fs::create_directories(dir.path / "parent/watched");
   write(dir.path / "parent/watched/kept.txt", "");
   auto parent = dir.path / "parent";
-  auto watched = (parent / "watched").string();
+  auto watched = (parent / "watched").generic_string();
   // The first check found the folder there; the parent stops being searchable before the rest.
   auto there = [](const std::string &) { return std::optional<bool>(true); };
   auto exists = [](const std::string &p) { return fs::exists(p); };
@@ -1040,12 +1060,13 @@ TEST_CASE("FileChanges keeps what it saw when a folder it cannot list has a type
         dynamic::array(dynamic::object("type", "created")("uri", ngn::fileUri(watched + "/missed.txt")),
                        dynamic::object("type", "modified")("uri", ngn::fileUri(watched + "/kept.txt"))));
 }
+#endif
 
 TEST_CASE("FileChanges reports a watched folder and its entries deleted when it goes after the check that found it") {
   TempDir dir;
   fs::create_directories(dir.path / "watched");
   write(dir.path / "watched/kept.txt", "");
-  auto watched = (dir.path / "watched").string();
+  auto watched = (dir.path / "watched").generic_string();
   auto exists = [](const std::string &p) { return fs::exists(p); };
   auto there = [](const std::string &) { return std::optional<bool>(true); };
   using E = ngn::FileWatcher::Event;
@@ -1058,6 +1079,8 @@ TEST_CASE("FileChanges reports a watched folder and its entries deleted when it 
   CHECK(tracker.changes({E{.path = watched, .rescan = true}}, exists).empty());
 }
 
+// POSIX permissions: Windows has none that fs::permissions can take away from a folder.
+#ifndef _WIN32
 TEST_CASE("a folder that cannot be listed when the watch begins is no watch, and holds nothing open") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
@@ -1104,11 +1127,12 @@ TEST_CASE("a watched folder's child event with search permission gone is unknown
   send({{.path = kept, .modified = true}});
   CHECK(events == std::vector<dynamic>{dynamic::object("watch", id)("type", "modified")("uri", ngn::fileUri(kept))});
 }
+#endif
 
 TEST_CASE("a watch the OS would not start is no watch, and holds nothing open") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto picked = (dir.path / "outside").string();
+  auto picked = (dir.path / "outside").generic_string();
   Saved saved;
   auto bookmarks = std::make_shared<FakeBookmarks>();
   auto access = std::make_shared<ngn::FileAccess>(folders, dynamic::array());
@@ -1124,7 +1148,7 @@ TEST_CASE("a watch the OS would not start is no watch, and holds nothing open") 
 TEST_CASE("a web view page read with its folder holds the folder's pick open, not only its own") {
   TempDir dir;
   auto folders = foldersIn(dir.path);
-  auto site = (dir.path / "outside/site").string();
+  auto site = (dir.path / "outside/site").generic_string();
   write(site + "/index.html", "<p>");
   write(site + "/style.css", "p{}");
   Saved saved;

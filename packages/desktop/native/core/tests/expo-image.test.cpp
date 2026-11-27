@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 
@@ -155,7 +155,7 @@ TEST_CASE("decodeHashUri reads expo-image's blurhash and thumbhash uris") {
 
 TEST_CASE("ImageCache keeps bytes in memory and on disk by policy, the least recently used memory dropped first") {
   Folder folder;
-  ngn::ImageCache cache(folder.path.string(), 10);
+  ngn::ImageCache cache(folder.path.generic_string(), 10);
   cache.store("a", "aaaa", "memory");
   CHECK(cache.find("a", "memory")->second == ngn::ImageCache::Hit::Memory);
   CHECK_FALSE(cache.find("a", "disk"));
@@ -185,7 +185,7 @@ TEST_CASE("ImageCache keeps bytes in memory and on disk by policy, the least rec
 
 TEST_CASE("ImageCache publishes a disk entry only once its bytes are written, whatever a stale partial left") {
   Folder folder;
-  ngn::ImageCache cache(folder.path.string(), 10);
+  ngn::ImageCache cache(folder.path.generic_string(), 10);
   cache.store("old", "aaaa", "disk");
   // Something left where an earlier write's partial file would be: a folder.
   std::filesystem::create_directories(cache.diskPath("k") + ".part/x");
@@ -200,7 +200,7 @@ TEST_CASE("ImageCache publishes a disk entry only once its bytes are written, wh
 TEST_CASE("loadImageBytes fetches with the source's headers once, then answers from the cache by its cache key") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto cache = std::make_shared<ngn::ImageCache>(folder.path.string(), 1 << 20);
+  auto cache = std::make_shared<ngn::ImageCache>(folder.path.generic_string(), 1 << 20);
   ngn::ImageSourceRef source{.uri = "https://example.com/a.png?token=1", .headers = {{"Authorization", "Bearer x"}}, .cacheKey = "a"};
   std::vector<std::tuple<std::string, ngn::ImageCache::Hit, std::string>> answers;
   auto record = [&](std::string bytes, ngn::ImageCache::Hit hit, const std::string &error) { answers.emplace_back(bytes, hit, error); };
@@ -221,8 +221,8 @@ TEST_CASE("loadImageBytes fetches with the source's headers once, then answers f
   serve(*http, 1, "", 404);
   CHECK(std::get<2>(answers[2]) == "HTTP 404");
   // A file inside the boundary is read, never cached.
-  ngn::FileAccess files({.cache = folder.path.string()}, dynamic::array());
-  auto file = (folder.path / "x.png").string();
+  ngn::FileAccess files({.cache = folder.path.generic_string()}, dynamic::array());
+  auto file = (folder.path / "x.png").generic_string();
   ngn::loadImageBytes(http, cache, &files, {.uri = file}, "memory-disk", record);
   CHECK(http->sent[2]->request.url == ngn::fileUri(file));
   ngn::loadImageBytes(http, cache, nullptr, {.uri = "content://x"}, "memory", record);
@@ -233,12 +233,12 @@ TEST_CASE("loadImageBytes reads an <expo-image> file source only inside the file
   Folder folder;
   Folder outside;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto cache = std::make_shared<ngn::ImageCache>((folder.path / "images").string(), 1 << 20);
-  ngn::FileAccess files({.cache = folder.path.string()}, dynamic::array());
+  auto cache = std::make_shared<ngn::ImageCache>((folder.path / "images").generic_string(), 1 << 20);
+  ngn::FileAccess files({.cache = folder.path.generic_string()}, dynamic::array());
   std::vector<std::string> errors;
   auto record = [&](std::string, ngn::ImageCache::Hit, const std::string &error) { errors.push_back(error); };
 
-  auto secret = (outside.path / "secret.png").string();
+  auto secret = (outside.path / "secret.png").generic_string();
   for (const auto &uri : {secret, ngn::fileUri(secret), "FILE://" + secret, "file://localhost" + secret}) {
     CAPTURE(uri);
     ngn::loadImageBytes(http, cache, &files, {.uri = uri}, "memory-disk", record);
@@ -246,7 +246,7 @@ TEST_CASE("loadImageBytes reads an <expo-image> file source only inside the file
     CHECK(errors.back().find("outside the files this app may read") != std::string::npos);
   }
   // Without file access, no file at all.
-  ngn::loadImageBytes(http, cache, nullptr, {.uri = ngn::fileUri((folder.path / "a.png").string())}, "none", record);
+  ngn::loadImageBytes(http, cache, nullptr, {.uri = ngn::fileUri((folder.path / "a.png").generic_string())}, "none", record);
   CHECK(errors.back().find("outside the files this app may read") != std::string::npos);
   CHECK(http->sent.empty());
 }
@@ -263,7 +263,7 @@ TEST_CASE("a recycling key changed from one key to another clears the image show
 TEST_CASE("a load answered late shows nothing once the source changed or went away, or the view was recycled") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
-  auto cache = std::make_shared<ngn::ImageCache>(folder.path.string(), 1 << 20);
+  auto cache = std::make_shared<ngn::ImageCache>(folder.path.generic_string(), 1 << 20);
   ngn::ImageLoads loads;
   std::vector<std::string> shown;
   // As the view loads: only a source that changed starts a load, and a late answer shows only

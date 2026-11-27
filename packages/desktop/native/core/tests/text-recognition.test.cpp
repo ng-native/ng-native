@@ -3,7 +3,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <optional>
@@ -99,11 +99,11 @@ TEST_CASE("NgNativeTextRecognition reads only images FileSystem could read") {
   auto root = std::filesystem::temp_directory_path() / ("ngn-text-" + std::to_string(getpid()) + "-" + std::to_string(rand()));
   std::filesystem::create_directories(root / "cache");
   std::filesystem::create_directories(root / "home/Desktop");
-  ngn::FileAccess::Folders folders{.cache = (root / "cache").string(), .home = (root / "home").string()};
+  ngn::FileAccess::Folders folders{.cache = (root / "cache").generic_string(), .home = (root / "home").generic_string()};
   auto reader = std::make_shared<FakeReader>();
   reader->reading = ngn::TextReader::Reading{};
   auto module = ngn::makeTextRecognitionModule(reader, std::make_shared<ngn::FileAccess>(folders, dynamic::array()));
-  auto outside = (root / "home/Desktop/Screenshot.png").string();
+  auto outside = (root / "home/Desktop/Screenshot.png").generic_string();
   auto refused = ask(*module, dynamic::array(ngn::fileUri(outside)));
   REQUIRE(refused.error);
   CHECK(refused.error->find(outside + " is outside the files this app may read") == 0);

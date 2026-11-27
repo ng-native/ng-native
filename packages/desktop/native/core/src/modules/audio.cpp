@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <map>
 #include <mutex>
+#include <filesystem>
 #include <random>
-#include <sys/stat.h>
 
 namespace ngn {
 
@@ -144,8 +144,9 @@ void open(const std::shared_ptr<Shared> &shared, AudioOutput &output, const std:
 }
 
 double fileSize(const std::string &path) {
-  struct stat info{};
-  return ::stat(path.c_str(), &info) == 0 ? static_cast<double>(info.st_size) : 0;
+  std::error_code error;
+  auto size = std::filesystem::file_size(path, error);
+  return error ? 0 : static_cast<double>(size);
 }
 
 folly::dynamic recorderStatusOf(Recorder &recorder) {

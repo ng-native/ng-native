@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -58,7 +58,7 @@ struct Folder {
   }
   std::string write(const std::string &name, const std::string &contents) const {
     std::ofstream(path / name, std::ios::binary) << contents;
-    return (path / name).string();
+    return (path / name).generic_string();
   }
 };
 
@@ -68,7 +68,7 @@ TEST_CASE("NgNativeFont registers a file and makes its name stand for the font's
   Folder folder;
   auto registrar = std::make_shared<FakeRegistrar>();
   auto library = std::make_shared<ngn::FontLibrary>();
-  auto module = ngn::makeFontModule(registrar, library, nullptr, folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeFontModule(registrar, library, nullptr, folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto file = folder.write("inter.ttf", "font:Inter");
   CHECK(module->call("isLoaded", dynamic::array("Inter-700")) == dynamic(false));
   auto answer = load(*module, "Inter-700", "file://" + file);
@@ -87,7 +87,7 @@ TEST_CASE("NgNativeFont registers a file and makes its name stand for the font's
 TEST_CASE("NgNativeFont refuses what it cannot register, and loads nothing under the name") {
   Folder folder;
   auto library = std::make_shared<ngn::FontLibrary>();
-  auto module = ngn::makeFontModule(std::make_shared<FakeRegistrar>(), library, nullptr, folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeFontModule(std::make_shared<FakeRegistrar>(), library, nullptr, folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto answer = load(*module, "Broken", "file://" + folder.write("broken.ttf", "png"));
   REQUIRE(answer->error);
   CHECK(answer->error->find("not a font") != std::string::npos);
@@ -101,7 +101,7 @@ TEST_CASE("NgNativeFont downloads a font the dev server serves, then registers i
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
   auto registrar = std::make_shared<FakeRegistrar>();
-  auto module = ngn::makeFontModule(registrar, std::make_shared<ngn::FontLibrary>(), http, folder.path.string() + "/fonts", ngn::testing::readsEverywhere());
+  auto module = ngn::makeFontModule(registrar, std::make_shared<ngn::FontLibrary>(), http, folder.path.generic_string() + "/fonts", ngn::testing::readsEverywhere());
   auto answer = load(*module, "Inter", "http://localhost:8081/assets/Inter.ttf?platform=macos&hash=1");
   REQUIRE(http->sent.size() == 1);
   CHECK(http->sent[0]->request.url == "http://localhost:8081/assets/Inter.ttf?platform=macos&hash=1");
@@ -114,7 +114,7 @@ TEST_CASE("NgNativeFont downloads a font the dev server serves, then registers i
   CHECK(answer->done);
   CHECK_FALSE(answer->error);
   REQUIRE(registrar->registered.size() == 1);
-  CHECK(registrar->registered[0].rfind(folder.path.string() + "/fonts/", 0) == 0);
+  CHECK(registrar->registered[0].rfind(folder.path.generic_string() + "/fonts/", 0) == 0);
   CHECK(std::filesystem::path(registrar->registered[0]).extension() == ".ttf");
   CHECK(module->call("isLoaded", dynamic::array("Inter")) == dynamic(true));
 }
@@ -123,7 +123,7 @@ TEST_CASE("NgNativeFont refuses a download that fails") {
   Folder folder;
   auto http = std::make_shared<ngn::testing::FakeHttp>();
   auto registrar = std::make_shared<FakeRegistrar>();
-  auto module = ngn::makeFontModule(registrar, std::make_shared<ngn::FontLibrary>(), http, folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeFontModule(registrar, std::make_shared<ngn::FontLibrary>(), http, folder.path.generic_string(), ngn::testing::readsEverywhere());
   auto missing = load(*module, "Missing", "https://example.com/missing.otf");
   http->sent[0]->callbacks.onResponse({.status = 404});
   http->sent[0]->callbacks.onComplete("", false);
@@ -140,13 +140,13 @@ TEST_CASE("NgNativeFont registers only files FileSystem could read, and says not
   Folder folder;
   std::filesystem::create_directories(folder.path / "cache");
   std::filesystem::create_directories(folder.path / "home/Library/Fonts");
-  ngn::FileAccess::Folders folders{.cache = (folder.path / "cache").string(), .home = (folder.path / "home").string()};
+  ngn::FileAccess::Folders folders{.cache = (folder.path / "cache").generic_string(), .home = (folder.path / "home").generic_string()};
   auto registrar = std::make_shared<FakeRegistrar>();
   auto module = ngn::makeFontModule(
       registrar, std::make_shared<ngn::FontLibrary>(), nullptr, folders.cache + "/fonts", std::make_shared<ngn::FileAccess>(folders, dynamic::array()));
   auto there = folder.write("home/Library/Fonts/Secret.ttf", "font:Secret");
   auto present = load(*module, "Secret", ngn::fileUri(there));
-  auto absent = load(*module, "Secret", ngn::fileUri((folder.path / "home/Library/Fonts/None.ttf").string()));
+  auto absent = load(*module, "Secret", ngn::fileUri((folder.path / "home/Library/Fonts/None.ttf").generic_string()));
   auto notFont = load(*module, "Secret", ngn::fileUri(folder.write("home/Library/Fonts/note.txt", "png")));
   REQUIRE(present->error);
   REQUIRE(absent->error);
@@ -169,7 +169,7 @@ TEST_CASE("NgNativeFont downloads a url once while it is downloading, however ma
   auto http = std::make_shared<ngn::testing::FakeHttp>();
   auto registrar = std::make_shared<FakeRegistrar>();
   auto library = std::make_shared<ngn::FontLibrary>();
-  auto module = ngn::makeFontModule(registrar, library, http, folder.path.string(), ngn::testing::readsEverywhere());
+  auto module = ngn::makeFontModule(registrar, library, http, folder.path.generic_string(), ngn::testing::readsEverywhere());
   const std::string url = "http://localhost:8081/assets/Inter.ttf";
   // A family and its alias, loaded at once: the second must not write the file the first reads.
   auto family = load(*module, "Inter", url);

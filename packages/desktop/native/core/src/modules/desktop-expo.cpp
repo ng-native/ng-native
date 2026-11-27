@@ -1,4 +1,5 @@
 #include "ngn/desktop-expo.h"
+#include "ngn/file-system.h"
 
 #include "ngn/bytes.h"
 
@@ -462,13 +463,13 @@ std::shared_ptr<NativeModule> makeDocumentPickerModule(
                 at = folder / source.filename();
                 fs::copy_file(source, at, fs::copy_options::overwrite_existing);
               } else {
-                allow(source.string());
+                allow(pathText(source));
               }
               // The file clock's epoch to the system clock's, without C++20's clock_cast.
               auto written = fs::last_write_time(source);
               auto modified = std::chrono::duration_cast<std::chrono::milliseconds>(
                   (written - fs::file_time_type::clock::now() + std::chrono::system_clock::now()).time_since_epoch());
-              assets.push_back(folly::dynamic::object("uri", fileUri(at.string()))("name", source.filename().string())(
+              assets.push_back(folly::dynamic::object("uri", fileUri(pathText(at)))("name", source.filename().string())(
                   "size", static_cast<int64_t>(fs::file_size(source)))("mimeType", mimeTypeOf(source.filename().string()))(
                   "lastModified", static_cast<int64_t>(modified.count())));
             }
