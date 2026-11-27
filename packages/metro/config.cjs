@@ -27,7 +27,7 @@ const {
   requestedPlatforms,
   runtimeContext,
 } = require('./macos.cjs');
-const { asksForLinux, registerLinux } = require('./linux.cjs');
+const { asksForPlatform, registerPlatform } = require('./desktop-platform.cjs');
 
 const SOURCE_EXTS = ['html', 'css', 'scss', 'md'];
 const WEB_FONT_EXTS = ['woff', 'woff2'];
@@ -320,35 +320,38 @@ const WRAPPED = Symbol.for('ng-native.resolveRequest');
 
 /**
  * Checks the app's config for a desktop OS Expo would leave out without its out-of-tree flag,
- * which it does without a word, and registers `linux` where the app asks for it.
+ * which it does without a word, and registers `linux` and `windows` where the app asks for them.
  *
- * @param {Parameters<typeof withLinux>[0]} config
+ * @param {Parameters<typeof withOutOfTreePlatform>[0]} config
  */
 function withDesktopPlatforms(config) {
   const expo = expoConfig(config.projectRoot);
   checkOutOfTreePlatforms(expo);
-  if (config.projectRoot && asksForLinux(expo, requestedPlatforms(process.argv))) {
-    withLinux(config);
+  for (const platform of ['linux', 'windows']) {
+    if (config.projectRoot && asksForPlatform(platform, expo, requestedPlatforms(process.argv))) {
+      withOutOfTreePlatform(config, platform);
+    }
   }
 }
 
 /**
- * Registers `linux` with Expo's tooling (`linux.cjs`), and adds it to the lists Expo's
- * `getDefaultConfig` built before it was there: the platforms Metro serves, and the conditions a
- * `linux` bundle resolves packages with, React Native's own as on every other native platform,
- * after any the app's config already names.
+ * Registers `platform` (`linux` or `windows`) with Expo's tooling (`desktop-platform.cjs`), and adds
+ * it to the lists Expo's `getDefaultConfig` built before it was there: the platforms Metro serves,
+ * and the conditions its bundle resolves packages with, React Native's own as on every other native
+ * platform, after any the app's config already names.
  *
  * @param {{ projectRoot: string, resolver: { platforms?: string[], unstable_conditionsByPlatform?: Record<string, string[]> } }} config
+ * @param {string} platform
  */
-function withLinux(config) {
-  registerLinux(config.projectRoot);
+function withOutOfTreePlatform(config, platform) {
+  registerPlatform(platform, config.projectRoot);
   const resolver = config.resolver;
   const platforms = resolver.platforms ?? [];
-  if (!platforms.includes('linux')) resolver.platforms = [...platforms, 'linux'];
-  const conditions = resolver.unstable_conditionsByPlatform?.linux ?? [];
+  if (!platforms.includes(platform)) resolver.platforms = [...platforms, platform];
+  const conditions = resolver.unstable_conditionsByPlatform?.[platform] ?? [];
   resolver.unstable_conditionsByPlatform = {
     ...resolver.unstable_conditionsByPlatform,
-    linux: conditions.includes('react-native') ? conditions : [...conditions, 'react-native'],
+    [platform]: conditions.includes('react-native') ? conditions : [...conditions, 'react-native'],
   };
 }
 

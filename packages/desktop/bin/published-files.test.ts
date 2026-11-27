@@ -70,8 +70,8 @@ function withoutTests(text: string): string {
 
 /**
  * The files under `native/` that the CMake build names, as paths in the package: those in the
- * top-level list and the `cmake/` modules (relative to `native/`), and the AppKit target's
- * (relative to `native/appkit/`). Globs stay globs.
+ * top-level list and the `cmake/` modules (relative to `native/`), and the AppKit and WinUI
+ * targets' (relative to `native/appkit/` and `native/winui/`). Globs stay globs.
  */
 function configured(tests: boolean): string[] {
   const read = (file: string) => {
@@ -93,7 +93,10 @@ function configured(tests: boolean): string[] {
   const fromAppkit = [
     ...read('appkit/CMakeLists.txt').matchAll(/^\s+([\w-]+\.(?:mm|swift|cpp))\s*\)?\s*$/gm),
   ].map(([, source]) => `native/appkit/${source}`);
-  return [...new Set([...fromRoot, ...fromAppkit])];
+  const fromWinui = [
+    ...read('winui/CMakeLists.txt').matchAll(/(?<=^\s+|WIN32 )([\w-]+\.cpp)(?=[\s)])/gm),
+  ].map(([, source]) => `native/winui/${source}`);
+  return [...new Set([...fromRoot, ...fromAppkit, ...fromWinui])];
 }
 
 /** Whether `pattern`, a path with `*` for any one segment's characters, names a packed file. */
@@ -111,6 +114,8 @@ describe('the published package', () => {
     assert.ok(sources.includes('native/core/src/view-tree.cpp'), 'the core is found');
     assert.ok(sources.includes('native/appkit/main.mm'), 'the AppKit target is found');
     assert.ok(sources.includes('native/appkit/expo-ui.swift'), 'the Swift sources are found');
+    assert.ok(sources.includes('native/winui/winui-backend.cpp'), 'the WinUI target is found');
+    assert.ok(sources.includes('native/winui/main.cpp'), 'the WinUI binary is found');
     const missing = sources.filter((source) => !shipped(files, source));
     assert.deepEqual(missing, []);
   });

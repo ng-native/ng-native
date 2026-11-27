@@ -80,7 +80,7 @@ export { SCREEN_SHOWN } from './screen-shown.ts';
 export { IN_FORM_SHEET } from './in-form-sheet.ts';
 export { outputListened } from './output-listened.ts';
 export { NATIVE_HISTORY } from './native-history.ts';
-export { APPLE, DESKTOP, OS, OS_NAMES, type OsName } from './os.ts';
+export { APPLE, DESKTOP, isDesktopOs, OS, OS_NAMES, type OsName } from './os.ts';
 export {
   MENU_MODEL,
   createMenuModel,

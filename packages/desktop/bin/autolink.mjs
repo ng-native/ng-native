@@ -31,12 +31,12 @@ import path from 'node:path';
  * The desktop OSes autolinking links native code for: the desktop members of `OS_NAMES` in
  * `@ng-native/device`, which a test keeps equal. `macos` is the default wherever an OS is optional.
  *
- * @typedef {'macos' | 'linux'} DesktopOs
+ * @typedef {'macos' | 'linux' | 'windows'} DesktopOs
  */
-export const DESKTOP_OSES = /** @type {const} */ (['macos', 'linux']);
+export const DESKTOP_OSES = /** @type {const} */ (['macos', 'linux', 'windows']);
 
 /** How each OS is written in a message. */
-const OS_LABELS = { macos: 'macOS', linux: 'Linux' };
+const OS_LABELS = { macos: 'macOS', linux: 'Linux', windows: 'Windows' };
 
 /**
  * Packages whose native side is answered another way on a desktop OS, so they are neither linked nor
@@ -125,7 +125,8 @@ export function desktopLinks(appDir, { os = 'macos', deny = [], builtIn = [] } =
 /** @param {string} os */
 function assertDesktopOs(os) {
   if (!DESKTOP_OSES.some((desktop) => desktop === os)) {
-    throw new Error(`Autolinking is for ${DESKTOP_OSES.join(' and ')}, not '${os}'.`);
+    const names = `${DESKTOP_OSES.slice(0, -1).join(', ')} and ${DESKTOP_OSES.at(-1)}`;
+    throw new Error(`Autolinking is for ${names}, not '${os}'.`);
   }
 }
 

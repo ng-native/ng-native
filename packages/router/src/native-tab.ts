@@ -264,7 +264,8 @@ function warnNoSvgRenderer(path: string): void {
   );
 }
 
-const isDesktop = () => nativePlatform() === 'macos' || nativePlatform() === 'linux';
+const isDesktop = () =>
+  nativePlatform() === 'macos' || nativePlatform() === 'linux' || nativePlatform() === 'windows';
 
 /** SVG markup as the `data:` uri a desktop host reads a tab's SVG icon from. */
 function svgDataUri(svg: string): string {

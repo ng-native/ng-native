@@ -331,8 +331,8 @@ function rootOf(config) {
 
 /**
  * The file extensions each OS resolves ahead of the plain ones, in order, as Metro and Expo SDK 58
- * do: a Mac takes a `.macos` file, then an `.ios` one, then a `.native` one, and Linux the same with
- * `.linux` first. One entry for each of
+ * do: a Mac takes a `.macos` file, then an `.ios` one, then a `.native` one, and Linux and Windows
+ * the same with `.linux` or `.windows` first. One entry for each of
  * `OS_NAMES` in `@ng-native/device`, so its keys are the OSes a project can test as.
  *
  * @type {Readonly<Record<import('@ng-native/device').OsName, readonly string[]>>}
@@ -342,6 +342,7 @@ export const PLATFORM_EXTENSIONS = {
   android: ['android', 'native'],
   macos: ['macos', 'ios', 'native'],
   linux: ['linux', 'ios', 'native'],
+  windows: ['windows', 'ios', 'native'],
   web: ['web'],
 };
 
@@ -351,7 +352,7 @@ export const PLATFORM_EXTENSIONS = {
  * sheets are compiled as before, for iOS and Android together: Metro's `web` is a DOM component's
  * page, whose CSS a browser reads instead.
  */
-const NATIVE_BUILDS = new Set(['ios', 'android', 'macos', 'linux']);
+const NATIVE_BUILDS = new Set(['ios', 'android', 'macos', 'linux', 'windows']);
 
 /** Vite's own extensions, which follow the platform ones. */
 const EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
@@ -403,7 +404,7 @@ export function defaultOs(root) {
     return 'ios';
   }
   if (!Array.isArray(platforms) || platforms.includes('ios')) return 'ios';
-  for (const os of /** @type {const} */ (['macos', 'linux', 'android', 'web'])) {
+  for (const os of /** @type {const} */ (['macos', 'linux', 'windows', 'android', 'web'])) {
     if (platforms.includes(os)) return os;
   }
   return 'ios';

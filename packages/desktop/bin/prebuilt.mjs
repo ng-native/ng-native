@@ -38,7 +38,7 @@ export const FLAVOURS = /** @type {const} */ (['debug', 'release']);
 
 /**
  * @typedef {typeof FLAVOURS[number]} Flavour
- * @typedef {'macos' | 'linux'} HostOs
+ * @typedef {'macos' | 'linux' | 'windows'} HostOs
  * @typedef {{ reactNative: string, flavour?: Flavour, os?: HostOs, arch?: 'x64' | 'arm64', url: string, sha256: string, libraries: Record<string, string>, inputs?: string }} PrebuiltHost
  *   `flavour` is `release` when it is left out, as a manifest from before the debug host has it.
  *   `os` is `macos` when it is left out, a universal host; a `linux` host is for one `arch`.

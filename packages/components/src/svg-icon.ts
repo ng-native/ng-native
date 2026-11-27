@@ -40,7 +40,7 @@ export function svgIconMarkup(
     );
   }
   const os = nativePlatform();
-  if (offDesktop && os !== 'macos' && os !== 'linux') {
+  if (offDesktop && os !== 'macos' && os !== 'linux' && os !== 'windows') {
     warnOnce(
       `platform:${element}:${os}`,
       `<${element}> draws an SVG icon on ${drawnOn} only, so on ${os} it shows none. ` +

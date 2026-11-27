@@ -207,7 +207,7 @@ describe('the main window', () => {
     assert.equal(app.componentRef.instance?.constructor, fixtures['MainWindowApp']);
   });
 
-  for (const os of ['macos', 'linux'] as const) {
+  for (const os of ['macos', 'linux', 'windows'] as const) {
     it(`uses the configured frame key for the main window on ${os}`, async () => {
       const host = fakeHost();
       const { windows } = start('MainWindowApp', host, [
@@ -778,7 +778,10 @@ describe('after a reload or a relaunch', () => {
    * `Settings` backed by `defaults`, which outlives a reload as the app's user defaults do and keeps
    * values as a property list.
    */
-  function defaultStore(os: 'ios' | 'macos' | 'android', defaults: Map<string, unknown>) {
+  function defaultStore(
+    os: 'ios' | 'macos' | 'windows' | 'android',
+    defaults: Map<string, unknown>,
+  ) {
     const host = globalThis as Record<string, unknown>;
     const settings = {
       get: (key: string) => defaults.get(key),
@@ -802,8 +805,8 @@ describe('after a reload or a relaunch', () => {
     }
   }
 
-  it("keeps the windows in the app's user defaults on iPadOS as on macOS, so a reload opens a restoreKey window again", async () => {
-    for (const os of ['ios', 'macos'] as const) {
+  it("keeps the windows in the app's user defaults on iPadOS and Windows as on macOS, so a reload opens a restoreKey window again", async () => {
+    for (const os of ['ios', 'macos', 'windows'] as const) {
       const defaults = new Map<string, unknown>();
       const store = defaultStore(os, defaults);
       assert.ok(store, `${os} has a store`);

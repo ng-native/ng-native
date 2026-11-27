@@ -96,10 +96,12 @@ function answerPlatform(file, platform, load) {
   }
   const added = new Set([platform]);
   const patched = { ...original, __esModule: original.__esModule, [PATCHED]: added };
-  patched.getSupportPackageForPlatform = (name) => (added.has(name) ? 'react-native' : support(name));
+  patched.getSupportPackageForPlatform = (name) =>
+    added.has(name) ? 'react-native' : support(name);
   const linking = original.getLinkingImplementationForPlatform;
   if (typeof linking === 'function') {
-    patched.getLinkingImplementationForPlatform = (name) => (added.has(name) ? linkingFor(name) : linking(name));
+    patched.getLinkingImplementationForPlatform = (name) =>
+      added.has(name) ? linkingFor(name) : linking(name);
   }
   // Loaded on the first line, so it is in the cache.
   /** @type {NodeJS.Module} */ (load.cache[file]).exports = patched;

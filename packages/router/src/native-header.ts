@@ -253,7 +253,8 @@ export class NativeHeader {
    * on iOS or Android, which are sent nothing for it.
    */
   readonly subtitle = input<string>();
-  private readonly onDesktop = nativePlatform() === 'macos' || nativePlatform() === 'linux';
+  private readonly onDesktop =
+    nativePlatform() === 'macos' || nativePlatform() === 'linux' || nativePlatform() === 'windows';
   /**
    * The subtitle on a desktop, an empty one when it is unset so one shown before is cleared; on iOS
    * and Android nothing, since react-native-screens has no prop for it there.

@@ -1,5 +1,5 @@
 /**
- * The desktop OSes as Metro platforms, `macos` and `linux`: what the preset resolves and transforms
+ * The desktop OSes as Metro platforms, `macos`, `linux` and `windows`: what the preset resolves and transforms
  * differently for them. Both take React Native's iOS files, which the desktop host implements.
  *
  * Expo SDK 58 already bundles `macos` (`npx expo export -p macos`), resolving each file `.macos`
@@ -25,26 +25,27 @@
 const path = require('node:path');
 
 /** The desktop OSes this preset serves, each of which takes React Native's iOS files. */
-const DESKTOP_PLATFORMS = new Set(['macos', 'linux']);
+const DESKTOP_PLATFORMS = new Set(['macos', 'linux', 'windows']);
 
 /**
  * Whether `platform` is one of the desktop OSes.
  *
  * @param {string | null | undefined} platform
- * @returns {platform is 'macos' | 'linux'}
+ * @returns {platform is 'macos' | 'linux' | 'windows'}
  */
 const isDesktop = (platform) => DESKTOP_PLATFORMS.has(platform ?? '');
 
 /** What a desktop OS is called in a message. */
-const DESKTOP_NAMES = { macos: 'macOS', linux: 'Linux' };
+const DESKTOP_NAMES = { macos: 'macOS', linux: 'Linux', windows: 'Windows' };
 
 /**
- * What `import 'expo'` resolves to on each desktop OS. Linux's installs the `Intl` polyfills first,
- * since its Hermes is built without `Intl`, then everything macOS's does.
+ * What `import 'expo'` resolves to on each desktop OS. Linux's and Windows' install the `Intl` polyfills
+ * first, since their Hermes is built without `Intl`, then everything macOS's does.
  */
 const RUNTIMES = {
   macos: require.resolve('./macos/expo-runtime.js'),
   linux: require.resolve('./macos/expo-runtime.linux.js'),
+  windows: require.resolve('./macos/expo-runtime.linux.js'),
 };
 const OWN_RUNTIMES = new Set(Object.values(RUNTIMES));
 
@@ -59,6 +60,7 @@ const OVERRIDES = new Map([
     {
       macos: require.resolve('./macos/Platform.macos.js'),
       linux: require.resolve('./macos/Platform.linux.js'),
+      windows: require.resolve('./macos/Platform.windows.js'),
     },
   ],
   [
@@ -66,6 +68,7 @@ const OVERRIDES = new Map([
     {
       macos: require.resolve('./macos/resolveAssetSource.macos.js'),
       linux: require.resolve('./macos/resolveAssetSource.macos.js'),
+      windows: require.resolve('./macos/resolveAssetSource.macos.js'),
     },
   ],
 ]);

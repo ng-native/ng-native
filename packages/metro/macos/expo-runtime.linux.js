@@ -1,5 +1,5 @@
 /**
- * What `import 'expo'` is in a `linux` bundle: the `Intl` polyfills (`./intl.js`), set to the
+ * What `import 'expo'` is in a `linux` or `windows` bundle: the `Intl` polyfills (`./intl.js`), set to the
  * system's time zone where the desktop host's `NgNativeLocalization` reports one, then everything
  * `./expo-runtime.js` installs on macOS. Its imports resolve from the app, as that file's do.
  */

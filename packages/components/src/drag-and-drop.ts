@@ -33,7 +33,8 @@ export interface DragItemValue {
 }
 
 /** Drag and drop exists on macOS, Linux and iPadOS; iPhone's host ignores both props. */
-const takesDrags = (os: string): boolean => os === 'macos' || os === 'linux' || os === 'ios';
+const takesDrags = (os: string): boolean =>
+  os === 'macos' || os === 'linux' || os === 'windows' || os === 'ios';
 
 /** iOS's host module, which takes both by the view's `nativeID`, where the app has it. */
 function moduleOnIos(os: string): DragAndDrop | null {

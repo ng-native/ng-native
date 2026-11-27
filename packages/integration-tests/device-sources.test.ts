@@ -216,21 +216,23 @@ describe('the accessibility source', () => {
     assert.deepEqual(seen, [{ fontScale: 2 }]);
   });
 
-  it('re-reads fontScale on a Dimensions change on Linux, where the app never reports active', () => {
-    const seen: unknown[] = [];
-    const stop = withNative({ ...native(), Platform: { OS: 'linux' } }, () =>
-      accessibilitySource().subscribe((v) => seen.push(v)),
-    );
+  for (const os of ['linux', 'windows']) {
+    it(`re-reads fontScale on a Dimensions change on ${os}, where the app never reports active`, () => {
+      const seen: unknown[] = [];
+      const stop = withNative({ ...native(), Platform: { OS: os } }, () =>
+        accessibilitySource().subscribe((v) => seen.push(v)),
+      );
 
-    fontScale = 2;
-    dimensionsHandler();
-    assert.deepEqual(seen, [{ fontScale: 2 }]);
+      fontScale = 2;
+      dimensionsHandler();
+      assert.deepEqual(seen, [{ fontScale: 2 }]);
 
-    stop();
-    assert.ok(removed.includes('dimensions change'), 'the Dimensions listener is removed');
-  });
+      stop();
+      assert.ok(removed.includes('dimensions change'), 'the Dimensions listener is removed');
+    });
+  }
 
-  it('does not listen to Dimensions off Linux', () => {
+  it('does not listen to Dimensions off Linux and Windows', () => {
     const stop = withNative({ ...native(), Platform: { OS: 'android' } }, () =>
       accessibilitySource().subscribe(() => {}),
     );
@@ -1118,8 +1120,8 @@ describe('the sharing source', () => {
     assert.equal(result.action, 'sharedAction');
   });
 
-  it("is the desktop host's NgNativeSharing on macOS and Linux, and absent without it", async () => {
-    for (const os of ['macos', 'linux']) {
+  it("is the desktop host's NgNativeSharing on every desktop OS, and absent without it", async () => {
+    for (const os of ['macos', 'linux', 'windows']) {
       const asked: unknown[] = [];
       const host = {
         share: async (request: unknown) => (asked.push(request), { action: 'dismissedAction' }),

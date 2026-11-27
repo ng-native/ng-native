@@ -171,6 +171,13 @@ const FEDORA = 'NAME="Fedora Linux"\nID=fedora\n';
 const ALMA = 'NAME="AlmaLinux"\nID="almalinux"\nID_LIKE="rhel centos fedora"\n';
 const UBUNTU = 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n';
 
+describe('toolchainProblems on Windows', () => {
+  it('asks for no tool of its own: build.mjs finds Visual Studio and clang-cl, and names them', () => {
+    // A machine with none of the tools the macOS and Linux checks ask for.
+    assert.deepEqual(toolchainProblems(mac({}), 'windows'), []);
+  });
+});
+
 describe('toolchainProblems on Linux', () => {
   it('finds nothing wrong with every tool there and each library at its minimum', () => {
     assert.deepEqual(toolchainProblems(linux(LINUX_EVERYTHING, UBUNTU), 'linux'), []);
