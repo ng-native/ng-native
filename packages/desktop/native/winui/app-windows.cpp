@@ -35,6 +35,28 @@ HWND handleOf(const xaml::Window &window) {
   return hwnd;
 }
 
+// The app.ico a package puts beside the executable (bin/package-windows.mjs), for the title bar
+// and the taskbar; empty in a dev run, which keeps the executable's own.
+winrt::hstring packagedIcon() {
+  static const winrt::hstring icon = [] {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+      DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+      if (length == 0) {
+        return winrt::hstring();
+      }
+      if (length < path.size()) {
+        path.resize(length);
+        break;
+      }
+      path.resize(path.size() * 2);
+    }
+    path = path.substr(0, path.find_last_of(L'\\') + 1) + L"app.ico";
+    return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES ? winrt::hstring() : winrt::hstring(path);
+  }();
+  return icon;
+}
+
 } // namespace
 
 WinuiWindows::WinuiWindows(Hooks hooks) : hooks_(std::move(hooks)) {}
@@ -90,6 +112,9 @@ controls::Canvas WinuiWindows::makeWindow(SurfaceId surface, const WindowRequest
   entry.app = app;
   entry.window = xaml::Window();
   entry.window.Title(winrt::to_hstring(request.title.empty() ? appName : request.title));
+  if (auto icon = packagedIcon(); !icon.empty()) {
+    entry.window.AppWindow().SetIcon(icon);
+  }
   entry.canvas = controls::Canvas();
   // Transparent rather than none, so the pointer over an empty part of the window reaches it.
   entry.canvas.Background(xaml::Media::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()));

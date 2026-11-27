@@ -20,6 +20,7 @@ import { parseArgs } from 'node:util';
 
 import { hostCapabilities } from './app-config.mjs';
 import { checkLinuxFlags, LINUX_FORMATS, packageLinux } from './package-linux.mjs';
+import { packageWindows, WINDOWS_FORMATS } from './package-windows.mjs';
 import { plist } from './plist.mjs';
 import { prepareHost, readExpoConfig, UsageError } from './host.mjs';
 
@@ -32,11 +33,12 @@ export const DEFAULT_OUTPUT = 'dist/macos';
 /**
  * What `package` makes for each OS, `app` first as the default, and where by default.
  *
- * @type {Record<'macos' | 'linux', { formats: readonly string[], output: string }>}
+ * @type {Record<'macos' | 'linux' | 'windows', { formats: readonly string[], output: string }>}
  */
 export const PACKAGE_OSES = {
   macos: { formats: ['app', 'dmg', 'mas'], output: DEFAULT_OUTPUT },
   linux: { formats: [...LINUX_FORMATS], output: 'dist/linux' },
+  windows: { formats: [...WINDOWS_FORMATS], output: 'dist/windows' },
 };
 export const HERMES_FRAMEWORK = 'hermesvm.framework';
 
@@ -46,16 +48,16 @@ const ARCHES = ['x64', 'arm64', 'all'];
 /** The flags only a Linux package takes. */
 const LINUX_FLAGS = /** @type {const} */ (['license', 'homepage', 'categories', 'maintainer']);
 
-export const PACKAGE_USAGE = `Usage: ng-native-desktop package [--os macos|linux] [--arch x64|arm64|all] [--format <format>] [--output <dir>]
+export const PACKAGE_USAGE = `Usage: ng-native-desktop package [--os macos|linux|windows] [--arch x64|arm64|all] [--format <format>] [--output <dir>]
                               [--feed-url <url> [--sparkle-key <key>]] [--skip-notarize]
                               [--license <spdx>] [--homepage <url>] [--categories <list>] [--maintainer <name and email>]
 
 Builds the app for release into dist/<os>: for macOS universal for arm64 and x86_64 (needs full
-Xcode), for Linux one package for each architecture.
+Xcode), for Linux and Windows one package for each architecture.
 
-  --os <os>         the OS to package for: macos or linux (default: this machine's)
+  --os <os>         the OS to package for: macos, linux or windows (default: this machine's)
   --arch <arch>     x64, arm64 or all (default): macOS keeps only the one asked for of its
-                    universal build; Linux makes a package for each
+                    universal build; Linux and Windows make a package for each
   --output <dir>    where the packages go (default: dist/<os>)
 
 macOS formats:
@@ -81,6 +83,10 @@ Linux formats, each with a desktop entry, hicolor icons and AppStream metainfo:
   rpm and flatpak run in a container (AlmaLinux 9, Fedora 44) through Docker or Podman where the
   tool is not installed, which is how a Mac makes them.
 
+Windows formats, on Windows:
+  --format app      a folder that runs where it is unpacked, with the Windows App SDK inside it,
+                    and its .zip (default)
+
 Signing and notarising read the environment:
   NGN_SIGN_IDENTITY             the codesign identity (dmg: Developer ID Application, mas: Apple Distribution)
   NGN_NOTARY_PROFILE            a notarytool keychain profile (xcrun notarytool store-credentials), or
@@ -93,7 +99,8 @@ Signing and notarising read the environment:
 /**
  * @typedef {{ command: 'package', os: 'macos', arch: 'x64' | 'arm64' | 'all', format: 'app' | 'dmg' | 'mas', output: string, feedUrl: string | undefined, sparkleKey: string | undefined, skipNotarize: boolean }} MacPackageCommand
  * @typedef {{ command: 'package', os: 'linux' } & import('./package-linux.mjs').LinuxPackageCommand} LinuxCommand
- * @typedef {MacPackageCommand | LinuxCommand} PackageCommand
+ * @typedef {{ command: 'package', os: 'windows' } & import('./package-windows.mjs').WindowsPackageCommand} WindowsCommand
+ * @typedef {MacPackageCommand | LinuxCommand | WindowsCommand} PackageCommand
  * @typedef {import('./host.mjs').system} System
  * @typedef {import('./app-config.mjs').DesktopAppConfig} DesktopAppConfig
  */
@@ -124,9 +131,10 @@ export function parsePackage(args, platform = process.platform) {
       maintainer: { type: 'string' },
     },
   });
-  const os = values.os ?? (platform === 'linux' ? 'linux' : 'macos');
-  if (os !== 'macos' && os !== 'linux') {
-    throw new UsageError(`--os takes macos or linux, not "${os}".`);
+  const os =
+    values.os ?? (platform === 'linux' ? 'linux' : platform === 'win32' ? 'windows' : 'macos');
+  if (os !== 'macos' && os !== 'linux' && os !== 'windows') {
+    throw new UsageError(`--os takes macos, linux or windows, not "${os}".`);
   }
   const arch = /** @type {'x64' | 'arm64' | 'all'} */ (values.arch);
   if (!ARCHES.includes(arch)) {
@@ -144,7 +152,30 @@ export function parsePackage(args, platform = process.platform) {
     arch,
     output: values.output ?? defaultOutput,
   };
+  if (os === 'windows') return parseWindowsFlags(values, common);
   return os === 'linux' ? parseLinuxFlags(values, common) : parseMacFlags(values, common);
+}
+
+/**
+ * The flags of a Windows package, refusing the other OSes'.
+ *
+ * @param {PackageFlags} values
+ * @param {{ command: 'package', arch: 'x64' | 'arm64' | 'all', output: string }} common
+ * @returns {WindowsCommand}
+ */
+function parseWindowsFlags(values, common) {
+  const other = /** @type {const} */ ([
+    'feed-url',
+    'sparkle-key',
+    'skip-notarize',
+    ...LINUX_FLAGS,
+  ]).find((flag) => values[flag]);
+  if (other) {
+    throw new UsageError(
+      `--${other} is for ${LINUX_FLAGS.includes(/** @type {never} */ (other)) ? '--os linux' : '--os macos'} only: a Windows app takes its details from app.json.`,
+    );
+  }
+  return { ...common, os: 'windows', format: 'app' };
 }
 
 /**
@@ -810,6 +841,7 @@ function stripExecutable(sys, executable, { arch, staging }) {
  * @param {System} sys
  */
 export async function packageApp(options, sys) {
+  if (options.os === 'windows') return packageWindows(options, sys);
   return options.os === 'linux' ? packageLinux(options, sys) : packageMac(options, sys);
 }
 

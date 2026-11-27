@@ -183,6 +183,12 @@ too. [Build for Linux](/guide/desktop-linux#package-the-app) has the formats, th
 each needs from `app.json`, signing and distribution; [Linux
 packages](/packages/desktop/packaging#linux-packages) has what each package holds.
 
+### On Windows
+
+`npm run package -- --os windows`, on Windows, makes a folder that runs where it is unpacked and its
+`.zip` for each architecture. [Build for Windows](/guide/desktop-windows#package-the-app) says what
+they hold.
+
 ## Config
 
 The macOS build reads what Expo already has a key for from that key, the one the iOS build reads:

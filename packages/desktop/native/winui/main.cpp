@@ -100,6 +100,21 @@ std::string gBundle;
 
 ngn::ProcessesSetup processesSetup(const ngn::LaunchSettings &settings);
 void runMenuItem(const ngn::MenuItem &item, SurfaceId surface);
+
+// What choosing an item of a view's menu does: back and forward go through the window's history,
+// and the rest is the view's `contextMenuSelect`.
+std::function<void(const ngn::MenuItem &)> viewMenuChosen(facebook::react::Tag tag) {
+  return [tag](const ngn::MenuItem &item) {
+    if (item.command == ngn::MenuCommand::Back || item.command == ngn::MenuCommand::Forward) {
+      auto *view = gHost.backend->data(tag);
+      gHost.menus->navigate(
+          item.command == ngn::MenuCommand::Back ? ngn::NavigationDirection::Back : ngn::NavigationDirection::Forward,
+          view ? view->surfaceId : kAppSurface);
+    } else {
+      gHost.input->contextMenuSelect(tag, item.id);
+    }
+  };
+}
 void logStartup(const std::string &line);
 
 std::string exeFolder() {
@@ -232,6 +247,31 @@ void startRuntime() {
   gHost.menus = std::make_shared<ngn::MenuHost>(
       gHost.winuiMenus,
       ngn::DefaultMenuOptions{.appName = settings.title, .developer = ngn::DevServer::fromBundleUrl(settings.bundle).has_value(), .os = gHost.os});
+  // The cursor the views under the pointer ask for, on each surface: only the one under the
+  // pointer shows it.
+  gHost.input->onCursor = [](facebook::react::Cursor cursor) {
+    for (auto &[container, input] : gHost.inputs) {
+      input->showCursor(cursor);
+    }
+  };
+  // A view's context menu (its `contextMenu` prop), drawn where the secondary click was.
+  ngn::winui::setContextMenuShower([](const controls::Canvas &surface, const ngn::PointerInput &input) {
+    auto target = gHost.input->contextMenuAt(input);
+    if (!target) {
+      return false;
+    }
+    ngn::winui::showMenu(surface, std::pair{double(input.point.x), double(input.point.y)}, target->items, viewMenuChosen(target->tag));
+    return true;
+  });
+  // A press's menu (`<pressable [menu]>`), under the view pressed.
+  gHost.menus->popUpMenu = [](facebook::react::Tag tag, std::vector<ngn::MenuItem> items) {
+    gHost.backend->runOnUiThread([tag, items = std::move(items)] {
+      auto *view = gHost.backend->data(tag);
+      if (view != nullptr && view->element) {
+        ngn::winui::showMenu(view->element, std::nullopt, items, viewMenuChosen(tag));
+      }
+    });
+  };
   gHost.windows = std::make_shared<ngn::winui::WinuiWindows>(ngn::winui::WinuiWindows::Hooks{
       .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
       .addSurface =
@@ -570,7 +610,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   }
 
   gHost.os = ngn::windowsOs();
-  auto launch = ngn::launchSettings({.args = args, .env = env, .resourcePath = exeFolder()}, gHost.os);
+  // A package (bin/package-windows.mjs) puts metadata.json beside the executable, as a Linux
+  // package does beside its host.
+  std::string folder = exeFolder();
+  auto metadata = ngn::packagedMetadata(folder);
+  if (auto *problem = std::get_if<std::string>(&metadata)) {
+    std::fprintf(stderr, "ngn-windows: %s\n", problem->c_str());
+    return 2;
+  }
+  auto launch = ngn::launchSettings(
+      {.args = args, .env = env, .plist = std::get<ngn::LaunchSources::Lookup>(metadata), .resourcePath = folder}, gHost.os);
   if (auto *usage = std::get_if<std::string>(&launch)) {
     std::fprintf(stderr, "%s\n", usage->c_str());
     return 2;

@@ -230,6 +230,9 @@ describe('choosePrebuilt', () => {
     assert.deepEqual(choosePrebuilt(MANIFEST, { ...APP, os: 'linux', arch: 'x64' }), {
       reason: 'no prebuilt release Linux x64 host for React Native 0.88.0',
     });
+    assert.deepEqual(choosePrebuilt(MANIFEST, { ...APP, os: 'windows', arch: 'arm64' }), {
+      reason: 'no prebuilt release Windows arm64 host for React Native 0.88.0',
+    });
     // One Linux entry per architecture: a new arm64 host replaces only the arm64 one.
     const newer = { ...arm64, sha256: 'e'.repeat(64) };
     assert.deepEqual(withHost(all, newer).hosts, [x64, HOST, newer]);

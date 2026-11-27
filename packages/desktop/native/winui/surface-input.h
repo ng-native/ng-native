@@ -6,11 +6,20 @@
 
 #include "ngn/input.h"
 
+#include <react/renderer/components/view/primitives.h>
+
+#include <functional>
+
 #undef GetCurrentTime
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 
 namespace ngn::winui {
+
+// What a secondary click on a surface shows before the core hears of it: the context menu of the
+// view under it, drawn at the click. True when it showed one, and the click goes no further.
+void setContextMenuShower(
+    std::function<bool(const winrt::Microsoft::UI::Xaml::Controls::Canvas &surface, const PointerInput &input)> shower);
 
 class SurfaceInput {
  public:
@@ -18,6 +27,9 @@ class SurfaceInput {
   ~SurfaceInput();
   SurfaceInput(const SurfaceInput &) = delete;
   SurfaceInput &operator=(const SurfaceInput &) = delete;
+
+  // The cursor the views under the pointer ask for, over this surface.
+  void showCursor(facebook::react::Cursor cursor);
 
  private:
   PointerInput inputOf(const winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs &args) const;

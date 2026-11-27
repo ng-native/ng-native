@@ -13,6 +13,7 @@
 
 namespace xaml = winrt::Microsoft::UI::Xaml;
 namespace input = winrt::Microsoft::UI::Xaml::Input;
+using facebook::react::Cursor;
 
 namespace ngn::winui {
 
@@ -27,7 +28,71 @@ int buttonsOf(const winrt::Microsoft::UI::Input::PointerPointProperties &p) {
       (p.IsXButton1Pressed() ? 8 : 0) | (p.IsXButton2Pressed() ? 16 : 0);
 }
 
+std::function<bool(const xaml::Controls::Canvas &, const PointerInput &)> &contextMenuShower() {
+  static std::function<bool(const xaml::Controls::Canvas &, const PointerInput &)> shower;
+  return shower;
+}
+
+// Windows' system cursor nearest to a CSS cursor; nothing for `auto`, which keeps the arrow. Windows
+// has no grab, zoom, cell or alias cursors: the nearest it has, as browsers on Windows draw them
+// when they have no cursor file of their own.
+std::optional<winrt::Microsoft::UI::Input::InputSystemCursorShape> shapeOf(Cursor cursor) {
+  using Shape = winrt::Microsoft::UI::Input::InputSystemCursorShape;
+  switch (cursor) {
+    case Cursor::Auto: return std::nullopt;
+    case Cursor::Default:
+    case Cursor::Alias:
+    case Cursor::Copy:
+    case Cursor::ContextMenu:
+    case Cursor::ZoomIn:
+    case Cursor::ZoomOut: return Shape::Arrow;
+    case Cursor::Pointer:
+    case Cursor::Url: return Shape::Hand;
+    case Cursor::Text: return Shape::IBeam;
+    case Cursor::Crosshair:
+    case Cursor::Cell: return Shape::Cross;
+    case Cursor::Help: return Shape::Help;
+    case Cursor::Wait: return Shape::Wait;
+    case Cursor::Progress: return Shape::AppStarting;
+    case Cursor::Move:
+    case Cursor::AllScroll:
+    case Cursor::Grab:
+    case Cursor::Grabbing: return Shape::SizeAll;
+    case Cursor::NotAllowed:
+    case Cursor::NoDrop: return Shape::UniversalNo;
+    case Cursor::EResize:
+    case Cursor::WResize:
+    case Cursor::EWResize:
+    case Cursor::ColResize: return Shape::SizeWestEast;
+    case Cursor::NResize:
+    case Cursor::SResize:
+    case Cursor::NSResize:
+    case Cursor::RowResize: return Shape::SizeNorthSouth;
+    case Cursor::NEResize:
+    case Cursor::SWResize:
+    case Cursor::NESWResize: return Shape::SizeNortheastSouthwest;
+    case Cursor::NWResize:
+    case Cursor::SEResize:
+    case Cursor::NWSEResize: return Shape::SizeNorthwestSoutheast;
+    // Windows has no hidden system cursor: the arrow stays.
+    case Cursor::None: return std::nullopt;
+  }
+  return std::nullopt;
+}
+
 } // namespace
+
+void SurfaceInput::showCursor(Cursor cursor) {
+  // ProtectedCursor is for a control's own class; the protected interface reaches it on any
+  // element, as a subclass would.
+  auto element = surface_.as<xaml::IUIElementProtected>();
+  auto shape = shapeOf(cursor);
+  element.ProtectedCursor(shape ? winrt::Microsoft::UI::Input::InputSystemCursor::Create(*shape) : nullptr);
+}
+
+void setContextMenuShower(std::function<bool(const xaml::Controls::Canvas &surface, const PointerInput &input)> shower) {
+  contextMenuShower() = std::move(shower);
+}
 
 SurfaceInput::SurfaceInput(
     winrt::Microsoft::UI::Xaml::Controls::Canvas surface,
@@ -46,7 +111,8 @@ SurfaceInput::SurfaceInput(
     lastPress_ = now;
     lastPoint_ = in.point;
     in.clickCount = clicks_;
-    if ((in.buttons & 2) && sink_->contextMenu(in)) {
+    if ((in.buttons & 2) &&
+        ((contextMenuShower() && contextMenuShower()(surface_, in)) || sink_->contextMenu(in))) {
       return;
     }
     surface_.CapturePointer(args.Pointer());

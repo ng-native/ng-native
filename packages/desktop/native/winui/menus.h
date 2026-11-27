@@ -17,6 +17,14 @@
 
 namespace ngn::winui {
 
+// A menu of `items` over `target`: at `at`, in the target's points, or under it when there is no
+// point (a press's menu). `chosen` is called with the item picked.
+void showMenu(
+    const winrt::Microsoft::UI::Xaml::UIElement &target,
+    std::optional<std::pair<double, double>> at,
+    const std::vector<MenuItem> &items,
+    std::function<void(const MenuItem &)> chosen);
+
 class WinuiMenus final : public MenuBackend {
  public:
   WinuiMenus(std::function<void(std::function<void()>)> runOnUiThread, std::function<void(const MenuItem &, SurfaceId)> chosen);

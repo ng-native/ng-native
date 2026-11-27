@@ -1,5 +1,6 @@
 #include "menus.h"
 
+#include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.System.h>
@@ -94,6 +95,24 @@ void addItems(
 }
 
 } // namespace
+
+void showMenu(
+    const xaml::UIElement &target,
+    std::optional<std::pair<double, double>> at,
+    const std::vector<MenuItem> &items,
+    std::function<void(const MenuItem &)> chosen) {
+  if (items.empty() || !target.XamlRoot()) {
+    return;
+  }
+  controls::MenuFlyout flyout;
+  addItems(flyout.Items(), items, chosen);
+  controls::Primitives::FlyoutShowOptions options;
+  options.Placement(controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
+  if (at) {
+    options.Position(winrt::Windows::Foundation::Point{static_cast<float>(at->first), static_cast<float>(at->second)});
+  }
+  flyout.ShowAt(target, options);
+}
 
 WinuiMenus::WinuiMenus(std::function<void(std::function<void()>)> runOnUiThread, std::function<void(const MenuItem &, SurfaceId)> chosen)
     : runOnUiThread_(std::move(runOnUiThread)), chosen_(std::move(chosen)) {}

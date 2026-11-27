@@ -343,7 +343,8 @@ export function choosePrebuilt(
   if (linked > 0) return { reason: 'the app links native desktop code' };
   const host = findHost(manifest, { reactNative, flavour, os, arch });
   if (!host) {
-    const what = os === 'macos' ? flavour : `${flavour} Linux ${arch}`;
+    const what =
+      os === 'macos' ? flavour : `${flavour} ${os === 'windows' ? 'Windows' : 'Linux'} ${arch}`;
     return { reason: `no prebuilt ${what} host for React Native ${reactNative}` };
   }
   for (const name of Object.keys(host.libraries)) {

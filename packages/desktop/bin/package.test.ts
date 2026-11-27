@@ -206,7 +206,11 @@ describe('parsePackage', () => {
     });
     assert.equal(parsePackage(['--os', 'macos'], 'linux').os, 'macos');
     assert.equal(parsePackage(['--os', 'linux', '--output', 'out'], 'darwin').output, 'out');
-    assert.throws(() => parsePackage(['--os', 'windows'], 'darwin'), /--os takes macos or linux/);
+    assert.equal(parsePackage([], 'win32').os, 'windows');
+    assert.throws(
+      () => parsePackage(['--os', 'ios'], 'darwin'),
+      /--os takes macos, linux or windows/,
+    );
     assert.throws(
       () => parsePackage(['--arch', 'ia32'], 'darwin'),
       /--arch takes x64, arm64 or all/,

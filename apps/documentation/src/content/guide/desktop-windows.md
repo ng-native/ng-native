@@ -9,9 +9,10 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 [desktop host](/packages/desktop), React Native's C++ core and Hermes, with no web view.
 
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
-draws a first screen of views, text and images, scrolls, and takes the pointer. It does not yet
-have menus, more than one window, packaging, or most of the desktop host's modules, which the
-pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
+bar, the header row's items, context menus and Fast Refresh from the dev server. It does not yet
+have split views, modals, notifications, the tray, media, drag and drop, or a prebuilt host, which
+the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
 
 ## Start
 
@@ -78,8 +79,14 @@ Windows yet.
 
 ## Package the app
 
-`ng-native-desktop package` does not make Windows packages yet: `--os` takes `macos` or `linux`.
-On Windows, `npm run package` stops, because without `--os` it packages for macOS.
+`ng-native-desktop package --os windows` builds the release host and writes, for each architecture
+in `dist/windows`, a folder that runs where it is unpacked and its `.zip`: `<name>.exe`, the
+Windows App SDK's runtime, the bundle compiled to Hermes bytecode and its assets. `expo.icon`
+becomes the window's and the taskbar's icon. `--arch x64` or `--arch arm64` makes one; without it
+both are made. On Windows, `--os` defaults to `windows`. It runs on Windows only.
+
+The package is not signed, and there is no installer or MSIX yet, so SmartScreen warns on a
+machine that downloaded it.
 
 ## What differs on Windows
 
@@ -90,7 +97,8 @@ On Windows, `npm run package` stops, because without `--os` it packages for macO
 - **Styles.** The root has the `platform-windows` class, so
   `:host-context(.platform-windows)` styles a component for Windows. Tailwind has no `windows:`
   variant yet, and its `desktop:` and `native:` variants do not match on Windows.
-- **Expo modules.** The services in `@ng-native/expo` are not connected to the Windows host yet.
+- **Expo modules.** The services in `@ng-native/expo` use the Windows host's modules, as on macOS
+  and Linux. Those the host does not have yet, such as notifications and the camera, are absent.
 - **Intl.** Hermes is built without `Intl`, as on Linux, and `import 'expo'` installs polyfills with
   English data. See [Localization](/guide/localization-formatting).
 - **Network.** HTTP requests use HTTP/1.1, not yet HTTP/2, over Windows' own TLS and certificate
