@@ -1,0 +1,126 @@
+#include "surface-input.h"
+
+#include "ngn/input-dispatcher.h"
+
+#include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Windows.Foundation.h>
+
+#include <windows.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace xaml = winrt::Microsoft::UI::Xaml;
+namespace input = winrt::Microsoft::UI::Xaml::Input;
+
+namespace ngn::winui {
+
+namespace {
+
+// NGN_LOG_INPUT names a file each press is written to, for checking input by hand.
+const char *const kLogInput = std::getenv("NGN_LOG_INPUT");
+
+// A DOM `buttons` bitmask: primary 1, secondary 2, middle 4, back 8, forward 16.
+int buttonsOf(const winrt::Microsoft::UI::Input::PointerPointProperties &p) {
+  return (p.IsLeftButtonPressed() ? 1 : 0) | (p.IsRightButtonPressed() ? 2 : 0) | (p.IsMiddleButtonPressed() ? 4 : 0) |
+      (p.IsXButton1Pressed() ? 8 : 0) | (p.IsXButton2Pressed() ? 16 : 0);
+}
+
+} // namespace
+
+SurfaceInput::SurfaceInput(
+    winrt::Microsoft::UI::Xaml::Controls::Canvas surface,
+    ContainerId container,
+    facebook::react::SurfaceId surfaceId,
+    InputSink *sink)
+    : surface_(std::move(surface)), container_(container), surfaceId_(surfaceId), sink_(sink) {
+  pressed_ = [this](auto &&, const input::PointerRoutedEventArgs &args) {
+    auto in = inputOf(args);
+    // A double click: a press within the system's double-click time and distance of the last.
+    uint64_t now = GetTickCount64();
+    double reach = GetSystemMetrics(SM_CXDOUBLECLK) / 2.0;
+    bool again = now - lastPress_ <= GetDoubleClickTime() && std::abs(in.point.x - lastPoint_.x) <= reach &&
+        std::abs(in.point.y - lastPoint_.y) <= reach;
+    clicks_ = again ? clicks_ + 1 : 1;
+    lastPress_ = now;
+    lastPoint_ = in.point;
+    in.clickCount = clicks_;
+    if ((in.buttons & 2) && sink_->contextMenu(in)) {
+      return;
+    }
+    surface_.CapturePointer(args.Pointer());
+    if (kLogInput) {
+      if (FILE *log = std::fopen(kLogInput, "a")) {
+        std::fprintf(log, "press %d at %.1f,%.1f buttons %d\n", container_, in.point.x, in.point.y, in.buttons);
+        std::fclose(log);
+      }
+    }
+    sink_->pointerDown(in);
+  };
+  moved_ = [this](auto &&, const input::PointerRoutedEventArgs &args) { sink_->pointerMove(inputOf(args)); };
+  released_ = [this](auto &&, const input::PointerRoutedEventArgs &args) {
+    sink_->pointerUp(inputOf(args));
+    if (kLogInput) {
+      if (FILE *log = std::fopen(kLogInput, "a")) {
+        std::fprintf(log, "release; under the pointer:");
+        if (auto *dispatcher = dynamic_cast<InputDispatcher *>(sink_)) {
+          for (auto tag : dispatcher->hovered(surfaceId_)) {
+            std::fprintf(log, " %d", tag);
+          }
+        }
+        std::fprintf(log, "\n");
+        std::fclose(log);
+      }
+    }
+    surface_.ReleasePointerCapture(args.Pointer());
+  };
+  exited_ = [this](auto &&, const input::PointerRoutedEventArgs &args) { sink_->pointerLeave(surfaceId_, inputOf(args)); };
+  wheel_ = [this](auto &&, const input::PointerRoutedEventArgs &args) {
+    auto point = args.GetCurrentPoint(surface_);
+    auto properties = point.Properties();
+    // A notch is 120: a line of 40 pixels, as the DOM reports a Windows wheel in pixels.
+    double delta = -properties.MouseWheelDelta() / 120.0 * 40;
+    WheelDelta wheel;
+    wheel.mode = 0;
+    if (properties.IsHorizontalMouseWheel()) {
+      wheel.x = -delta;
+    } else {
+      wheel.y = delta;
+    }
+    sink_->wheel(inputOf(args), wheel);
+  };
+  surface_.AddHandler(xaml::UIElement::PointerPressedEvent(), winrt::box_value(pressed_), true);
+  surface_.AddHandler(xaml::UIElement::PointerMovedEvent(), winrt::box_value(moved_), true);
+  surface_.AddHandler(xaml::UIElement::PointerReleasedEvent(), winrt::box_value(released_), true);
+  surface_.AddHandler(xaml::UIElement::PointerExitedEvent(), winrt::box_value(exited_), true);
+  surface_.AddHandler(xaml::UIElement::PointerWheelChangedEvent(), winrt::box_value(wheel_), true);
+}
+
+SurfaceInput::~SurfaceInput() {
+  surface_.RemoveHandler(xaml::UIElement::PointerPressedEvent(), winrt::box_value(pressed_));
+  surface_.RemoveHandler(xaml::UIElement::PointerMovedEvent(), winrt::box_value(moved_));
+  surface_.RemoveHandler(xaml::UIElement::PointerReleasedEvent(), winrt::box_value(released_));
+  surface_.RemoveHandler(xaml::UIElement::PointerExitedEvent(), winrt::box_value(exited_));
+  surface_.RemoveHandler(xaml::UIElement::PointerWheelChangedEvent(), winrt::box_value(wheel_));
+}
+
+PointerInput SurfaceInput::inputOf(const input::PointerRoutedEventArgs &args) const {
+  auto point = args.GetCurrentPoint(surface_);
+  auto position = point.Position();
+  PointerInput in;
+  in.container = container_;
+  in.point = {static_cast<facebook::react::Float>(position.X), static_cast<facebook::react::Float>(position.Y)};
+  POINT screen{};
+  GetCursorPos(&screen);
+  double scale = surface_.XamlRoot() ? surface_.XamlRoot().RasterizationScale() : 1.0;
+  in.screenPoint = {static_cast<facebook::react::Float>(screen.x / scale), static_cast<facebook::react::Float>(screen.y / scale)};
+  auto properties = point.Properties();
+  in.buttons = buttonsOf(properties);
+  in.pressure = properties.Pressure();
+  // Microseconds since the system started, as the pointer stamps it.
+  in.timestamp = static_cast<double>(point.Timestamp()) / 1e6;
+  return in;
+}
+
+} // namespace ngn::winui

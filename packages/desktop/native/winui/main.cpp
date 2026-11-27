@@ -1,0 +1,589 @@
+// ngn-windows: the WinUI 3 host. Starts the Windows App SDK this executable carries
+// (self-contained: its runtime is beside it and its classes are in the manifest), opens the app's
+// window, and runs the bundle in React Native's runtime with the core's modules, mounting into the
+// window through the WinUI backend.
+//
+// The launch arguments and settings are the core's (launch-settings.h), as the GTK host reads them:
+// a bundle path or url, --module, --title and the rest the CLI passes.
+#include "app-windows.h"
+#include "menus.h"
+#include "services.h"
+#include "control-measurer.h"
+#include "dwrite-text.h"
+#include "surface-input.h"
+#include "system.h"
+#include "winui-backend.h"
+
+#include "ngn/app-info.h"
+#include "ngn/app-windows.h"
+#include "ngn/core-modules.h"
+#include "ngn/crash-report.h"
+#include "ngn/desktop-modules.h"
+#include "ngn/dev-server.h"
+#include "ngn/curl-network.h"
+#include "ngn/photo-library.h"
+#include "ngn/file-system.h"
+#include "ngn/processes.h"
+#include "ngn/spawn-rules.h"
+#include "ngn/host-os.h"
+#include "ngn/host-state.h"
+#include "ngn/host-views.h"
+#include "ngn/image-source.h"
+#include "ngn/launch-settings.h"
+#include "ngn/layout-animations.h"
+#include "ngn/module-registry.h"
+#include "ngn/runtime.h"
+
+#include <folly/json.h>
+
+#include <windows.h>
+#undef GetCurrentTime
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <winrt/Microsoft.UI.Dispatching.h>
+#include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Markup.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Microsoft.UI.Xaml.XamlTypeInfo.h>
+#include <winrt/Microsoft.UI.Xaml.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.h>
+#include <winrt/Windows.UI.ViewManagement.h>
+#include <winrt/Windows.UI.Xaml.Interop.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <mutex>
+
+// The Windows App SDK runtime beside the executable, loaded before any of its classes is activated
+// (UndockedRegFreeWinRT-AutoInitializer.cpp, which a self-contained MSBuild project compiles in).
+STDAPI WindowsAppRuntime_EnsureIsLoaded();
+
+namespace xaml = winrt::Microsoft::UI::Xaml;
+namespace controls = winrt::Microsoft::UI::Xaml::Controls;
+using facebook::react::SurfaceId;
+
+namespace {
+
+constexpr SurfaceId kAppSurface = 1;
+
+struct Host {
+  ngn::HostOs os;
+  std::optional<ngn::LaunchSettings> settings;
+  std::shared_ptr<ngn::winui::WinuiBackend> backend;
+  std::shared_ptr<ngn::MountingManager> mounting;
+  std::unique_ptr<ngn::InputDispatcher> input;
+  std::shared_ptr<ngn::HostState> state;
+  std::unique_ptr<ngn::Runtime> runtime;
+  std::shared_ptr<ngn::winui::WinuiWindows> windows;
+  std::shared_ptr<ngn::WindowHost> windowHost;
+  std::shared_ptr<ngn::winui::WinuiMenus> winuiMenus;
+  std::shared_ptr<ngn::MenuHost> menus;
+  // Each surface's canvas and the pointer input read on it; a surface's container is its id.
+  std::map<SurfaceId, controls::Canvas> surfaces;
+  std::map<SurfaceId, std::unique_ptr<ngn::winui::SurfaceInput>> inputs;
+  winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer beat{nullptr};
+  winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer animation{nullptr};
+  // Whether the app's own window was shown: once the app renders into its surface.
+  bool appShown{false};
+} gHost;
+
+// Each window's header row (app-windows.h), which the backend fills from its front header.
+std::map<SurfaceId, controls::Grid> gHeaderRows;
+
+std::mutex gBundleMutex;
+std::string gBundle;
+
+ngn::ProcessesSetup processesSetup(const ngn::LaunchSettings &settings);
+void runMenuItem(const ngn::MenuItem &item, SurfaceId surface);
+void logStartup(const std::string &line);
+
+std::string exeFolder() {
+  wchar_t path[MAX_PATH];
+  DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+  return ngn::pathText(std::filesystem::path(std::wstring(path, n)).parent_path());
+}
+
+std::optional<std::string> env(const std::string &name) {
+  if (const char *value = std::getenv(name.c_str())) {
+    return std::string(value);
+  }
+  return std::nullopt;
+}
+
+std::string knownFolder(const KNOWNFOLDERID &id) {
+  PWSTR wide = nullptr;
+  std::string out;
+  if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &wide))) {
+    out = ngn::pathText(std::filesystem::path(wide));
+  }
+  CoTaskMemFree(wide);
+  return out;
+}
+
+// Windows' text size (Settings, Accessibility, Text size), which React Native reads as the font scale.
+winrt::Windows::UI::ViewManagement::UISettings gUiSettings{nullptr};
+
+float fontScale() {
+  return gUiSettings ? static_cast<float>(gUiSettings.TextScaleFactor()) : 1.0f;
+}
+
+ngn::SurfaceMetrics surfaceMetrics(double width, double height, double scale) {
+  return {.size = {static_cast<facebook::react::Float>(width), static_cast<facebook::react::Float>(height)},
+          .pointScale = static_cast<float>(scale),
+          .fontScale = fontScale()};
+}
+
+// What Dimensions reports: the front window's content size and scale, and the screen's size.
+ngn::WindowMetrics windowMetrics(double width, double height, double scale) {
+  double screenWidth = GetSystemMetrics(SM_CXSCREEN) / scale, screenHeight = GetSystemMetrics(SM_CYSCREEN) / scale;
+  return {
+      .window = {.width = width, .height = height, .scale = scale, .fontScale = fontScale()},
+      .screen = {.width = screenWidth, .height = screenHeight, .scale = scale, .fontScale = fontScale()},
+  };
+}
+
+// The text size changed: every surface lays out again at it.
+void followFontScale() {
+  for (const auto &[surface, canvas] : gHost.surfaces) {
+    if (gHost.runtime && canvas.ActualWidth() > 0) {
+      double scale = ngn::winui::scaleOf(canvas);
+      gHost.runtime->updateSurface(surface, surfaceMetrics(canvas.ActualWidth(), canvas.ActualHeight(), scale));
+      gHost.state->metrics.set(windowMetrics(canvas.ActualWidth(), canvas.ActualHeight(), scale));
+    }
+  }
+}
+
+// The app's own window shows once the app renders into its surface: an app that opens its windows
+// through AppWindows leaves it empty and never shown.
+void showAppWindowIfUsed() {
+  const auto *root = gHost.mounting->tree().find(kAppSurface);
+  if (gHost.appShown || !root || root->children.empty()) {
+    return;
+  }
+  gHost.appShown = true;
+  gHost.windows->show(kAppSurface);
+}
+
+void startRuntime() {
+  const auto &settings = *gHost.settings;
+  std::string appId = settings.appId.empty() ? settings.title : settings.appId;
+  {
+    std::lock_guard lock(gBundleMutex);
+    gBundle = settings.bundle;
+  }
+
+  gHost.backend = std::make_shared<ngn::winui::WinuiBackend>();
+  auto views = ngn::makeHostViews(gHost.backend, gHost.backend, [](double ms, std::function<void()> fn) -> std::function<void()> {
+    auto cancelled = std::make_shared<bool>(false);
+    auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    auto timer = queue.CreateTimer();
+    timer.Interval(std::chrono::microseconds(static_cast<int64_t>(ms * 1000)));
+    timer.IsRepeating(false);
+    timer.Tick([cancelled, fn = std::move(fn)](auto &&, auto &&) {
+      if (!*cancelled) {
+        fn();
+      }
+    });
+    timer.Start();
+    return [cancelled, timer] {
+      *cancelled = true;
+      timer.Stop();
+    };
+  });
+  gHost.mounting = views.mounting;
+  gHost.input = std::move(views.input);
+  gHost.backend->onScrollOffset = [](facebook::react::Tag tag, facebook::react::Point offset) {
+    gHost.mounting->tree().setScrollOffset(tag, offset);
+  };
+  if (settings.logCommits) {
+    gHost.mounting->onCommit = [](SurfaceId surface, double ms) {
+      std::fprintf(stderr, "[ngn] commit %d %.1f ms\n", surface, ms);
+      std::fflush(stderr);
+    };
+  }
+  // A header item's slot: its own input container, rooted at the item, its id the item's tag (which
+  // no surface id reaches).
+  gHost.backend->attachInput = [](controls::Canvas canvas, SurfaceId surface, facebook::react::Tag tag) {
+    gHost.input->addContainer(tag, surface, tag);
+    gHost.inputs[-tag] = std::make_unique<ngn::winui::SurfaceInput>(canvas, tag, surface, gHost.input.get());
+  };
+  gHost.backend->detachInput = [](facebook::react::Tag tag) {
+    gHost.inputs.erase(-tag);
+    gHost.input->removeContainer(tag);
+  };
+  gHost.backend->headerSlot = [](SurfaceId surface) -> controls::Grid {
+    auto it = gHeaderRows.find(surface);
+    return it == gHeaderRows.end() ? nullptr : it->second;
+  };
+  gHost.backend->onBack = [](SurfaceId surface) { gHost.menus->navigate(ngn::NavigationDirection::Back, surface); };
+  gHost.backend->onMount = [](SurfaceId surface) {
+    gHost.input->didMount(surface);
+    if (surface == kAppSurface) {
+      showAppWindowIfUsed();
+    }
+  };
+  gHost.winuiMenus = std::make_shared<ngn::winui::WinuiMenus>(
+      [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); }, runMenuItem);
+  gHost.menus = std::make_shared<ngn::MenuHost>(
+      gHost.winuiMenus,
+      ngn::DefaultMenuOptions{.appName = settings.title, .developer = ngn::DevServer::fromBundleUrl(settings.bundle).has_value(), .os = gHost.os});
+  gHost.windows = std::make_shared<ngn::winui::WinuiWindows>(ngn::winui::WinuiWindows::Hooks{
+      .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+      .addSurface =
+          [](SurfaceId surface, controls::Canvas canvas) {
+            gHost.surfaces[surface] = canvas;
+            gHost.backend->addSurface(surface, canvas);
+            gHost.input->addContainer(surface, surface, surface);
+            gHost.inputs[surface] = std::make_unique<ngn::winui::SurfaceInput>(canvas, surface, surface, gHost.input.get());
+          },
+      .removeSurface =
+          [](SurfaceId surface) {
+            gHost.inputs.erase(surface);
+            gHost.input->removeContainer(surface);
+            gHost.backend->removeSurface(surface);
+            gHost.surfaces.erase(surface);
+            gHost.winuiMenus->forget(surface);
+            gHeaderRows.erase(surface);
+          },
+      .startSurface =
+          [](SurfaceId surface, double width, double height, double scale) {
+            gHost.backend->setScale(scale);
+            gHost.state->metrics.set(windowMetrics(width, height, scale));
+            // The app's surface runs the app; a window's runs nothing until the app renders into it.
+            gHost.runtime->startSurface(surface, surface == kAppSurface ? gHost.settings->module : "",
+                                        surfaceMetrics(width, height, scale));
+          },
+      .resizeSurface =
+          [](SurfaceId surface, double width, double height, double scale) {
+            gHost.backend->setScale(scale);
+            gHost.state->metrics.set(windowMetrics(width, height, scale));
+            gHost.runtime->updateSurface(surface, surfaceMetrics(width, height, scale));
+          },
+      .stopSurface = [](SurfaceId surface) { gHost.runtime->stopSurface(surface); },
+      .headerRow = [](SurfaceId surface, controls::Grid row) { gHeaderRows[surface] = row; },
+      .menuBar = [](SurfaceId surface) -> xaml::UIElement { return gHost.winuiMenus->barFor(surface); },
+      .quit =
+          [] {
+            if (gHost.runtime) {
+              gHost.beat.Stop();
+              gHost.runtime->shutdown();
+            }
+            // Out at once, as the GTK host leaves: the runtime's threads would outlive the statics.
+            std::fflush(stderr);
+            _exit(0);
+          },
+  });
+
+  std::string appData = ngn::winui::localAppData(appId);
+  std::string caches = appData + "/Caches";
+  std::error_code ignored;
+  std::filesystem::create_directories(caches, ignored);
+  auto system = ngn::winui::makeSystem(
+      appId, [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+      [](const std::string &scheme) { gHost.state->colorScheme.set(scheme); });
+  gHost.state = std::make_shared<ngn::HostState>();
+  gHost.state->metrics.set(windowMetrics(ngn::kDefaultWindowWidth, ngn::kDefaultWindowHeight, GetDpiForSystem() / 96.0));
+  gHost.state->colorScheme.set(system->colorScheme());
+  if (!settings.initialUrl.empty()) {
+    gHost.state->setInitialUrl(settings.initialUrl);
+  }
+
+  auto curl = ngn::makeCurlNetwork({.cookieFile = appData + "/cookies.txt", .appName = settings.title});
+  ngn::NetworkClients network{curl.http, curl.webSockets};
+
+  ngn::FileAccess::Folders folders{
+      .cache = caches,
+      .document = appData + "/Documents",
+      .appData = appData,
+      .temp = ngn::pathText(std::filesystem::temp_directory_path(ignored)),
+      .home = knownFolder(FOLDERID_Profile),
+      .desktop = knownFolder(FOLDERID_Desktop),
+      .downloads = knownFolder(FOLDERID_Downloads),
+  };
+  std::filesystem::create_directories(folders.document, ignored);
+  if (auto path = ngn::pathOfUri(settings.bundle)) {
+    // An exported bundle on disk: its assets are beside it.
+    folders.bundle = ngn::pathText(std::filesystem::path(*path).parent_path());
+  }
+  static auto fileAccess = std::make_shared<ngn::FileAccess>(folders, folly::dynamic::array());
+  ngn::useViewFileAccess(fileAccess);
+  gHost.backend->imageLoading = {
+      .http = network.http, .cache = std::make_shared<ngn::ImageCache>("", 64 << 20), .files = fileAccess.get()};
+
+  // Kept for the process: ReactHost asks it for modules on every reload.
+  static auto modules = std::make_shared<ngn::ModuleRegistry>();
+  ngn::addCoreModules(
+      *modules,
+      {.system = system,
+       .state = gHost.state,
+       .http = network.http,
+       .webSockets = network.webSockets,
+       .files = fileAccess,
+       .reactNativeVersion = NGN_REACT_NATIVE_VERSION,
+       .bundle = [] {
+         std::lock_guard lock(gBundleMutex);
+         return gBundle;
+       },
+       .gestures = views.gestures,
+       .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); }});
+
+  // The app's windows (AppWindows), and the desktop modules over what Windows has so far: the rest
+  // are absent, which their JavaScript answers as such.
+  gHost.windows->appName = settings.title;
+  gHost.windowHost = std::make_shared<ngn::WindowHost>(gHost.windows, system);
+  auto fileDialogs = ngn::winui::makeFileDialogs(
+      [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+      [] { return gHost.windows->frontWindow(); });
+  gHost.windows->host = gHost.windowHost;
+  ngn::addDesktopModules(
+      *modules,
+      {.os = gHost.os,
+       .system = system,
+       .state = gHost.state,
+       .http = network.http,
+       .files = fileAccess,
+       .appId = appId,
+       .appName = settings.title,
+       .caches = caches,
+       .noPrompts = settings.noPrompts,
+       .windows = gHost.windowHost,
+       .menus = gHost.menus,
+       .processes = processesSetup(settings),
+       .shell = ngn::winui::makeShellOpener(),
+       .secrets = ngn::winui::makeSecretStore(appId),
+       .sleep = ngn::winui::makeSleepPreventer(),
+       .fileDialogs = fileDialogs,
+       .fileWatcher = ngn::winui::makeFileWatcher(),
+       // A dev run has no packaged metadata to look in.
+       .bundle = ngn::bundleFactsOf([](const std::string &key) -> std::optional<std::string> {
+         return gHost.settings->plist ? gHost.settings->plist(key) : std::nullopt;
+       }),
+       .machine = ngn::winui::machineFacts(),
+       .power = ngn::winui::makePowerSource(),
+       .fontRegistrar = ngn::winui::makeFontRegistrar(),
+       // ImagePicker: the open dialog over the user's files, copied into the caches.
+       .photoPicker = ngn::makeFilePhotoPicker(fileDialogs, caches + "/ImagePicker", ngn::winui::imagePixelSize),
+       .imageCodec = ngn::winui::makeImageCodec(),
+       .crypto = ngn::winui::makeCryptoSource(),
+       .locales = ngn::winui::makeLocaleSource(),
+       .regionCode = ngn::winui::systemRegionCode});
+
+  wchar_t computer[MAX_COMPUTERNAME_LENGTH + 1] = L"windows";
+  DWORD computerLength = MAX_COMPUTERNAME_LENGTH + 1;
+  GetComputerNameW(computer, &computerLength);
+  gHost.runtime = std::make_unique<ngn::Runtime>(
+      gHost.mounting, std::make_shared<ngn::winui::DWriteTextMeasurer>(), ngn::winui::makeControlMeasurer(), modules,
+      network, settings.bundle,
+      ngn::DebuggerIdentity{.appId = appId, .deviceName = ngn::winui::narrow(computer), .os = gHost.os.id});
+  gHost.runtime->rightToLeft = [system] { return ngn::appRightToLeft(*system); };
+  // The red box is still to come on Windows: each JavaScript error goes to the host's log meanwhile.
+  gHost.runtime->onJsError = [](const folly::dynamic &error) { logStartup("js error: " + folly::toJson(error)); };
+
+  auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+  ngn::onLayoutAnimationsRunning([](bool running) {
+    gHost.backend->runOnUiThread([running] {
+      if (running) {
+        gHost.animation.Start();
+      } else {
+        gHost.animation.Stop();
+      }
+    });
+  });
+  gHost.animation = queue.CreateTimer();
+  gHost.animation.Interval(std::chrono::milliseconds(8));
+  gHost.animation.Tick([](auto &&, auto &&) {
+    if (gHost.runtime) {
+      gHost.runtime->animationTick();
+    }
+  });
+  // The event beat: the XAML thread's loop has no hook for "about to wait", so a timer at the
+  // display's pace stands in for one, as react-native-windows beats.
+  gHost.beat = queue.CreateTimer();
+  gHost.beat.Interval(std::chrono::milliseconds(8));
+  gHost.beat.Tick([](auto &&, auto &&) {
+    if (gHost.runtime) {
+      gHost.runtime->beat();
+    }
+  });
+  gHost.beat.Start();
+
+  if (!gHost.runtime->loadBundle()) {
+    std::fprintf(stderr, "ngn-windows: could not load %s\n", settings.bundle.c_str());
+    std::fflush(stderr);
+    _exit(1);
+  }
+  // The app's own surface, in a window shown once the app renders into it.
+  gHost.windows->makeWindow(kAppSurface, {.title = settings.title}, true);
+}
+
+std::string hex(int32_t code) {
+  char out[16];
+  std::snprintf(out, sizeof out, "%08X", static_cast<uint32_t>(code));
+  return out;
+}
+
+void logStartup(const std::string &line) {
+  std::fprintf(stderr, "ngn-windows: %s\n", line.c_str());
+  std::fflush(stderr);
+  const auto &settings = *gHost.settings;
+  std::string appId = settings.appId.empty() ? settings.title : settings.appId;
+  if (FILE *file = std::fopen((ngn::winui::localAppData(appId) + "/host.log").c_str(), "a")) {
+    std::fprintf(file, "%s\n", line.c_str());
+    std::fclose(file);
+  }
+}
+
+// A menu item chosen in a window: the OS's own commands here, the rest the app's (MenuHost::choose),
+// as the GTK host's runMenuItem does.
+void runMenuItem(const ngn::MenuItem &item, SurfaceId surface) {
+  auto window = gHost.windows ? gHost.windows->window(surface) : nullptr;
+  switch (item.command) {
+    case ngn::MenuCommand::Reload: gHost.runtime->reload(); return;
+    case ngn::MenuCommand::OpenDevTools: gHost.runtime->openDebugger(); return;
+    case ngn::MenuCommand::Quit: gHost.windows->beginQuit(); return;
+    case ngn::MenuCommand::CloseWindow:
+      // As the close button does: the app decides (closeRequested).
+      if (window && gHost.windowHost->closeRequested(surface)) {
+        window.Close();
+      }
+      return;
+    case ngn::MenuCommand::ToggleFullScreen:
+      if (window) {
+        auto app = window.AppWindow();
+        bool full = app.Presenter().Kind() == winrt::Microsoft::UI::Windowing::AppWindowPresenterKind::FullScreen;
+        app.SetPresenter(full ? winrt::Microsoft::UI::Windowing::AppWindowPresenterKind::Overlapped
+                              : winrt::Microsoft::UI::Windowing::AppWindowPresenterKind::FullScreen);
+      }
+      return;
+    default: break;
+  }
+  gHost.menus->choose(item, surface);
+}
+
+// What Processes may run: the programs the app declared, looked for on Windows' own folders, with
+// the environment the app was started with.
+ngn::ProcessesSetup processesSetup(const ngn::LaunchSettings &settings) {
+  ngn::ProcessesSetup setup;
+  if (!settings.capabilitiesJson.empty()) {
+    try {
+      setup.capabilities = ngn::parseCapabilities(folly::parseJson(settings.capabilitiesJson));
+    } catch (const std::exception &) {
+      // Malformed capabilities are none: a capability not understood is not had.
+    }
+  }
+  if (wchar_t *block = GetEnvironmentStringsW()) {
+    for (const wchar_t *entry = block; *entry; entry += std::wcslen(entry) + 1) {
+      std::string text = ngn::winui::narrow(entry);
+      // Windows keeps a few entries for its drives' working folders, named "=C:".
+      if (auto equals = text.find('=', 1); equals != std::string::npos) {
+        setup.environment[text.substr(0, equals)] = text.substr(equals + 1);
+      }
+    }
+    FreeEnvironmentStringsW(block);
+  }
+  setup.lookup = {
+      .isExecutable =
+          [](const std::string &path) {
+            std::error_code error;
+            return std::filesystem::is_regular_file(std::filesystem::path(path), error);
+          },
+      .searchPath = gHost.os.searchPath,
+      .home = ngn::accountHome(),
+  };
+  return setup;
+}
+
+struct App : xaml::ApplicationT<App, xaml::Markup::IXamlMetadataProvider> {
+  xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider provider;
+
+  void OnLaunched(const xaml::LaunchActivatedEventArgs &) {
+    // A WinRT error that reaches XAML ends the process with no word of what it was: it goes to
+    // stderr and the crash report's folder first.
+    UnhandledException([](auto &&, const xaml::UnhandledExceptionEventArgs &args) {
+      logStartup("unhandled: " + winrt::to_string(args.Message()) + " (0x" + hex(args.Exception()) + ")");
+    });
+    try {
+      launch();
+    } catch (const winrt::hresult_error &error) {
+      logStartup("launch failed: " + winrt::to_string(error.message()) + " (0x" + hex(error.code()) + ")");
+      throw;
+    } catch (const std::exception &error) {
+      logStartup(std::string("launch failed: ") + error.what());
+      throw;
+    }
+  }
+
+  void launch() {
+    Resources().MergedDictionaries().Append(controls::XamlControlsResources());
+    gUiSettings = winrt::Windows::UI::ViewManagement::UISettings();
+    // A change of the text size comes on a thread of its own: the surface lays out again on the UI
+    // thread at the new scale.
+    gUiSettings.TextScaleFactorChanged([](auto &&, auto &&) {
+      if (gHost.backend) {
+        gHost.backend->runOnUiThread(followFontScale);
+      }
+    });
+    // The apps mode in Settings, light or dark: Appearance's scheme follows it as it changes.
+    gUiSettings.ColorValuesChanged([](auto &&, auto &&) {
+      if (gHost.backend) {
+        gHost.backend->runOnUiThread([] { gHost.state->colorScheme.set(ngn::winui::systemColorScheme()); });
+      }
+    });
+    startRuntime();
+  }
+
+  xaml::Markup::IXamlType GetXamlType(const winrt::Windows::UI::Xaml::Interop::TypeName &type) {
+    return provider.GetXamlType(type);
+  }
+  xaml::Markup::IXamlType GetXamlType(const winrt::hstring &name) {
+    return provider.GetXamlType(name);
+  }
+  winrt::com_array<xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions() {
+    return provider.GetXmlnsDefinitions();
+  }
+};
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+  // The arguments as UTF-8, which the process's code page is (the manifest's activeCodePage).
+  int argc = 0;
+  LPWSTR *wide = CommandLineToArgvW(GetCommandLineW(), &argc);
+  std::vector<std::string> args;
+  for (int i = 1; i < argc; i++) {
+    args.push_back(ngn::winui::narrow(wide[i]));
+  }
+  LocalFree(wide);
+  // A GUI executable has no console: a dev run's output goes to the terminal that started it.
+  if (const char *file = std::getenv("NGN_LOG_FILE")) {
+    // NGN_LOG_FILE takes what the host and the runtime print, wherever the host was started from.
+    std::freopen(file, "a", stdout);
+    std::freopen(file, "a", stderr);
+  } else if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    std::freopen("CONOUT$", "w", stdout);
+    std::freopen("CONOUT$", "w", stderr);
+  }
+
+  gHost.os = ngn::windowsOs();
+  auto launch = ngn::launchSettings({.args = args, .env = env, .resourcePath = exeFolder()}, gHost.os);
+  if (auto *usage = std::get_if<std::string>(&launch)) {
+    std::fprintf(stderr, "%s\n", usage->c_str());
+    return 2;
+  }
+  gHost.settings = std::get<ngn::LaunchSettings>(launch);
+  std::string appId = gHost.settings->appId.empty() ? gHost.settings->title : gHost.settings->appId;
+  ngn::installCrashReport(ngn::winui::localAppData(appId) + "/crash.txt", gHost.os.program);
+
+  if (FAILED(WindowsAppRuntime_EnsureIsLoaded())) {
+    std::fprintf(stderr, "ngn-windows: the Windows App SDK beside the executable did not load\n");
+    return 1;
+  }
+  winrt::init_apartment(winrt::apartment_type::single_threaded);
+  xaml::Application::Start([](auto &&) { winrt::make<App>(); });
+  return 0;
+}

@@ -1,0 +1,36 @@
+// The pointer over a surface, to the core's input dispatcher: presses, moves, releases, leaving and
+// the wheel, read on the surface's root with handled events too, so whichever XAML element is under
+// the pointer the core's hit test decides where it lands, as the GTK backend's capture-phase
+// controller hands it on.
+#pragma once
+
+#include "ngn/input.h"
+
+#undef GetCurrentTime
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
+
+namespace ngn::winui {
+
+class SurfaceInput {
+ public:
+  SurfaceInput(winrt::Microsoft::UI::Xaml::Controls::Canvas surface, ContainerId container, facebook::react::SurfaceId surfaceId, InputSink *sink);
+  ~SurfaceInput();
+  SurfaceInput(const SurfaceInput &) = delete;
+  SurfaceInput &operator=(const SurfaceInput &) = delete;
+
+ private:
+  PointerInput inputOf(const winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs &args) const;
+
+  winrt::Microsoft::UI::Xaml::Controls::Canvas surface_;
+  ContainerId container_;
+  facebook::react::SurfaceId surfaceId_;
+  InputSink *sink_;
+  // The last press's time and place, for a double click's count.
+  uint64_t lastPress_{0};
+  facebook::react::Point lastPoint_{};
+  int clicks_{0};
+  winrt::Microsoft::UI::Xaml::Input::PointerEventHandler pressed_, moved_, released_, exited_, wheel_;
+};
+
+} // namespace ngn::winui
