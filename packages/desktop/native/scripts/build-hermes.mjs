@@ -4,7 +4,6 @@
  * Windows' own ICU (HERMES_ENABLE_WIN10_ICU_FALLBACK, Windows 10 1703 and later), so no ICU is
  * built, and Intl is off as on Linux.
  */
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,17 +12,18 @@ import { takeLock } from './file-lock.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+/** The version of the CMake options Hermes is built with (hermesTarget). */
+export const HERMES_RECIPE = 1;
+
 /**
- * What a Hermes build in `out` was built for, so one built by another version of this script, or
- * for another architecture, is built again.
+ * What a Hermes build in `out` was built for, so one built for another architecture, or by an
+ * older recipe, is built again. The recipe is the CMake options below: bump HERMES_RECIPE when
+ * they change, and only then, since a rebuild takes a long while.
  *
  * @param {'x64' | 'arm64'} arch
  */
 export function hermesTarget(arch) {
-  const script = createHash('sha256')
-    .update(fs.readFileSync(fileURLToPath(import.meta.url)))
-    .digest('hex');
-  return `windows ${arch} build ${script.slice(0, 16)}`;
+  return `windows ${arch} recipe ${HERMES_RECIPE}`;
 }
 
 /** @param {string} out @param {'x64' | 'arm64'} arch */
