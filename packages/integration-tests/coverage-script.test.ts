@@ -320,7 +320,14 @@ describe('coverage script integrity', () => {
   function nativeTests(root: string) {
     const at = path.join(root, 'packages/integration-tests');
     const quick = Array.from({ length: 900 }, (_, n) => `quick-${n}.test.ts`);
-    const files = [...SLOWEST, ...quick, 'nested/deep.test.ts'];
+    const files = [
+      ...SLOWEST,
+      ...quick,
+      'nested/deep.test.ts',
+      // Names Node reads as they are.
+      'a(b).test.ts',
+      'a+b@c!.test.ts',
+    ];
     mkdirSync(path.join(at, 'nested'), { recursive: true });
     mkdirSync(path.join(at, 'node_modules/other'), { recursive: true });
     for (const file of [...files, 'node_modules/other/theirs.test.ts', 'helper.ts'])
@@ -414,7 +421,7 @@ syncBuiltinESMExports();
       assert.equal(calls.length, 0);
     }));
 
-  for (const name of ['[id]', 'x{1,2}', 'a(b)']) {
+  for (const name of ['[id]', 'x{1,2}', '+(a)', '@(a)', '!(a)']) {
     it(`refuses ${name}.test.ts, whose name Node would read as a pattern`, () =>
       workspace((root) => {
         nativeTests(root);
