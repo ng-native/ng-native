@@ -310,8 +310,27 @@ describe('coverage script integrity', () => {
       rejects(root, /--shards/, ['--report', '--shards', 'two']);
     }));
 
+  const SLOWEST = [
+    'metro-dev-server-resources.test.ts',
+    'linux-export.test.ts',
+    'macos-export.test.ts',
+  ];
+
+  /** Native tests to split: three of the slowest, and more quick ones than make up for them. */
+  function nativeTests(root: string) {
+    const at = path.join(root, 'packages/integration-tests');
+    const quick = Array.from({ length: 900 }, (_, n) => `quick-${n}.test.ts`);
+    const files = [...SLOWEST, ...quick, 'nested/deep.test.ts'];
+    mkdirSync(path.join(at, 'nested'), { recursive: true });
+    mkdirSync(path.join(at, 'node_modules/other'), { recursive: true });
+    for (const file of [...files, 'node_modules/other/theirs.test.ts', 'helper.ts'])
+      writeFileSync(path.join(at, file), '');
+    return files;
+  }
+
   // Stands in for the suites, as `suites` does, and keeps the arguments each was started with.
   function shardRun(root: string, shard: string, status = 0) {
+    if (!existsSync(path.join(root, 'packages'))) nativeTests(root);
     writeFileSync(
       path.join(root, 'suites.mjs'),
       `
@@ -355,16 +374,44 @@ syncBuiltinESMExports();
         'web.info',
         'testing.info',
       ]);
-      assert.ok(second.calls.slice(0, 2).every((call) => call.includes('--test-shard=2/2')));
+      assert.ok(second.calls[1]?.includes('--test-shard=2/2'));
       assert.equal(existsSync(path.join(root, 'coverage/summary.json')), false, 'no report yet');
 
       rmSync(path.join(root, 'calls.jsonl'));
       const first = shardRun(root, '1/2');
       assert.equal(first.result.status, 0, first.result.stderr);
       assert.deepEqual(first.calls.map(cwd), ['native-1.info', 'web-compat-1.info', 'browser']);
-      assert.ok(first.calls.slice(0, 2).every((call) => call.includes('--test-shard=1/2')));
+      assert.ok(first.calls[1]?.includes('--test-shard=1/2'));
       assert.ok(existsSync(path.join(root, 'coverage/native-2.info')), 'the other shard is kept');
       assert.equal(cli(root, sharded).status, 0);
+    }));
+
+  it('runs every native file on one shard, the slowest apart, and fewer beside the whole suites', () =>
+    workspace((root) => {
+      const all = nativeTests(root);
+      const shards = [1, 2, 3, 4].map((shard) => {
+        rmSync(path.join(root, 'calls.jsonl'), { force: true });
+        const { result, calls } = shardRun(root, `${shard}/4`);
+        assert.equal(result.status, 0, result.stderr);
+        const native = calls[0] ?? [];
+        assert.ok(!native.some((arg) => arg.startsWith('--test-shard')), 'split once, not twice');
+        return native.filter((arg) => arg.endsWith('.test.ts') && !arg.startsWith('--'));
+      });
+      assert.deepEqual(shards.flat().sort(), [...all].sort());
+      const slowest = shards.map((files) => files.filter((file) => SLOWEST.includes(file)).length);
+      assert.deepEqual(slowest, [1, 1, 1, 0]);
+      // The quick files even out what is left, the whole suites on the last shard among it.
+      const [first = 0, second = 0, third = 0, last = 0] = shards.map((files) => files.length);
+      assert.ok(first < last && last < second && second < third, `${shards.map((s) => s.length)}`);
+    }));
+
+  it('refuses a shard with no native files, which Node would fill with its own', () =>
+    workspace((root) => {
+      mkdirSync(path.join(root, 'packages/integration-tests'), { recursive: true });
+      const { result, calls } = shardRun(root, '1/2');
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Shard 1 has no native test files/);
+      assert.equal(calls.length, 0);
     }));
 
   it('does not clear the mark a failed whole run left when a shard run succeeds', () =>

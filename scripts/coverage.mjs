@@ -25,7 +25,15 @@
  *   node scripts/coverage.mjs --report --shards 4    # report from all four shards' reports
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
@@ -71,7 +79,7 @@ const SUITES = [
     name: 'native',
     cwd: 'packages/integration-tests',
     command: 'node',
-    args: (destination) => [
+    args: (destination, files = ['**/*.test.ts']) => [
       '--import',
       './register-linker.mjs',
       '--test',
@@ -84,7 +92,7 @@ const SUITES = [
       `--test-reporter-destination=${destination}`,
       '--test-reporter=dot',
       '--test-reporter-destination=stdout',
-      '**/*.test.ts',
+      ...files,
     ],
     report: (out) => path.join(out, 'native.info'),
   },
@@ -156,10 +164,10 @@ const SUITES = [
 ];
 
 /**
- * `SUITES` as `count` shards: the native and web-compat suites each split across them, every
- * other whole, the browser's beside the first shard, where CI installs Chromium, and the rest
- * beside the last. A shard that ran every suite not split ran for as long as the other three
- * together, and was stopped at its time limit on a busy runner.
+ * `SUITES` as `count` shards: the native suite split by how long its files take (`nativeFiles`),
+ * web-compat by Node, and every other whole, the browser's beside the first shard, where CI
+ * installs Chromium, and the rest beside the last. A shard that ran every suite not split ran for
+ * as long as the other three together, and was stopped at its time limit on a busy runner.
  *
  * A line any shard reached is covered, as with any two suites. Branches are not added together
  * either, for the reason `mergeSuites` gives: Node numbers a file's branches by what the run
@@ -172,7 +180,10 @@ function sharded(count) {
       ...suite,
       name: `${suite.name}-${at + 1}`,
       shard: at + 1,
-      args: (destination) => [`--test-shard=${at + 1}/${count}`, ...suite.args(destination)],
+      args: (destination) =>
+        suite.name === 'native'
+          ? suite.args(destination, nativeFiles(at, count))
+          : [`--test-shard=${at + 1}/${count}`, ...suite.args(destination)],
       report: (out) => path.join(out, `${suite.name}-${at + 1}.info`),
     })),
   );
@@ -186,6 +197,59 @@ function sharded(count) {
 
 /** The suites run a part on each shard: the two of over a hundred files. */
 const SPLIT = new Set(['native', 'web-compat']);
+
+/**
+ * The native suite's slowest files, in seconds under coverage on a CI runner. Node's own shards
+ * count files, not time, and put the five slowest on one shard, which ran for longer than the other
+ * three together. Only how they compare matters, so a file missing here or gone breaks nothing: it
+ * is balanced less well. Measure again when one shard is the slowest run after run.
+ */
+const SLOW = {
+  'metro-dev-server-resources.test.ts': 430,
+  'linux-export.test.ts': 192,
+  'macos-export.test.ts': 160,
+  'tailwind-sweep.test.ts': 149,
+  'docs-samples.test.ts': 147,
+  'css-structural.test.ts': 88,
+  'expo-ui-bottom-sheet-types.test.ts': 87,
+  'components-web-build.test.ts': 74,
+  'widget-layout-types.test.ts': 61,
+  'metro-transform.test.ts': 37,
+  'expo-web-build.test.ts': 35,
+  'modal-anchor-types.test.ts': 33,
+  'metro-release-resource-cache.test.ts': 31,
+  'tailwind-v3.test.ts': 28,
+  'canary-maestro-watch.test.ts': 26,
+  'css-restyle-keeps-matches.test.ts': 25,
+  'tailwind-v3-sweep.test.ts': 22,
+  'router-fuzz.test.ts': 20,
+};
+/** Any other file, in the same seconds. */
+const QUICK = 1;
+/** What the whole suites add to the last shard: about 65 seconds on each of a runner's 4 cores. */
+const WHOLE = 260;
+
+/** Shard `at`'s native files: the slowest first, each to the shard with the least to run so far. */
+function nativeFiles(at, count) {
+  const files = globSync('**/*.test.ts', {
+    cwd: path.join(ROOT, 'packages/integration-tests'),
+    exclude: (name) => name.split(path.sep).includes('node_modules'),
+  });
+  const seconds = (file) => SLOW[file] ?? QUICK;
+  files.sort((a, b) => seconds(b) - seconds(a) || (a < b ? -1 : 1));
+  const shards = Array.from({ length: count }, (_, shard) => ({
+    files: [],
+    load: shard === count - 1 ? WHOLE : 0,
+  }));
+  for (const file of files) {
+    const least = shards.reduce((a, b) => (b.load < a.load ? b : a));
+    least.files.push(file);
+    least.load += seconds(file);
+  }
+  // With none named, Node would look for tests itself.
+  if (!shards[at].files.length) throw new Error(`Shard ${at + 1} has no native test files.`);
+  return shards[at].files;
+}
 
 /** `--shard 2/4` as `{ index: 2, count: 4 }`, `--shards 4` as `{ index: 0, count: 4 }`. */
 function shardOf(args) {
