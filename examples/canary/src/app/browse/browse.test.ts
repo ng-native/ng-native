@@ -115,13 +115,15 @@ describe('browse', () => {
     // And coming back puts Jazz where it was.
     const back = fabric.commands.length;
     await scrollTo(page(), { y: 0 });
-    await settle();
-    const jazz = shelfLists(fabric).get('g0')!;
-    const restored = fabric.commands
-      .slice(back)
-      .filter((c) => c.name === 'scrollTo' && c.node?.reactTag === jazz.reactTag)
-      .at(-1);
-    expect(restored?.args[0]).toBe(132 * 10);
+    // On a busy machine the scroll can come after `settle()` has returned.
+    await waitFor(() => {
+      const jazz = shelfLists(fabric).get('g0');
+      const restored = fabric.commands
+        .slice(back)
+        .filter((c) => c.name === 'scrollTo' && c.node?.reactTag === jazz?.reactTag)
+        .at(-1);
+      expect(restored?.args[0]).toBe(132 * 10);
+    });
   });
 
   test('pins the heading of the genre being scrolled past', async () => {
