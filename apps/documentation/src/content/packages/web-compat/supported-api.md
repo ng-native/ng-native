@@ -337,17 +337,29 @@ a page written right to left too, and a date's or a time's `valueAsNumber` is `N
   and one with `vector-effect: non-scaling-stroke` is drawn that wide whatever the drawing is
   scaled to. A box whose mask image cannot be fetched paints no background of its own.
 
-Gaps: without react-native-svg's native views a drawing shows nothing, as an icon does. A mask
-is drawn in one colour: a gradient under it, or one a shape of the SVG fills with, is drawn as the
-box's colour or the gradient's own, and a mask of a gradient is not drawn. Where a box's size is
-not in points, the mask's size its lines are worked out from is the box's last layout. A
-stylesheet's attribute selector does not match a drawing's attributes: `svg[width="16"]` matches
-nothing. A marker is drawn from the `marker-start`, `marker-mid` and `marker-end` attributes, not
-from a style. A filter draws its drop shadow and its blur; each other step passes on what it
-is given. A paint written as `var()` is not followed to its token. `getBBox` does not follow a
-rotation or a skew, and a curve's box includes its handles. A path native finds no touch on is
-not found by its box, and the mouse a touch is goes over a drawing's shapes only, not over other
-elements.
+- A box with a background of one `url()` in a library's stylesheet, `background:
+url('/wallpaper.jpg') center / cover`, is drawn as the platform's image under what the box
+  holds, its address resolved against the page's as an `<img>`'s is. It fills the box as
+  `cover`, `contain` or a size of `100% 100%` says, repeats an image of its own size, or shows one
+  of its own size alone in the middle with `no-repeat`, scaled down to fit where it is larger than
+  the box. It follows the image changing, and goes with the background, a later
+  `background-image: none` included.
+
+Gaps: without react-native-svg's native views a drawing shows nothing, as an icon does. A background
+image is not placed by `background-position`, sized in points, repeated on one axis alone or
+where it is `contain`ed, or fitted or spaced by `round` and `space`, which repeat it as `repeat`
+does, each said with a warning in development, its corners are not cut
+to the box's, and a `url()` among other background layers is dropped with a warning. A mask is drawn
+in one colour: a gradient under it, or one a shape of the SVG fills with, is drawn as the box's
+colour or the gradient's own, a background image under it is not drawn, which is said once, and a
+mask of a gradient is not drawn. Where a box's size is not in points, the mask's size its lines are
+worked out from is the box's last layout. A stylesheet's attribute selector does not match a
+drawing's attributes: `svg[width="16"]` matches nothing. A marker is drawn from the `marker-start`,
+`marker-mid` and `marker-end` attributes, not from a style. A filter draws its drop shadow and its
+blur; each other step passes on what it is given. A paint written as `var()` is not followed to its
+token. `getBBox` does not follow a rotation or a skew, and a curve's box includes its handles. A
+path native finds no touch on is not found by its box, and the mouse a touch is goes over a
+drawing's shapes only, not over other elements.
 
 ## Images
 
