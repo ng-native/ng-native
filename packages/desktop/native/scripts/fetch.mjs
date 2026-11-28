@@ -258,139 +258,11 @@ export async function fetchSources(
     );
     await single('doctest', pins.DOCTEST_URL, pins.DOCTEST_SHA256, 'doctest/doctest.h');
 
-    // Linux's Hermes links a static ICU; Windows' uses the system's (build-hermes.mjs).
-    if (process.platform !== 'darwin' && process.platform !== 'win32') {
-      const key = `${pins.ICU_SHA256}-${pins.ICU_DATA_SHA256}`;
-      if (!fresh('icu', key)) {
-        log('==> icu');
-        const tmp = path.join(src, '.icu.tmp');
-        fs.rmSync(tmp, { recursive: true, force: true });
-        fs.rmSync(path.join(src, 'icu'), { recursive: true, force: true });
-        fs.mkdirSync(tmp, { recursive: true });
-        await download(pins.ICU_URL, pins.ICU_SHA256, path.join(tmp, 'icu.tgz'));
-        await download(pins.ICU_DATA_URL, pins.ICU_DATA_SHA256, path.join(tmp, 'data.zip'));
-        run(tar, ['-xzf', path.join(tmp, 'icu.tgz'), '-C', tmp]);
-        // ICU's source archive carries prebuilt data; the data archive's sources replace it.
-        fs.rmSync(path.join(tmp, 'icu', 'source', 'data'), { recursive: true, force: true });
-        run(tar, ['-xf', path.join(tmp, 'data.zip'), '-C', path.join(tmp, 'icu', 'source')]);
-        if (!fs.existsSync(path.join(tmp, 'icu', 'source', 'data', 'locales'))) {
-          throw new Error("ICU's data archive has no data/locales");
-        }
-        fs.renameSync(path.join(tmp, 'icu'), path.join(src, 'icu'));
-        fs.rmSync(tmp, { recursive: true, force: true });
-        stamp('icu', key);
-      }
-    }
-    if (process.platform === 'win32') {
-      if (
-        path.basename(WINDOWS_PINS.CURL_ZIP_URL, '.zip') !== path.basename(pins.CURL_URL, '.tar.xz')
-      ) {
-        throw new Error(
-          'fetch.mjs pins another curl than fetch.sh: update CURL_ZIP_URL and its SHA-256',
-        );
-      }
-      await archive(
-        'curl',
-        WINDOWS_PINS.CURL_ZIP_URL,
-        WINDOWS_PINS.CURL_ZIP_SHA256,
-        path.basename(WINDOWS_PINS.CURL_ZIP_URL, '.zip'),
-      );
-    } else if (curl) {
-      await archive(
-        'curl',
-        pins.CURL_URL,
-        pins.CURL_SHA256,
-        path.basename(pins.CURL_URL, '.tar.xz'),
-        ['--exclude=*/tests'],
-      );
-    }
-    if (process.platform === 'win32') {
-      const pythonArch = process.arch === 'arm64' ? 'ARM64' : 'X64';
-      await archive(
-        'python',
-        WINDOWS_PINS[`PYTHON_${pythonArch}_URL`],
-        WINDOWS_PINS[`PYTHON_${pythonArch}_SHA256`],
-        '',
-      );
-      await archive('zlib', WINDOWS_PINS.ZLIB_URL, WINDOWS_PINS.ZLIB_SHA256, 'zlib-1.3.1');
-      await archive(
-        'sqlite',
-        WINDOWS_PINS.SQLITE_URL,
-        WINDOWS_PINS.SQLITE_SHA256,
-        path.basename(WINDOWS_PINS.SQLITE_URL, '.zip'),
-      );
-      for (const [id, [version, sum]] of Object.entries(WINDOWS_NUGET)) {
-        const name = `nuget/${id}`;
-        if (fresh(name.replace('/', '-'), sum)) continue;
-        log(`==> ${id} ${version}`);
-        const tmp = path.join(src, `.${id}.tmp`);
-        fs.rmSync(tmp, { recursive: true, force: true });
-        fs.rmSync(path.join(src, name), { recursive: true, force: true });
-        fs.mkdirSync(path.join(tmp, 'x'), { recursive: true });
-        const file = path.join(tmp, `${id}.zip`);
-        await download(
-          `https://api.nuget.org/v3-flatcontainer/${id}/${version}/${id}.${version}.nupkg`,
-          sum,
-          file,
-        );
-        run(tar, ['-xf', file, '-C', path.join(tmp, 'x')]);
-        fs.mkdirSync(path.join(src, 'nuget'), { recursive: true });
-        fs.renameSync(path.join(tmp, 'x'), path.join(src, name));
-        fs.rmSync(tmp, { recursive: true, force: true });
-        stamp(name.replace('/', '-'), sum);
-      }
-    }
-
-    if (!fresh('codegen', version)) {
-      log('==> codegen');
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ngn-codegen-'));
-      const result = spawnSync(
-        process.execPath,
-        [
-          'scripts/generate-codegen-artifacts.js',
-          '-p',
-          '.',
-          '-t',
-          'android',
-          '-o',
-          tmp,
-          '-s',
-          'library',
-          '-f',
-        ],
-        { cwd: reactNative, encoding: 'utf8' },
-      );
-      const jni = path.join(
-        tmp,
-        'android',
-        'app',
-        'build',
-        'generated',
-        'source',
-        'codegen',
-        'jni',
-      );
-      if (
-        !fs.existsSync(
-          path.join(
-            jni,
-            'react',
-            'renderer',
-            'components',
-            'FBReactNativeSpec',
-            'ComponentDescriptors.h',
-          ),
-        )
-      ) {
-        log(`${result.stdout ?? ''}${result.stderr ?? ''}`);
-        throw new Error("React Native's codegen wrote no FBReactNativeSpec components");
-      }
-      fs.rmSync(path.join(src, 'codegen'), { recursive: true, force: true });
-      fs.mkdirSync(path.join(src, 'codegen'), { recursive: true });
-      fs.cpSync(path.join(jni, 'react'), path.join(src, 'codegen', 'react'), { recursive: true });
-      fs.rmSync(tmp, { recursive: true, force: true });
-      stamp('codegen', version);
-    }
+    const tools = { src, log, fresh, stamp, download, archive };
+    await fetchIcu(tools, pins);
+    await fetchCurl(tools, pins, curl);
+    await fetchWindowsSources(tools);
+    await fetchCodegen(tools, reactNative, version);
   } finally {
     release();
   }
@@ -410,4 +282,177 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exit(1);
     },
   );
+}
+
+/**
+ * @typedef {{
+ *   src: string,
+ *   log: (line: string) => void,
+ *   fresh: (name: string, key: string) => boolean,
+ *   stamp: (name: string, key: string) => void,
+ *   download: (url: string, sum: string, out: string) => Promise<void>,
+ *   archive: (name: string, url: string, sum: string, inner: string, members?: string[]) => Promise<void>,
+ * }} FetchTools
+ */
+
+/**
+ * ICU's sources and data, which Linux's Hermes links statically.
+ *
+ * @param {FetchTools} tools
+ * @param {Record<string, string>} pins
+ */
+async function fetchIcu({ src, log, fresh, stamp, download }, pins) {
+  // Linux's Hermes links a static ICU; Windows' uses the system's (build-hermes.mjs).
+  if (process.platform !== 'darwin' && process.platform !== 'win32') {
+    const key = `${pins.ICU_SHA256}-${pins.ICU_DATA_SHA256}`;
+    if (!fresh('icu', key)) {
+      log('==> icu');
+      const tmp = path.join(src, '.icu.tmp');
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(path.join(src, 'icu'), { recursive: true, force: true });
+      fs.mkdirSync(tmp, { recursive: true });
+      await download(pins.ICU_URL, pins.ICU_SHA256, path.join(tmp, 'icu.tgz'));
+      await download(pins.ICU_DATA_URL, pins.ICU_DATA_SHA256, path.join(tmp, 'data.zip'));
+      run(tar, ['-xzf', path.join(tmp, 'icu.tgz'), '-C', tmp]);
+      // ICU's source archive carries prebuilt data; the data archive's sources replace it.
+      fs.rmSync(path.join(tmp, 'icu', 'source', 'data'), { recursive: true, force: true });
+      run(tar, ['-xf', path.join(tmp, 'data.zip'), '-C', path.join(tmp, 'icu', 'source')]);
+      if (!fs.existsSync(path.join(tmp, 'icu', 'source', 'data', 'locales'))) {
+        throw new Error("ICU's data archive has no data/locales");
+      }
+      fs.renameSync(path.join(tmp, 'icu'), path.join(src, 'icu'));
+      fs.rmSync(tmp, { recursive: true, force: true });
+      stamp('icu', key);
+    }
+  }
+}
+
+/**
+ * curl: Windows' prebuilt one, which must be the release fetch.sh pins, or its sources elsewhere
+ * when the build asks for them.
+ *
+ * @param {FetchTools} tools
+ * @param {Record<string, string>} pins
+ * @param {boolean} curl
+ */
+async function fetchCurl({ archive }, pins, curl) {
+  if (process.platform === 'win32') {
+    if (
+      path.basename(WINDOWS_PINS.CURL_ZIP_URL, '.zip') !== path.basename(pins.CURL_URL, '.tar.xz')
+    ) {
+      throw new Error(
+        'fetch.mjs pins another curl than fetch.sh: update CURL_ZIP_URL and its SHA-256',
+      );
+    }
+    await archive(
+      'curl',
+      WINDOWS_PINS.CURL_ZIP_URL,
+      WINDOWS_PINS.CURL_ZIP_SHA256,
+      path.basename(WINDOWS_PINS.CURL_ZIP_URL, '.zip'),
+    );
+  } else if (curl) {
+    await archive(
+      'curl',
+      pins.CURL_URL,
+      pins.CURL_SHA256,
+      path.basename(pins.CURL_URL, '.tar.xz'),
+      ['--exclude=*/tests'],
+    );
+  }
+}
+
+/**
+ * What only Windows builds with: Python for Hermes' build, zlib, SQLite and the Windows App SDK's
+ * packages.
+ *
+ * @param {FetchTools} tools
+ */
+async function fetchWindowsSources({ src, log, fresh, stamp, download, archive }) {
+  if (process.platform === 'win32') {
+    const pythonArch = process.arch === 'arm64' ? 'ARM64' : 'X64';
+    await archive(
+      'python',
+      WINDOWS_PINS[`PYTHON_${pythonArch}_URL`],
+      WINDOWS_PINS[`PYTHON_${pythonArch}_SHA256`],
+      '',
+    );
+    await archive('zlib', WINDOWS_PINS.ZLIB_URL, WINDOWS_PINS.ZLIB_SHA256, 'zlib-1.3.1');
+    await archive(
+      'sqlite',
+      WINDOWS_PINS.SQLITE_URL,
+      WINDOWS_PINS.SQLITE_SHA256,
+      path.basename(WINDOWS_PINS.SQLITE_URL, '.zip'),
+    );
+    for (const [id, [version, sum]] of Object.entries(WINDOWS_NUGET)) {
+      const name = `nuget/${id}`;
+      if (fresh(name.replace('/', '-'), sum)) continue;
+      log(`==> ${id} ${version}`);
+      const tmp = path.join(src, `.${id}.tmp`);
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(path.join(src, name), { recursive: true, force: true });
+      fs.mkdirSync(path.join(tmp, 'x'), { recursive: true });
+      const file = path.join(tmp, `${id}.zip`);
+      await download(
+        `https://api.nuget.org/v3-flatcontainer/${id}/${version}/${id}.${version}.nupkg`,
+        sum,
+        file,
+      );
+      run(tar, ['-xf', file, '-C', path.join(tmp, 'x')]);
+      fs.mkdirSync(path.join(src, 'nuget'), { recursive: true });
+      fs.renameSync(path.join(tmp, 'x'), path.join(src, name));
+      fs.rmSync(tmp, { recursive: true, force: true });
+      stamp(name.replace('/', '-'), sum);
+    }
+  }
+}
+
+/**
+ * React Native's own codegen (FBReactNativeSpec's components), generated once for its version.
+ *
+ * @param {FetchTools} tools
+ * @param {string} reactNative
+ * @param {string} version
+ */
+async function fetchCodegen({ src, log, fresh, stamp }, reactNative, version) {
+  if (!fresh('codegen', version)) {
+    log('==> codegen');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ngn-codegen-'));
+    const result = spawnSync(
+      process.execPath,
+      [
+        'scripts/generate-codegen-artifacts.js',
+        '-p',
+        '.',
+        '-t',
+        'android',
+        '-o',
+        tmp,
+        '-s',
+        'library',
+        '-f',
+      ],
+      { cwd: reactNative, encoding: 'utf8' },
+    );
+    const jni = path.join(tmp, 'android', 'app', 'build', 'generated', 'source', 'codegen', 'jni');
+    if (
+      !fs.existsSync(
+        path.join(
+          jni,
+          'react',
+          'renderer',
+          'components',
+          'FBReactNativeSpec',
+          'ComponentDescriptors.h',
+        ),
+      )
+    ) {
+      log(`${result.stdout ?? ''}${result.stderr ?? ''}`);
+      throw new Error("React Native's codegen wrote no FBReactNativeSpec components");
+    }
+    fs.rmSync(path.join(src, 'codegen'), { recursive: true, force: true });
+    fs.mkdirSync(path.join(src, 'codegen'), { recursive: true });
+    fs.cpSync(path.join(jni, 'react'), path.join(src, 'codegen', 'react'), { recursive: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    stamp('codegen', version);
+  }
 }

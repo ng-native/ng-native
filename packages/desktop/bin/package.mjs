@@ -110,6 +110,21 @@ Signing and notarising read the environment:
  */
 
 /**
+ * The OS `--os` names, or this machine's without it.
+ *
+ * @param {string | undefined} os
+ * @param {string} platform
+ * @returns {'macos' | 'linux' | 'windows'}
+ */
+function packageOs(os, platform) {
+  const named = os ?? { linux: 'linux', win32: 'windows' }[platform] ?? 'macos';
+  if (named !== 'macos' && named !== 'linux' && named !== 'windows') {
+    throw new UsageError(`--os takes macos, linux or windows, not "${named}".`);
+  }
+  return named;
+}
+
+/**
  * @param {string[]} args the arguments after `package`
  * @param {string} [platform] this machine's, which `--os` defaults to
  * @returns {PackageCommand}
@@ -131,11 +146,7 @@ export function parsePackage(args, platform = process.platform) {
       maintainer: { type: 'string' },
     },
   });
-  const os =
-    values.os ?? (platform === 'linux' ? 'linux' : platform === 'win32' ? 'windows' : 'macos');
-  if (os !== 'macos' && os !== 'linux' && os !== 'windows') {
-    throw new UsageError(`--os takes macos, linux or windows, not "${os}".`);
-  }
+  const os = packageOs(values.os, platform);
   const arch = /** @type {'x64' | 'arm64' | 'all'} */ (values.arch);
   if (!ARCHES.includes(arch)) {
     throw new UsageError(`--arch takes x64, arm64 or all, not "${arch}".`);

@@ -46,7 +46,6 @@ export function shipsWithApp(name) {
  */
 export function windowsFileName(name) {
   const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-  // eslint-disable-next-line no-control-regex
   if (/[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name) || reserved.test(name)) {
     throw new UsageError(
       `The app name "${name}" is not a Windows file name, and the app's executable is named for ` +
@@ -157,43 +156,38 @@ function expectSuccess(result, message) {
 }
 
 /**
- * @param {WindowsPackageCommand} options
+ * The release host for each architecture in `arches`, and this machine's, built first: its
+ * hermesc compiles the bundle, and Hermes bytecode does not depend on the architecture, so one
+ * compile serves every package. Each host's folder of runtime files, by architecture.
+ *
  * @param {System} sys
+ * @param {WindowsArch[]} arches
+ * @param {import('./host.mjs').ExpoConfig} expo
+ * @returns {{ native: WindowsArch, hosts: Map<WindowsArch, string> }}
  */
-export async function packageWindows(options, sys) {
-  if (sys.platform !== 'win32') {
-    throw new UsageError('Packaging for Windows runs on Windows.');
-  }
-  const cwd = sys.cwd();
-  const expo = readExpoConfig(sys, cwd, 'windows');
-  const config = desktopAppConfig(expo);
-  const name = windowsFileName(config.name);
-  const appId = config.bundleIdentifier ?? name;
-  const output = path.resolve(cwd, options.output);
-  const staging = path.join(cwd, '.expo', 'ng-native-desktop', 'package-windows');
-
-  // This machine's host first: its hermesc compiles the bundle, and Hermes bytecode does not depend
-  // on the architecture, so one compile serves every package.
+function prepareWindowsHosts(sys, arches, expo) {
   /** @type {WindowsArch} */
   const native = sys.arch === 'arm64' ? 'arm64' : 'x64';
-  const arches = windowsArches(options.arch);
-  const order = arches.includes(native)
-    ? [native, ...arches.filter((arch) => arch !== native)]
-    : [native, ...arches];
+  const order = [native, ...arches.filter((arch) => arch !== native)];
   /** @type {Map<WindowsArch, string>} */
   const hosts = new Map();
   for (const arch of order) {
     const host = prepareHost(sys, { os: 'windows', arch, release: true, universal: false, expo });
     hosts.set(arch, path.join(host.buildDir, 'winui'));
   }
-  const hermesc = path.join(/** @type {string} */ (hosts.get(native)), 'hermesc.exe');
-  if (!sys.exists(hermesc)) {
-    throw new Error(
-      `The desktop host in ${hosts.get(native)} has no hermesc beside it, so the bundle cannot be ` +
-        'compiled to Hermes bytecode. Delete that folder and package again to rebuild it.',
-    );
-  }
+  return { native, hosts };
+}
 
+/**
+ * The app's bundle for Windows, compiled to Hermes bytecode with `hermesc`, and its assets, in
+ * `staging`.
+ *
+ * @param {System} sys
+ * @param {string} cwd
+ * @param {string} staging
+ * @param {string} hermesc
+ */
+function compileBundle(sys, cwd, staging, hermesc) {
   sys.remove(staging);
   const assets = path.join(staging, 'bundle');
   const javascript = path.join(staging, 'main.js');
@@ -224,47 +218,93 @@ export async function packageWindows(options, sys) {
     ]),
     'hermesc could not compile the bundle to Hermes bytecode; the output above says why.',
   );
+  return { assets, bytecode };
+}
+
+/**
+ * One architecture's package: the host's runtime files with its executable named for the app, the
+ * assets, the bytecode, metadata.json and the icon, in `output/base`, and its `.zip`.
+ *
+ * @param {System} sys
+ * @param {{ from: string, output: string, base: string, name: string, assets: string, bytecode: string, metadata: string, ico: Buffer | null }} pkg
+ * @returns {string[]} the folder and the zip
+ */
+function writeWindowsPackage(sys, { from, output, base, name, assets, bytecode, metadata, ico }) {
+  const folder = path.join(output, base);
+  sys.remove(folder);
+  for (const { path: file } of sys.files(from)) {
+    if (!file.split('/').every(shipsWithApp)) continue;
+    const to = file === 'ngn-windows.exe' ? `${name}.exe` : file;
+    sys.copy(path.join(from, file), path.join(folder, to));
+  }
+  // The assets, where React Native's resolver looks beside the bundle; an app may have none.
+  if (sys.exists(assets)) sys.copy(assets, folder);
+  sys.copy(bytecode, path.join(folder, BUNDLE_FILE));
+  sys.writeFile(path.join(folder, 'metadata.json'), metadata);
+  // The window and taskbar icon, which the host sets on each window.
+  if (ico) sys.writeFile(path.join(folder, 'app.ico'), ico);
+  const archive = path.join(output, `${base}.zip`);
+  sys.remove(archive);
+  // Windows' own bsdtar writes a zip for a .zip name (-a), with the folder at its top.
+  expectSuccess(
+    sys.run(path.join(sys.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe'), [
+      '-a',
+      '-c',
+      '-f',
+      archive,
+      '-C',
+      output,
+      base,
+    ]),
+    `tar could not write ${archive}.`,
+  );
+  return [folder, archive];
+}
+
+/**
+ * @param {WindowsPackageCommand} options
+ * @param {System} sys
+ */
+export async function packageWindows(options, sys) {
+  if (sys.platform !== 'win32') {
+    throw new UsageError('Packaging for Windows runs on Windows.');
+  }
+  const cwd = sys.cwd();
+  const expo = readExpoConfig(sys, cwd, 'windows');
+  const config = desktopAppConfig(expo);
+  const name = windowsFileName(config.name);
+  const output = path.resolve(cwd, options.output);
+  const arches = windowsArches(options.arch);
+  const { native, hosts } = prepareWindowsHosts(sys, arches, expo);
+  const hermesc = path.join(/** @type {string} */ (hosts.get(native)), 'hermesc.exe');
+  if (!sys.exists(hermesc)) {
+    throw new Error(
+      `The desktop host in ${hosts.get(native)} has no hermesc beside it, so the bundle cannot be ` +
+        'compiled to Hermes bytecode. Delete that folder and package again to rebuild it.',
+    );
+  }
+  const staging = path.join(cwd, '.expo', 'ng-native-desktop', 'package-windows');
+  const { assets, bytecode } = compileBundle(sys, cwd, staging, hermesc);
   const updatesCertificate = config.updatesCodeSigning
     ? sys.readFile(path.resolve(cwd, config.updatesCodeSigning.certificate))
     : undefined;
-  const metadata = windowsMetadata(config, { appId, updatesCertificate });
+  const metadata = windowsMetadata(config, {
+    appId: config.bundleIdentifier ?? name,
+    updatesCertificate,
+  });
   const ico = expo.icon ? windowsIcon(sys, path.resolve(cwd, expo.icon)) : null;
-
-  /** @type {string[]} */
-  const made = [];
-  for (const arch of arches) {
-    const from = /** @type {string} */ (hosts.get(arch));
-    const base = `${name}-${config.version}-${arch}`;
-    const folder = path.join(output, base);
-    sys.remove(folder);
-    for (const { path: file } of sys.files(from)) {
-      if (!file.split('/').every(shipsWithApp)) continue;
-      const to = file === 'ngn-windows.exe' ? `${name}.exe` : file;
-      sys.copy(path.join(from, file), path.join(folder, to));
-    }
-    // The assets, where React Native's resolver looks beside the bundle; an app may have none.
-    if (sys.exists(assets)) sys.copy(assets, folder);
-    sys.copy(bytecode, path.join(folder, BUNDLE_FILE));
-    sys.writeFile(path.join(folder, 'metadata.json'), metadata);
-    // The window and taskbar icon, which the host sets on each window.
-    if (ico) sys.writeFile(path.join(folder, 'app.ico'), ico);
-    const archive = path.join(output, `${base}.zip`);
-    sys.remove(archive);
-    // Windows' own bsdtar writes a zip for a .zip name (-a), with the folder at its top.
-    expectSuccess(
-      sys.run(path.join(sys.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), [
-        '-a',
-        '-c',
-        '-f',
-        archive,
-        '-C',
-        output,
-        base,
-      ]),
-      `tar could not write ${archive}.`,
-    );
-    made.push(folder, archive);
-  }
+  const made = arches.flatMap((arch) =>
+    writeWindowsPackage(sys, {
+      from: /** @type {string} */ (hosts.get(arch)),
+      output,
+      base: `${name}-${config.version}-${arch}`,
+      name,
+      assets,
+      bytecode,
+      metadata,
+      ico,
+    }),
+  );
   for (const file of made) console.log(path.relative(cwd, file));
   return 0;
 }

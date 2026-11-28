@@ -347,18 +347,27 @@ export function choosePrebuilt(
       os === 'macos' ? flavour : `${flavour} ${os === 'windows' ? 'Windows' : 'Linux'} ${arch}`;
     return { reason: `no prebuilt ${what} host for React Native ${reactNative}` };
   }
-  for (const name of Object.keys(host.libraries)) {
-    if (deny.includes(name)) return { reason: `${name} is denied, and the prebuilt host has it` };
-  }
+  const mismatch = librariesMismatch(host, libraries, deny);
+  return mismatch ? { reason: mismatch } : { host };
+}
+
+/**
+ * Why `host`'s libraries do not fit the app's: one the app denies, or another version of one the
+ * app has. Null when they fit.
+ *
+ * @param {PrebuiltHost} host
+ * @param {Record<string, string | null>} libraries
+ * @param {readonly string[]} deny
+ */
+function librariesMismatch(host, libraries, deny) {
+  const denied = Object.keys(host.libraries).find((name) => deny.includes(name));
+  if (denied) return `${denied} is denied, and the prebuilt host has it`;
   for (const [name, version] of Object.entries(libraries)) {
-    if (version === null) continue;
-    if (host.libraries[name] !== version) {
-      return {
-        reason: `the prebuilt host has ${name} ${host.libraries[name] ?? 'left out'}, the app ${version}`,
-      };
+    if (version !== null && host.libraries[name] !== version) {
+      return `the prebuilt host has ${name} ${host.libraries[name] ?? 'left out'}, the app ${version}`;
     }
   }
-  return { host };
+  return null;
 }
 
 /**
