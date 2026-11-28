@@ -9,6 +9,8 @@
 #include <react/renderer/components/view/primitives.h>
 
 #include <functional>
+#include <memory>
+#include <optional>
 
 #undef GetCurrentTime
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
@@ -37,6 +39,11 @@ class SurfaceInput {
 
  private:
   PointerInput inputOf(const winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs &args) const;
+  // A drag from another app over the surface, or dropped on it: its items read once, as it enters,
+  // then each step asks the core whether a view under it takes them.
+  winrt::fire_and_forget dragged(winrt::Microsoft::UI::Xaml::DragEventArgs args, bool dropping);
+  void answerDrag(const winrt::Microsoft::UI::Xaml::DragEventArgs &args, bool dropping);
+  PointerInput dragInput(const winrt::Microsoft::UI::Xaml::DragEventArgs &args) const;
 
   winrt::Microsoft::UI::Xaml::Controls::Canvas surface_;
   ContainerId container_;
@@ -47,6 +54,12 @@ class SurfaceInput {
   facebook::react::Point lastPoint_{};
   int clicks_{0};
   winrt::Microsoft::UI::Xaml::Input::PointerEventHandler pressed_, moved_, released_, exited_, wheel_;
+  // The drag's items once read, and whether they are being read.
+  std::optional<DragItems> dragItems_;
+  bool readingDrag_{false};
+  winrt::event_token dragEnter_{}, dragOver_{}, dragLeave_{}, drop_{};
+  // Cleared as the input goes, which a read of a drag's items checks as it comes back.
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
 } // namespace ngn::winui

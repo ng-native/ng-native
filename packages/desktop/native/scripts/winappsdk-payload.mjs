@@ -10,7 +10,8 @@
  *     package.appxfragment), so Windows activates them from the app's folder with no package.
  *   winappsdk-payload.mjs copy <nuget dir> <x64|arm64> <out dir>
  *     The App SDK's runtime files beside the executable: each component's
- *     runtimes-framework/win-<arch>/native, as the targets copy them, and resources.pri.
+ *     runtimes-framework/win-<arch>/native, as the targets copy them, resources.pri, and WebView2's
+ *     WinRT component and loader, which WinUI's WebView2 control loads from beside the executable.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +23,9 @@ export const COMPONENTS = [
   'microsoft.windowsappsdk.interactiveexperiences',
   'microsoft.windowsappsdk.winui',
 ];
+
+/** WebView2's runtime files, under its package's runtimes/win-<arch>. */
+export const WEBVIEW2_FILES = ['native_uap/Microsoft.Web.WebView2.Core.dll', 'native/WebView2Loader.dll'];
 
 /** Proxy stubs the targets leave out of a self-contained app: they need the Singleton package. */
 const SKIPPED_PROXY_STUBS = new Set([
@@ -121,6 +125,24 @@ export function hostManifest(nuget, base) {
 }
 
 /**
+ * Copies `source` to `target` unless the same size and no older there. 1 when it copied.
+ *
+ * @param {string} source @param {string} target
+ */
+function copyIfNewer(source, target) {
+  const stat = fs.statSync(source);
+  try {
+    const had = fs.statSync(target);
+    if (had.size === stat.size && had.mtimeMs >= stat.mtimeMs) return 0;
+  } catch {
+    // Not there yet.
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(source, target);
+  return 1;
+}
+
+/**
  * @param {string} nuget @param {'x64' | 'arm64'} arch @param {string} out
  * @returns {number} how many files were copied
  */
@@ -132,18 +154,12 @@ export function copyPayload(nuget, arch, out) {
     for (const entry of fs.readdirSync(from, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const source = path.join(entry.parentPath, entry.name);
-      const target = path.join(out, path.relative(from, source));
-      const stat = fs.statSync(source);
-      try {
-        const had = fs.statSync(target);
-        if (had.size === stat.size && had.mtimeMs >= stat.mtimeMs) continue;
-      } catch {
-        // Not there yet.
-      }
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(source, target);
-      copied++;
+      copied += copyIfNewer(source, path.join(out, path.relative(from, source)));
     }
+  }
+  for (const file of WEBVIEW2_FILES) {
+    const source = path.join(nuget, 'microsoft.web.webview2', 'runtimes', `win-${arch}`, file);
+    if (fs.existsSync(source)) copied += copyIfNewer(source, path.join(out, path.basename(file)));
   }
   // The app's resource index, which an unpackaged app's XAML reads its theme resources through
   // (ms-appx:///Microsoft.UI.Xaml/Themes/...): WinUI's own controls' index, as MSBuild would

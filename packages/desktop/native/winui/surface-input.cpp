@@ -1,16 +1,22 @@
 #include "surface-input.h"
 
+#include "ngn/file-system.h"
 #include "ngn/input-dispatcher.h"
 
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.DragDrop.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Storage.h>
 
 #include <windows.h>
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 
 namespace xaml = winrt::Microsoft::UI::Xaml;
 namespace input = winrt::Microsoft::UI::Xaml::Input;
@@ -175,14 +181,93 @@ SurfaceInput::SurfaceInput(
   surface_.AddHandler(xaml::UIElement::PointerReleasedEvent(), winrt::box_value(released_), true);
   surface_.AddHandler(xaml::UIElement::PointerExitedEvent(), winrt::box_value(exited_), true);
   surface_.AddHandler(xaml::UIElement::PointerWheelChangedEvent(), winrt::box_value(wheel_), true);
+  surface_.AllowDrop(true);
+  dragEnter_ = surface_.DragEnter([this](auto &&, const xaml::DragEventArgs &args) { dragged(args, false); });
+  dragOver_ = surface_.DragOver([this](auto &&, const xaml::DragEventArgs &args) { dragged(args, false); });
+  dragLeave_ = surface_.DragLeave([this](auto &&, auto &&) {
+    dragItems_.reset();
+    sink_->dragExit(container_);
+  });
+  drop_ = surface_.Drop([this](auto &&, const xaml::DragEventArgs &args) { dragged(args, true); });
 }
 
 SurfaceInput::~SurfaceInput() {
+  *alive_ = false;
+  surface_.DragEnter(dragEnter_);
+  surface_.DragOver(dragOver_);
+  surface_.DragLeave(dragLeave_);
+  surface_.Drop(drop_);
   surface_.RemoveHandler(xaml::UIElement::PointerPressedEvent(), winrt::box_value(pressed_));
   surface_.RemoveHandler(xaml::UIElement::PointerMovedEvent(), winrt::box_value(moved_));
   surface_.RemoveHandler(xaml::UIElement::PointerReleasedEvent(), winrt::box_value(released_));
   surface_.RemoveHandler(xaml::UIElement::PointerExitedEvent(), winrt::box_value(exited_));
   surface_.RemoveHandler(xaml::UIElement::PointerWheelChangedEvent(), winrt::box_value(wheel_));
+}
+
+winrt::fire_and_forget SurfaceInput::dragged(xaml::DragEventArgs args, bool dropping) {
+  namespace transfer = winrt::Windows::ApplicationModel::DataTransfer;
+  args.Handled(true);
+  if (dragItems_) {
+    answerDrag(args, dropping);
+    co_return;
+  }
+  if (readingDrag_) {
+    // Its items are still being read: nothing is taken yet.
+    args.AcceptedOperation(transfer::DataPackageOperation::None);
+    co_return;
+  }
+  readingDrag_ = true;
+  auto alive = alive_;
+  auto deferral = args.GetDeferral();
+  std::vector<std::string> urls;
+  std::optional<std::string> text;
+  try {
+    auto view = args.DataView();
+    if (view.Contains(transfer::StandardDataFormats::StorageItems())) {
+      for (const auto &item : co_await view.GetStorageItemsAsync()) {
+        if (!item.Path().empty()) {
+          urls.push_back(fileUri(pathText(std::filesystem::path(item.Path().c_str()))));
+        }
+      }
+    }
+    if (view.Contains(transfer::StandardDataFormats::WebLink())) {
+      urls.push_back(winrt::to_string((co_await view.GetWebLinkAsync()).AbsoluteUri()));
+    }
+    if (view.Contains(transfer::StandardDataFormats::Text())) {
+      text = winrt::to_string(co_await view.GetTextAsync());
+    }
+  } catch (const winrt::hresult_error &) {
+    // What could not be read is left out.
+  }
+  if (*alive) {
+    readingDrag_ = false;
+    dragItems_ = dragItems(urls, text);
+    answerDrag(args, dropping);
+  }
+  deferral.Complete();
+}
+
+void SurfaceInput::answerDrag(const xaml::DragEventArgs &args, bool dropping) {
+  namespace transfer = winrt::Windows::ApplicationModel::DataTransfer;
+  auto in = dragInput(args);
+  bool taken = dropping ? sink_->drop(in, *dragItems_) : sink_->dragOver(in, *dragItems_);
+  args.AcceptedOperation(taken ? transfer::DataPackageOperation::Copy : transfer::DataPackageOperation::None);
+  if (dropping) {
+    dragItems_.reset();
+  }
+}
+
+PointerInput SurfaceInput::dragInput(const xaml::DragEventArgs &args) const {
+  auto position = args.GetPosition(surface_);
+  PointerInput in;
+  in.container = container_;
+  in.point = {static_cast<facebook::react::Float>(position.X), static_cast<facebook::react::Float>(position.Y)};
+  POINT screen{};
+  GetCursorPos(&screen);
+  double scale = surface_.XamlRoot() ? surface_.XamlRoot().RasterizationScale() : 1.0;
+  in.screenPoint = {static_cast<facebook::react::Float>(screen.x / scale), static_cast<facebook::react::Float>(screen.y / scale)};
+  in.timestamp = static_cast<double>(GetTickCount64()) / 1000;
+  return in;
 }
 
 PointerInput SurfaceInput::inputOf(const input::PointerRoutedEventArgs &args) const {

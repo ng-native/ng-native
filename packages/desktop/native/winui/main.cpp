@@ -7,6 +7,7 @@
 // a bundle path or url, --module, --title and the rest the CLI passes.
 #include "app-windows.h"
 #include "media.h"
+#include "printing.h"
 #include "menus.h"
 #include "services.h"
 #include "control-measurer.h"
@@ -15,6 +16,7 @@
 #include "surface-input.h"
 #include "taskbar-badge.h"
 #include "tray-icons.h"
+#include "undo-manager.h"
 #include "window-frames.h"
 #include "system.h"
 #include "winui-backend.h"
@@ -49,6 +51,7 @@
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.h>
@@ -106,6 +109,8 @@ std::map<SurfaceId, controls::Grid> gWindowGrids;
 std::shared_ptr<ngn::winui::NotifyIconTray> gTrayIcons;
 // The scheme the app draws its windows in (Appearance.setColorScheme), or none to follow Windows.
 std::optional<std::string> gScheme;
+// The app's undo stack, which Edit > Undo and Redo reach when no text box has the focus.
+std::shared_ptr<ngn::UndoManager> gUndo;
 // The badge count, drawn over the taskbar buttons; kept for a window not shown yet.
 int gBadge = 0;
 
@@ -493,6 +498,8 @@ void startRuntime() {
   });
   auto tray = std::make_shared<ngn::TrayHost>(gTrayIcons);
   *trayHost = tray;
+  gUndo = ngn::winui::makeUndoManager([] { return gHost.backend->onUiThread(); },
+                                      [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); });
   ngn::addDesktopModules(
       *modules,
       {.os = gHost.os,
@@ -529,6 +536,7 @@ void startRuntime() {
                          },
                  });
            },
+       .undo = gUndo,
        .fileDialogs = fileDialogs,
        .fileWatcher = ngn::winui::makeFileWatcher(),
        // A dev run has no packaged metadata to look in.
@@ -544,6 +552,19 @@ void startRuntime() {
        // ImagePicker: the open dialog over the user's files, copied into the caches.
        .photoPicker = ngn::makeFilePhotoPicker(fileDialogs, caches + "/ImagePicker", ngn::winui::imagePixelSize),
        .imageCodec = ngn::winui::makeImageCodec(),
+       // expo-print over WebView2, in the front window.
+       .printSystem = ngn::winui::makePrintSystem({
+           .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+           .hostPanel = []() -> controls::Panel {
+             auto root = gHost.windows ? gHost.windows->frontRoot() : nullptr;
+             return root && root.Content() ? root.Content().try_as<controls::Panel>() : nullptr;
+           },
+           .windowContent = [](SurfaceId surface) -> xaml::UIElement {
+             auto it = gWindowGrids.find(surface);
+             return it == gWindowGrids.end() ? nullptr : xaml::UIElement(it->second);
+           },
+           .scratch = caches + "/Print/pages",
+       }),
        .crypto = ngn::winui::makeCryptoSource(),
        .locales = ngn::winui::makeLocaleSource(),
        .regionCode = ngn::winui::systemRegionCode});
@@ -613,6 +634,26 @@ void logStartup(const std::string &line) {
   }
 }
 
+// Edit's command for the text box that has the focus in `window`, if one has. Whether it took it.
+bool editText(ngn::MenuCommand command, const xaml::Window &window) {
+  auto content = window.Content();
+  auto root = content ? content.XamlRoot() : nullptr;
+  auto box = root ? xaml::Input::FocusManager::GetFocusedElement(root).try_as<controls::TextBox>() : nullptr;
+  if (!box) {
+    return false;
+  }
+  switch (command) {
+    case ngn::MenuCommand::Undo: box.Undo(); return true;
+    case ngn::MenuCommand::Redo: box.Redo(); return true;
+    case ngn::MenuCommand::Cut: box.CutSelectionToClipboard(); return true;
+    case ngn::MenuCommand::Copy: box.CopySelectionToClipboard(); return true;
+    case ngn::MenuCommand::Paste: box.PasteFromClipboard(); return true;
+    case ngn::MenuCommand::SelectAll: box.SelectAll(); return true;
+    case ngn::MenuCommand::Delete: box.SelectedText(L""); return true;
+    default: return false;
+  }
+}
+
 // A menu item chosen in a window: the OS's own commands here, the rest the app's (MenuHost::choose),
 // as the GTK host's runMenuItem does.
 void runMenuItem(const ngn::MenuItem &item, SurfaceId surface) {
@@ -642,6 +683,14 @@ void runMenuItem(const ngn::MenuItem &item, SurfaceId surface) {
       }
       return;
     default: break;
+  }
+  if (window && editText(item.command, window)) {
+    return;
+  }
+  // Undo and Redo are a focused text box's own, else the app's, as on macOS.
+  if (item.command == ngn::MenuCommand::Undo || item.command == ngn::MenuCommand::Redo) {
+    item.command == ngn::MenuCommand::Undo ? gUndo->undo() : gUndo->redo();
+    return;
   }
   gHost.menus->choose(item, surface);
 }

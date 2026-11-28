@@ -11,8 +11,8 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
 draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
 bar, the header row's items, context menus, modals, split views, audio and video, tray icons,
-notifications and Fast Refresh from the dev server. It does not yet have audio recording, drag and
-drop, or a prebuilt host, which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+notifications, printing and Fast Refresh from the dev server. It does not yet record audio, drag
+out of the app, or have a prebuilt host, which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
 
 ## Start
 
@@ -112,6 +112,13 @@ machine that downloaded it.
 - **Media.** `@ng-native/expo/audio`'s players and `<expo-video>` play through Windows' own media
   player and codecs, the video view with Windows' transport controls. A video has no full screen
   or picture in picture, and audio is not recorded yet.
+- **Edit and undo.** Edit's Undo, Redo, Cut, Copy, Paste, Delete and Select All act on the text
+  box that has the focus. Without one, Undo and Redo go through the app's `UndoStack`.
+- **Drag and drop.** Files, links and text dragged in from File Explorer or another app reach a
+  `(fileDrop)` view under the pointer. A `[dragItem]` view does not drag out of the app yet.
+- **Printing.** `Printing.print()` shows Windows' print dialog for HTML, a PDF, an image or a
+  window, and `printToPdf()` writes the PDF, both through WebView2. The dialog does not block the
+  app, so `print()` resolves as it shows, and the dialog chooses the orientation.
 - **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
   in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
   SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.

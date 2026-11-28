@@ -21,10 +21,12 @@ add_library(ngn_winui OBJECT
     machine-facts.cpp
     media.cpp
     menus.cpp
+    printing.cpp
     modals.cpp
     split-views.cpp
     notifications.cpp
     tray-icons.cpp
+    undo-manager.cpp
     drawn-icon.cpp
     taskbar-badge.cpp
     window-frames.cpp
