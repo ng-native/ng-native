@@ -414,6 +414,18 @@ syncBuiltinESMExports();
       assert.equal(calls.length, 0);
     }));
 
+  for (const name of ['[id]', 'x{1,2}', 'a(b)']) {
+    it(`refuses ${name}.test.ts, whose name Node would read as a pattern`, () =>
+      workspace((root) => {
+        nativeTests(root);
+        writeFileSync(path.join(root, 'packages/integration-tests', `${name}.test.ts`), '');
+        const { result, calls } = shardRun(root, '1/2');
+        assert.equal(result.status, 1);
+        assert.ok(result.stderr.includes(`Rename ${name}.test.ts`), result.stderr);
+        assert.equal(calls.length, 0);
+      }));
+  }
+
   it('does not clear the mark a failed whole run left when a shard run succeeds', () =>
     workspace((root) => {
       suites(root, 'failure');

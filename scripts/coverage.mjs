@@ -235,6 +235,10 @@ function nativeFiles(at, count) {
     cwd: path.join(ROOT, 'packages/integration-tests'),
     exclude: (name) => name.split(path.sep).includes('node_modules'),
   });
+  // Node reads each name as a pattern, and has no escape for one: given `[id].test.ts`, it runs
+  // `i.test.ts` and passes.
+  const pattern = files.find((file) => /[[\]{}()*?!+@\\]/.test(file.split(path.sep).join('/')));
+  if (pattern) throw new Error(`Rename ${pattern}: Node would read its name as a pattern.`);
   const seconds = (file) => SLOW[file] ?? QUICK;
   files.sort((a, b) => seconds(b) - seconds(a) || (a < b ? -1 : 1));
   const shards = Array.from({ length: count }, (_, shard) => ({
