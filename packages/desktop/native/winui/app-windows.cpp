@@ -151,6 +151,9 @@ controls::Canvas WinuiWindows::makeWindow(SurfaceId surface, const WindowRequest
   controls::Grid::SetRow(entry.canvas, 2);
   root.Children().Append(entry.canvas);
   entry.window.Content(root);
+  if (hooks_.windowGrid) {
+    hooks_.windowGrid(surface, root);
+  }
   auto canvas = entry.canvas;
   canvas.SizeChanged([this, surface](auto &&, auto &&) { report(surface); });
   canvas.Loaded([this, surface, canvas](auto &&, auto &&) {

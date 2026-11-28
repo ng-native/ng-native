@@ -170,7 +170,30 @@ export function visualStudioEnv(arch, env = process.env) {
     if (i > 0) vars[line.slice(0, i)] = line.slice(i + 1);
   }
   if (!vars.INCLUDE) throw new Error(`${vcvars} ${target} set no INCLUDE`);
+  checkRuntimeLibraries(vars, arch);
   return vars;
+}
+
+/**
+ * Throws when Visual Studio's environment for `arch` has no C runtime to link against: its MSVC
+ * libraries for that architecture are a component of their own, which vcvarsall sets up without
+ * (the link then fails deep in CMake's first compiler check).
+ *
+ * @param {Record<string, string | undefined>} vars the environment vcvarsall set
+ * @param {'x64' | 'arm64'} arch
+ * @param {(file: string) => boolean} [exists]
+ */
+export function checkRuntimeLibraries(vars, arch, exists = fs.existsSync) {
+  const dirs = (vars.LIB ?? '').split(';').filter(Boolean);
+  if (dirs.some((dir) => exists(path.join(dir, 'libcmt.lib')))) return;
+  const component =
+    arch === 'arm64'
+      ? '"MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools" (Microsoft.VisualStudio.Component.VC.Tools.ARM64)'
+      : '"MSVC v143 - VS 2022 C++ x64/x86 build tools" (Microsoft.VisualStudio.Component.VC.Tools.x86.x64)';
+  throw new Error(
+    `Visual Studio has no MSVC libraries for ${arch}, which an ${arch} host links against. Add the ` +
+      `component ${component} in the Visual Studio Installer, under Individual components.`,
+  );
 }
 
 /**

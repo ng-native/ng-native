@@ -627,16 +627,17 @@ function prebuiltHost(sys, reactNative, { flavour, deny, linked, hostLibraries, 
  * @param {typeof system} sys
  * @param {string} reactNative
  * @param {string[]} libraries
- * @param {{ universal: boolean, release?: boolean, os: import('./autolink.mjs').DesktopOs, explained?: boolean }} options
+ * @param {{ universal: boolean, release?: boolean, os: import('./autolink.mjs').DesktopOs, arch: LinuxArch, explained?: boolean }} options
  *   `explained` when the reason it builds from source, with how long that takes, is already printed
  * @param {string} link the file `linkFile` names
  */
-function buildHost(sys, reactNative, libraries, { universal, release, os, explained }, link) {
+function buildHost(sys, reactNative, libraries, { universal, release, os, arch, explained }, link) {
   checkToolchain(sys, os);
   const buildArgs = [reactNative, ...libraries.flatMap((dir) => ['--library', dir])];
   if (os === 'linux') buildArgs.push('--backend', 'gtk');
   if (os === 'windows')
-    buildArgs.push('--backend', 'winui', '--arch', sys.arch === 'arm64' ? 'arm64' : 'x64');
+    // The architecture asked for: an x64 machine cross-builds an arm64 host.
+    buildArgs.push('--backend', 'winui', '--arch', arch);
   if (universal && os === 'macos') buildArgs.push('--universal');
   // The core tests are the repo's own (`test:native`): the published package has no sources for
   // them, so an app's build leaves them out.

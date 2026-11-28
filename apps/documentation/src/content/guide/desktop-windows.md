@@ -10,8 +10,8 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
 draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
-bar, the header row's items, context menus and Fast Refresh from the dev server. It does not yet
-have split views, modals, notifications, the tray, media, drag and drop, or a prebuilt host, which
+bar, the header row's items, context menus, modals and Fast Refresh from the dev server. It does
+not yet have split views, notifications, the tray, media, drag and drop, or a prebuilt host, which
 the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
 
 ## Start
@@ -58,13 +58,14 @@ There is no prebuilt Windows host, so `npm run windows` builds one from source: 
 Hermes and libcurl compile, which takes a long time on the first run. Later runs reuse it, in
 `%LOCALAPPDATA%\ng-native\desktop`, or in `NGN_DESKTOP_CACHE` when that is set. The build needs:
 
-| Tool                            | Notes                                                  |
-| ------------------------------- | ------------------------------------------------------ |
-| Visual Studio 2022, Build Tools | with "Desktop development with C++"                    |
-| clang-cl and lld-link           | Visual Studio's "C++ Clang tools for Windows", or LLVM |
-| CMake                           | 3.25 or later, on `PATH`                               |
-| Ninja                           | on `PATH`                                              |
-| Git                             | on `PATH`: the pinned sources are fetched with it      |
+| Tool                            | Notes                                                   |
+| ------------------------------- | ------------------------------------------------------- |
+| Visual Studio 2022, Build Tools | with "Desktop development with C++"                     |
+| clang-cl and lld-link           | Visual Studio's "C++ Clang tools for Windows", or LLVM  |
+| CMake                           | 3.25 or later, on `PATH`                                |
+| Ninja                           | on `PATH`                                               |
+| Git                             | on `PATH`: the pinned sources are fetched with it       |
+| MSVC ARM64 build tools          | for an arm64 host only, "C++ ARM64/ARM64EC build tools" |
 
 `NGN_LLVM` names the directory of the LLVM to use. Without it the build takes the `clang-cl` on
 `PATH`, then Visual Studio's, then the one in `%ProgramFiles%\LLVM`. Nothing needs Bash.
@@ -83,12 +84,18 @@ Windows yet.
 in `dist/windows`, a folder that runs where it is unpacked and its `.zip`: `<name>.exe`, the
 Windows App SDK's runtime, the bundle compiled to Hermes bytecode and its assets. `expo.icon`
 becomes the window's and the taskbar's icon. `--arch x64` or `--arch arm64` makes one; without it
-both are made. On Windows, `--os` defaults to `windows`. It runs on Windows only.
+both are made. An x64 machine cross-builds the arm64 one, with Visual Studio's ARM64 build tools.
+On Windows, `--os` defaults to `windows`. It runs on Windows only.
 
 The package is not signed, and there is no installer or MSIX yet, so SmartScreen warns on a
 machine that downloaded it.
 
 ## What differs on Windows
+
+- **Modals.** A `<modal>` or a presented screen is a sheet: a card over the dimmed window, with a
+  presented screen's title and buttons. A full-screen one covers the window below its header row,
+  and one with an `anchor` is a flyout at that view. Escape asks the app to close it, and Return
+  presses a sheet's default button.
 
 - **The OS.** The `OS` token and `Platform.OS` are `'windows'`, `DESKTOP` is true and `APPLE` is
   false.

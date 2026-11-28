@@ -36,7 +36,7 @@ export {
   UsageError,
 } from './host.mjs';
 
-export const USAGE = `Usage: ng-native-desktop run [bundle path or URL] [--os macos|linux] [--module <name>] [--port <port>]
+export const USAGE = `Usage: ng-native-desktop run [bundle path or URL] [--os macos|linux|windows] [--module <name>] [--port <port>]
                           [--url <link>] [--universal]
 
 Builds the desktop host if it needs building, then opens the app in it: from the dev server (start

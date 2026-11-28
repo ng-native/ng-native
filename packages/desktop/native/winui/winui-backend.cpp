@@ -69,16 +69,26 @@ const ParagraphState *paragraphState(const State::Shared &state) {
 } // namespace
 
 WinuiBackend::WinuiBackend()
-    : uiThread_(std::this_thread::get_id()), queue_(winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()) {}
+    : uiThread_(std::this_thread::get_id()),
+      queue_(winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()),
+      modals_(std::make_unique<Modals>(*this)) {}
 
-WinuiBackend::~WinuiBackend() = default;
+WinuiBackend::~WinuiBackend() {
+  modals_.reset();
+}
 
 void WinuiBackend::addSurface(SurfaceId surfaceId, controls::Canvas surface) {
   surfaces_[surfaceId] = std::move(surface);
 }
 
 void WinuiBackend::removeSurface(SurfaceId surfaceId) {
+  modals_->surfaceRemoved(surfaceId);
   surfaces_.erase(surfaceId);
+}
+
+controls::Canvas WinuiBackend::surface(SurfaceId surfaceId) const {
+  auto it = surfaces_.find(surfaceId);
+  return it == surfaces_.end() ? nullptr : it->second;
 }
 
 void WinuiBackend::setScale(double scale) {
@@ -204,6 +214,7 @@ void WinuiBackend::createView(const ShadowView &view) {
   views_[view.tag] = std::move(d);
   applyProps(ref);
   applyLayout(ref);
+  applyScrollContent(ref);
   if (ref.text) {
     drawText(ref);
   }
@@ -213,11 +224,12 @@ void WinuiBackend::createView(const ShadowView &view) {
 }
 
 void WinuiBackend::deleteView(SurfaceId, Tag tag) {
+  modals_->unmounted(tag);
   unhostView(tag);
   views_.erase(tag);
 }
 
-void WinuiBackend::insertChild(SurfaceId, Tag parent, Tag child, int index) {
+void WinuiBackend::insertChild(SurfaceId surfaceId, Tag parent, Tag child, int index) {
   auto *p = data(parent);
   auto *c = data(child);
   if (!p || !c) {
@@ -235,6 +247,9 @@ void WinuiBackend::insertChild(SurfaceId, Tag parent, Tag child, int index) {
   auto children = p->content.Children();
   uint32_t at = static_cast<uint32_t>(std::min<int>(p->leading + index, static_cast<int>(children.Size())));
   children.InsertAt(at, c->element);
+  if (c->component == "ModalHostView") {
+    modals_->mounted(surfaceId, child);
+  }
 }
 
 void WinuiBackend::removeChild(SurfaceId, Tag parent, Tag child, int) {
@@ -243,6 +258,7 @@ void WinuiBackend::removeChild(SurfaceId, Tag parent, Tag child, int) {
   if (!p || !c) {
     return;
   }
+  modals_->unmounted(child);
   unhostView(child);
   std::erase(p->children, child);
   uint32_t at = 0;
@@ -267,13 +283,20 @@ void WinuiBackend::updateState(const ShadowView &view) {
     if (d->text) {
       drawText(*d);
     }
-    if (d->scroll) {
-      if (auto state = std::dynamic_pointer_cast<const ConcreteState<ScrollViewState>>(view.state)) {
-        auto size = state->getData().getContentSize();
-        d->content.Width(size.width);
-        d->content.Height(size.height);
-      }
-    }
+    applyScrollContent(*d);
+  }
+}
+
+void WinuiBackend::applyScrollContent(ViewData &d) {
+  // The content's size, which the ScrollViewer scrolls over: from the view's first state, as it is
+  // created, and from each state after.
+  if (!d.scroll) {
+    return;
+  }
+  if (auto state = std::dynamic_pointer_cast<const ConcreteState<ScrollViewState>>(d.state)) {
+    auto size = state->getData().getContentSize();
+    d.content.Width(size.width);
+    d.content.Height(size.height);
   }
 }
 
@@ -324,7 +347,12 @@ void WinuiBackend::setCovered(SurfaceId, Tag tag, bool covered) {
   }
 }
 
+void WinuiBackend::setPresented(SurfaceId surfaceId, Tag screen, bool presented) {
+  modals_->setPresented(surfaceId, screen, presented);
+}
+
 void WinuiBackend::didMount(SurfaceId surfaceId) {
+  modals_->settle();
   if (onMount) {
     onMount(surfaceId);
   }
@@ -348,13 +376,14 @@ void WinuiBackend::setFrontHeader(SurfaceId surfaceId, const std::optional<Scree
   placeHeader(surfaceId);
 }
 
-void WinuiBackend::hostView(Tag tag, controls::Panel slot) {
+void WinuiBackend::hostView(Tag tag, controls::Panel slot, bool headerItem) {
   auto *d = data(tag);
   if (!d || hosted_.count(tag)) {
     return;
   }
   Hosted hosted;
   hosted.surface = d->surfaceId;
+  hosted.headerItem = headerItem;
   hosted.placeholder = controls::Canvas();
   if (auto parent = media::VisualTreeHelper::GetParent(d->element).try_as<controls::Panel>()) {
     uint32_t at = 0;
@@ -411,7 +440,7 @@ void WinuiBackend::placeHeader(SurfaceId surfaceId) {
   // The items of the header before go back to their config first.
   std::vector<Tag> back;
   for (const auto &[tag, hosted] : hosted_) {
-    if (hosted.surface == surfaceId) {
+    if (hosted.surface == surfaceId && hosted.headerItem) {
       back.push_back(tag);
     }
   }
@@ -476,9 +505,9 @@ void WinuiBackend::placeHeader(SurfaceId surfaceId) {
   slot.Children().Append(right);
   for (const auto &[tag, type] : items) {
     if (type == "left" || type == "back") {
-      hostView(tag, left);
+      hostView(tag, left, true);
     } else if (type == "right" || type == "searchBar") {
-      hostView(tag, right);
+      hostView(tag, right, true);
     }
   }
 }
@@ -661,8 +690,13 @@ void WinuiBackend::applyControlProps(ViewData &d) {
 
 void WinuiBackend::applyLayout(ViewData &d) {
   const auto &frame = d.layout.frame;
-  // The root's place is its surface's corner.
-  if (d.tag != d.surfaceId) {
+  // The root's place is its surface's corner, and a hosted view's its slot's, which takes its size.
+  if (auto hosted = hosted_.find(d.tag); hosted != hosted_.end()) {
+    controls::Canvas::SetLeft(d.element, 0);
+    controls::Canvas::SetTop(d.element, 0);
+    hosted->second.wrapper.Width(frame.size.width);
+    hosted->second.wrapper.Height(frame.size.height);
+  } else if (d.tag != d.surfaceId) {
     controls::Canvas::SetLeft(d.element, frame.origin.x);
     controls::Canvas::SetTop(d.element, frame.origin.y);
   }

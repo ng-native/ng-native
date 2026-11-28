@@ -31,6 +31,9 @@ class WinuiWindows final : public WindowBackend {
     std::function<void(SurfaceId)> stopSurface;
     // The row a window's front screen's header goes into, made with the window.
     std::function<void(SurfaceId, winrt::Microsoft::UI::Xaml::Controls::Grid)> headerRow;
+    // The grid the window is laid out in: the menu bar, the header row and the content, in rows 0 to
+    // 2, which a presentation goes over.
+    std::function<void(SurfaceId, winrt::Microsoft::UI::Xaml::Controls::Grid)> windowGrid;
     // The menu bar a window shows above its surface, or null for none.
     std::function<winrt::Microsoft::UI::Xaml::UIElement(SurfaceId)> menuBar;
     std::function<void()> quit;

@@ -19,6 +19,7 @@ add_library(ngn_winui OBJECT
     locale-source.cpp
     machine-facts.cpp
     menus.cpp
+    modals.cpp
     power-source.cpp
     secret-store.cpp
     shell-opener.cpp

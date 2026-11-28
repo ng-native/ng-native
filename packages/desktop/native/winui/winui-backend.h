@@ -17,12 +17,15 @@
 #include "ngn/mounting-backend.h"
 #include "ngn/svg.h"
 
+#include "modals.h"
+
 #undef GetCurrentTime
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 
 #include <deque>
+#include <memory>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -92,6 +95,16 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
     return scale_;
   }
   ViewData *data(Tag tag);
+  // The canvas a surface's root mounts into, or null.
+  winrt::Microsoft::UI::Xaml::Controls::Canvas surface(SurfaceId surfaceId) const;
+  Modals &modals() {
+    return *modals_;
+  }
+  // Moves the view's element into `slot`, leaving an empty placeholder where it was, so its siblings
+  // keep their places and Fabric's indices; unhostView puts it back. A header item goes back as its
+  // header is built again; a presentation's view stays until it is dismissed.
+  void hostView(Tag tag, winrt::Microsoft::UI::Xaml::Controls::Panel slot, bool headerItem = false);
+  void unhostView(Tag tag);
 
   // What an Image loads its bytes through. Set before the first surface mounts.
   struct ImageLoading {
@@ -124,6 +137,7 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   void updateEventEmitter(const ShadowView &view) override;
   void dispatchCommand(Tag tag, const std::string &name, const folly::dynamic &args) override;
   void setCovered(SurfaceId surfaceId, Tag tag, bool covered) override;
+  void setPresented(SurfaceId surfaceId, Tag screen, bool presented) override;
   void didMount(SurfaceId surfaceId) override;
   void updateDesktopProps(SurfaceId surfaceId, Tag tag, const DesktopProps &props) override;
   void setSvgDrawing(SurfaceId surfaceId, Tag svg, std::shared_ptr<const SvgDocument> document) override;
@@ -135,19 +149,17 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   void drain();
   void applyProps(ViewData &d);
   void applyLayout(ViewData &d);
+  void applyScrollContent(ViewData &d);
   void drawText(ViewData &d);
   void drawSvgView(ViewData &d);
   // Builds `surfaceId`'s header row from its front header: the back button and the left items, the
   // title, then the right items, each item's view hosted in the row.
   void placeHeader(SurfaceId surfaceId);
-  // Moves the view's element into `slot`, leaving an empty placeholder where it was, so its siblings
-  // keep their places and Fabric's indices; unhostView puts it back.
-  void hostView(Tag tag, winrt::Microsoft::UI::Xaml::Controls::Panel slot);
-  void unhostView(Tag tag);
   struct Hosted {
     winrt::Microsoft::UI::Xaml::Controls::Canvas placeholder{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Canvas wrapper{nullptr};
     SurfaceId surface{0};
+    bool headerItem{false};
   };
   std::unordered_map<Tag, Hosted> hosted_;
   std::unordered_map<SurfaceId, std::optional<ScreenStacks::FrontHeader>> fronts_;
@@ -163,6 +175,8 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   double scale_{1};
   std::unordered_map<Tag, std::unique_ptr<ViewData>> views_;
   std::unordered_map<SurfaceId, winrt::Microsoft::UI::Xaml::Controls::Canvas> surfaces_;
+  // Last, so it goes first: dismissing puts views back, which needs the rest.
+  std::unique_ptr<Modals> modals_;
 };
 
 } // namespace ngn::winui

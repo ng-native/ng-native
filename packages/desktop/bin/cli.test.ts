@@ -487,6 +487,13 @@ describe('run --os windows', () => {
     assert.equal(args[args.indexOf('--arch') + 1], 'arm64');
   });
 
+  it('cross-builds the architecture asked for, not this machine’s', () => {
+    const { sys, windowsCalls } = windowsBuild({ arch: 'x64' });
+    prepareHost(sys, { os: 'windows', arch: 'arm64', release: true, universal: false });
+    const args = windowsCalls[0]!.args;
+    assert.equal(args[args.indexOf('--arch') + 1], 'arm64');
+  });
+
   it('says how long a build takes on Windows, not on a Mac, when no prebuilt host fits', async () => {
     const manifest = JSON.stringify({
       version: 1,

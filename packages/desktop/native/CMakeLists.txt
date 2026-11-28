@@ -60,6 +60,16 @@ if(MSVC)
   # React Native's CMake (react-native-flags.cmake) passes clang's -fexceptions, -frtti and
   # -std=c++20, which clang-cl ignores: CMake gives it /EHsc, /GR and /std:c++20 already.
   add_compile_options(-Wno-unknown-argument)
+  # Header dependencies in clang's own depfiles, not MSVC's /showIncludes: Ninja writes those
+  # relative to the build folder, eight levels up and back down into a pnpm store, past Windows'
+  # 260 characters, so it cannot stat a header and rebuilds everything every time. A depfile
+  # keeps the absolute paths, which fit.
+  if(CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    foreach(lang C CXX)
+      set(CMAKE_NINJA_DEPTYPE_${lang} gcc)
+      set(CMAKE_DEPFILE_FLAGS_${lang} "/clang:-MD /clang:-MF /clang:<DEP_FILE>")
+    endforeach()
+  endif()
   enable_language(RC)
 else()
   set(NGN_WARNINGS -Wall -Wextra -Werror)

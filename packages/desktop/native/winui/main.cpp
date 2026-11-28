@@ -94,6 +94,7 @@ struct Host {
 
 // Each window's header row (app-windows.h), which the backend fills from its front header.
 std::map<SurfaceId, controls::Grid> gHeaderRows;
+std::map<SurfaceId, controls::Grid> gWindowGrids;
 
 std::mutex gBundleMutex;
 std::string gBundle;
@@ -235,6 +236,13 @@ void startRuntime() {
     auto it = gHeaderRows.find(surface);
     return it == gHeaderRows.end() ? nullptr : it->second;
   };
+  gHost.backend->modals().windowGrid = [](SurfaceId surface) -> controls::Grid {
+    auto it = gWindowGrids.find(surface);
+    return it == gWindowGrids.end() ? nullptr : it->second;
+  };
+  gHost.backend->modals().sheetNodes = [](SurfaceId surface, facebook::react::Tag tag) -> std::optional<ngn::SheetNode> {
+    return gHost.runtime ? gHost.runtime->sheetNode(surface, tag) : std::nullopt;
+  };
   gHost.backend->onBack = [](SurfaceId surface) { gHost.menus->navigate(ngn::NavigationDirection::Back, surface); };
   gHost.backend->onMount = [](SurfaceId surface) {
     gHost.input->didMount(surface);
@@ -289,6 +297,7 @@ void startRuntime() {
             gHost.surfaces.erase(surface);
             gHost.winuiMenus->forget(surface);
             gHeaderRows.erase(surface);
+            gWindowGrids.erase(surface);
           },
       .startSurface =
           [](SurfaceId surface, double width, double height, double scale) {
@@ -303,9 +312,12 @@ void startRuntime() {
             gHost.backend->setScale(scale);
             gHost.state->metrics.set(windowMetrics(width, height, scale));
             gHost.runtime->updateSurface(surface, surfaceMetrics(width, height, scale));
+            // A sheet stays within the window, and a cover fills it.
+            gHost.backend->modals().settle();
           },
       .stopSurface = [](SurfaceId surface) { gHost.runtime->stopSurface(surface); },
       .headerRow = [](SurfaceId surface, controls::Grid row) { gHeaderRows[surface] = row; },
+      .windowGrid = [](SurfaceId surface, controls::Grid grid) { gWindowGrids[surface] = grid; },
       .menuBar = [](SurfaceId surface) -> xaml::UIElement { return gHost.winuiMenus->barFor(surface); },
       .quit =
           [] {
