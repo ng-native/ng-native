@@ -18,10 +18,11 @@
  *   the failures by.
  * - `--hang=30000` is how long the process may say nothing before it is killed and the file it
  *   was on recorded as a CRASH. `--batch=100` is how many files a process runs before a new one.
+ * - `--jobs=1` is how many processes run at a time, each on a batch of its own.
  * - Any other option is refused: a misspelt `--check` would run and compare nothing.
  *
- * One process at a time. The tests are fetched by `fetch.mjs`, and nothing runs from a checkout
- * that is not the pinned commit, whole and unchanged.
+ * The tests are fetched by `fetch.mjs`, and nothing runs from a checkout that is not the pinned
+ * commit, whole and unchanged.
  */
 import { fork } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ const SUMMARY = join(dirname(EXPECTATIONS), 'summary.txt');
 
 /** The options `run.mjs` takes: a switch alone, and a value after `=`. */
 const SWITCHES = ['--update', '--check'];
-const VALUES = ['timeout', 'hang', 'batch', 'dump'];
+const VALUES = ['timeout', 'hang', 'batch', 'jobs', 'dump'];
 
 function options(argv) {
   const flags = argv.filter((arg) => arg.startsWith('--'));
@@ -63,6 +64,7 @@ function options(argv) {
     timeout: number('timeout', 2000),
     hang: number('hang', 30_000),
     batch: number('batch', 100),
+    jobs: number('jobs', 1),
     dump: dumpOf(flags),
   };
 }
@@ -179,10 +181,16 @@ async function runAll(files, opts) {
       console.log(`${count}/${files.length} files, ${Math.round((Date.now() - began) / 1000)} s`);
     }
   };
-  for (let at = 0; at < files.length;) {
-    at += await runBatch(files.slice(at, at + opts.batch), opts, report);
-  }
-  return results;
+  let next = 0;
+  const job = async () => {
+    while (next < files.length) {
+      let batch = files.slice(next, (next += opts.batch));
+      while (batch.length) batch = batch.slice(await runBatch(batch, opts, report));
+    }
+  };
+  await Promise.all(Array.from({ length: opts.jobs }, job));
+  // In the order the files were asked for, whichever job ran each.
+  return Object.fromEntries(files.map((path) => [path, results[path]]));
 }
 
 function readExpectations() {
@@ -263,7 +271,7 @@ async function main() {
   if (!run.length) throw new Error('no test matches: nothing was run');
   const expected = expectations(opts);
   const whole = opts.filters.length === 0;
-  console.log(`running ${run.length} files, one process, ${opts.timeout} ms a file`);
+  console.log(`running ${run.length} files, ${opts.jobs} at a time, ${opts.timeout} ms a file`);
   const results = await runAll(run, opts);
   if (opts.dump) writeFailures(results, opts.dump);
 
