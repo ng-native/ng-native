@@ -164,6 +164,8 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   std::unordered_map<Tag, Hosted> hosted_;
   std::unordered_map<SurfaceId, std::optional<ScreenStacks::FrontHeader>> fronts_;
   void loadImage(ViewData &d);
+  // An Image's source did not load: its error, then the end of its load.
+  void imageFailed(ViewData &d, const std::string &message);
   void makeControl(ViewData &d);
   void applyControlProps(ViewData &d);
 

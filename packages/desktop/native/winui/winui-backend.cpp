@@ -12,6 +12,7 @@
 #include "ngn/view-box.h"
 #include "ngn/view-transform.h"
 
+#include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
 #include <react/renderer/components/scrollview/ScrollViewState.h>
@@ -64,6 +65,11 @@ media::Brush brushOf(const std::optional<uint32_t> &argb) {
 const ParagraphState *paragraphState(const State::Shared &state) {
   auto concrete = std::dynamic_pointer_cast<const ConcreteState<ParagraphState>>(state);
   return concrete ? &concrete->getData() : nullptr;
+}
+
+// An Image's event emitter, or null for another view.
+std::shared_ptr<const ImageEventEmitter> imageEmitterOf(const ViewData &d) {
+  return std::dynamic_pointer_cast<const ImageEventEmitter>(d.emitter);
 }
 
 } // namespace
@@ -753,35 +759,67 @@ void WinuiBackend::loadImage(ViewData &d) {
     d.image.Source(nullptr);
     return;
   }
+  if (auto e = imageEmitterOf(d)) {
+    e->onLoadStart();
+  }
   Tag tag = d.tag;
+  std::string uri = d.imageSource->uri;
   loadImageSource(imageLoading.http, imageLoading.cache, imageLoading.files, *d.imageSource,
-                  [this, tag, request](std::string bytes, const std::string &error) {
-                    runOnUiThread([this, tag, request, bytes = std::move(bytes), error] {
+                  [this, tag, request, uri](std::string bytes, const std::string &error) {
+                    runOnUiThread([this, tag, request, uri, bytes = std::move(bytes), error] {
                       auto *v = data(tag);
                       if (!v || v->imageRequest != request || !v->image) {
                         return;
                       }
                       if (!error.empty() || bytes.empty()) {
                         v->image.Source(nullptr);
+                        imageFailed(*v, error.empty() ? "the image is empty" : error);
                         return;
                       }
                       winrt::Windows::Storage::Streams::InMemoryRandomAccessStream stream;
                       winrt::Windows::Storage::Streams::DataWriter writer(stream);
                       writer.WriteBytes(winrt::array_view<const uint8_t>(
                           reinterpret_cast<const uint8_t *>(bytes.data()), reinterpret_cast<const uint8_t *>(bytes.data()) + bytes.size()));
-                      auto image = v->image;
-                      [](winrt::Windows::Storage::Streams::DataWriter writer,
-                         winrt::Windows::Storage::Streams::InMemoryRandomAccessStream stream,
-                         controls::Image image) -> winrt::fire_and_forget {
-                        co_await writer.StoreAsync();
-                        writer.DetachStream();
-                        stream.Seek(0);
+                      [](WinuiBackend *self, Tag tag, uint64_t request, std::string uri,
+                         winrt::Windows::Storage::Streams::DataWriter writer,
+                         winrt::Windows::Storage::Streams::InMemoryRandomAccessStream stream) -> winrt::fire_and_forget {
                         media::Imaging::BitmapImage bitmap;
-                        co_await bitmap.SetSourceAsync(stream);
-                        image.Source(bitmap);
-                      }(writer, stream, image);
+                        std::string problem;
+                        try {
+                          co_await writer.StoreAsync();
+                          writer.DetachStream();
+                          stream.Seek(0);
+                          co_await bitmap.SetSourceAsync(stream);
+                        } catch (const winrt::hresult_error &e) {
+                          problem = winrt::to_string(e.message());
+                        }
+                        // The view may have gone, or asked for another source, while it decoded.
+                        auto *v = self->data(tag);
+                        if (!v || v->imageRequest != request || !v->image) {
+                          co_return;
+                        }
+                        if (!problem.empty()) {
+                          self->imageFailed(*v, "the image could not be decoded: " + problem);
+                          co_return;
+                        }
+                        v->image.Source(bitmap);
+                        if (auto e = imageEmitterOf(*v)) {
+                          ImageSource source;
+                          source.uri = uri;
+                          source.size = {static_cast<Float>(bitmap.PixelWidth()), static_cast<Float>(bitmap.PixelHeight())};
+                          e->onLoad(source);
+                          e->onLoadEnd();
+                        }
+                      }(this, tag, request, uri, writer, stream);
                     });
                   });
+}
+
+void WinuiBackend::imageFailed(ViewData &d, const std::string &message) {
+  if (auto e = imageEmitterOf(d)) {
+    e->onError({.error = message});
+    e->onLoadEnd();
+  }
 }
 
 } // namespace ngn::winui
