@@ -38,6 +38,22 @@ export class MarkdownScreen {
   }
 }
 
+/** A document whose element carries a class of the app's, as a note set smaller than the default is. */
+@Component({
+  selector: 'x-markdown-sized-screen',
+  imports: [Markdown],
+  template: `<markdown class="note" [source]="source()" />`,
+  styles: `
+    .note {
+      font-size: 13px;
+      line-height: 20px;
+    }
+  `,
+})
+export class MarkdownSizedScreen {
+  readonly source = signal<string | undefined>(undefined);
+}
+
 /** A table's columns on their own, measured directly rather than through a layout pass. */
 @Component({
   selector: 'x-markdown-columns-screen',

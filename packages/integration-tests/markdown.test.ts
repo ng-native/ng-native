@@ -626,7 +626,48 @@ describe('inputs', () => {
     assert.equal(blocks()[0]!.props['fontSize'], 28);
     screen.classes.set({ h1: 'custom' });
     await app.detectChanges();
-    assert.equal(blocks()[0]!.props['fontSize'], null, 'md-h1 no longer applies');
+    assert.equal(
+      blocks()[0]!.props['fontSize'],
+      16,
+      "md-h1 no longer applies: the document's size does",
+    );
+  });
+});
+
+describe("the document's size", () => {
+  /** Each text node's size and line, by its words: a paragraph, a list marker, an item, a cell. */
+  const sizes = (nodes: FakeFabricNode[]) =>
+    Object.fromEntries(
+      nodes
+        .filter((node) => node.viewName === 'Paragraph')
+        .map((node) => [textOf(node), [node.props['fontSize'], node.props['lineHeight']]]),
+    );
+  const source = 'Words\n\n- Item\n\n| Head |\n| --- |\n| Cell |';
+
+  it('is the default for a paragraph, a list marker, an item and a table cell', async () => {
+    const { nodes } = await show(source);
+    assert.deepEqual(sizes(nodes()), {
+      Words: [16, 23],
+      '\u2022': [16, 23],
+      Item: [16, 23],
+      Head: [16, 23],
+      Cell: [16, 23],
+    });
+  });
+
+  it("is the element's own where a class of the app's sets one, as its color is", async () => {
+    const app = await render(mod['MarkdownSizedScreen'] as Type<unknown>);
+    (app.instance as Pick<Screen, 'source'>).source.set(source + '\n\n# Title');
+    await app.detectChanges();
+    assert.deepEqual(sizes(flatten(app.fabric.committed)), {
+      Words: [13, 20],
+      '\u2022': [13, 20],
+      Item: [13, 20],
+      Head: [13, 20],
+      Cell: [13, 20],
+      // A heading keeps the size of its level.
+      Title: [28, 34],
+    });
   });
 });
 
