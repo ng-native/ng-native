@@ -25,7 +25,10 @@ export const COMPONENTS = [
 ];
 
 /** WebView2's runtime files, under its package's runtimes/win-<arch>. */
-export const WEBVIEW2_FILES = ['native_uap/Microsoft.Web.WebView2.Core.dll', 'native/WebView2Loader.dll'];
+export const WEBVIEW2_FILES = [
+  'native_uap/Microsoft.Web.WebView2.Core.dll',
+  'native/WebView2Loader.dll',
+];
 
 /** Proxy stubs the targets leave out of a self-contained app: they need the Singleton package. */
 const SKIPPED_PROXY_STUBS = new Set([

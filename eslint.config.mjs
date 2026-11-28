@@ -215,6 +215,7 @@ export default tseslint.config(
       'packages/integration-tests/icon-restyle.test.ts',
       'packages/integration-tests/icon-merge.test.ts',
       'packages/integration-tests/dev-loading-view.test.ts',
+      'packages/integration-tests/desktop-platforms.test.ts',
       'packages/integration-tests/device-sources.test.ts',
       'packages/integration-tests/dialogs.test.ts',
       'packages/integration-tests/engine-commit.test.ts',
