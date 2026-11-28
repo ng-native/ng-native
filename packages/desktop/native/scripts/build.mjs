@@ -155,11 +155,15 @@ export function visualStudioEnv(arch, env = process.env) {
   const host = process.arch === 'arm64' ? 'arm64' : 'x64';
   const target = host === arch ? arch : `${host}_${arch}`;
   // vcvarsall needs vswhere on PATH, which its own installer folder is not.
-  const called = spawnSync('cmd.exe', ['/d', '/s', '/c', `"call "${vcvars}" ${target} >nul && set"`], {
-    encoding: 'utf8',
-    windowsVerbatimArguments: true,
-    env: { ...env, PATH: `${path.dirname(vswhere)};${env.PATH ?? env.Path ?? ''}` },
-  });
+  const called = spawnSync(
+    'cmd.exe',
+    ['/d', '/s', '/c', `"call "${vcvars}" ${target} >nul && set"`],
+    {
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+      env: { ...env, PATH: `${path.dirname(vswhere)};${env.PATH ?? env.Path ?? ''}` },
+    },
+  );
   if (called.status !== 0) throw new Error(`${vcvars} ${target} failed: ${called.stderr}`);
   const output = called.stdout;
   /** @type {Record<string, string>} */
