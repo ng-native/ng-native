@@ -709,6 +709,8 @@ void GtkBackend::updateDesktopProps(SurfaceId, Tag tag, const DesktopProps &prop
   if (auto it = views_.find(tag); it != views_.end()) {
     ViewData *d = viewData(it->second);
     d->desktop = props;
+    // GTK shows it itself once the pointer has rested on the widget; null takes it away.
+    gtk_widget_set_tooltip_text(it->second, props.tooltip.empty() ? nullptr : props.tooltip.c_str());
     applyFocusable(it->second, *d);
     updateScrollers(*d);
   }

@@ -652,6 +652,16 @@ describe('the aria states ViewBase publishes for a native stylesheet', () => {
   });
 });
 
+describe('a tooltip', () => {
+  it("reaches the DOM as the element's title, and leaves it when cleared", () => {
+    const { el, set } = scene('view');
+    set('tooltip', 'Hide the sidebar');
+    assert.equal(el.getAttribute('title'), 'Hide the sidebar');
+    set('tooltip', null);
+    assert.equal(el.getAttribute('title'), null);
+  });
+});
+
 describe('the desktop accessibility props', () => {
   it('reach the DOM as the aria attributes they came from, and leave it when cleared', () => {
     const { el, set } = scene('view');

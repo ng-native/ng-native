@@ -70,7 +70,9 @@ send `(mouseenter)`, `(mouseleave)`, `(mousemove)`, `(mouseover)` and `(mouseout
 that listen, and `(dblclick)`, `(contextmenu)` (a secondary click or Control-click) and `(wheel)`
 reach the view under the pointer. The cursor is the nearest CSS `cursor` under the pointer, shown
 as AppKit's cursor for it (the arrow for one AppKit has none of), and the I-beam over a text
-input. Scroll views follow the "Show scroll bars" setting in System Settings, changing as it does:
+input. A view's `tooltip` is its `toolTip`: AppKit shows the words beside the pointer once it has
+rested on the view, as it does for its own controls, and a view with a tooltip is mounted as a view
+of its own. Scroll views follow the "Show scroll bars" setting in System Settings, changing as it does:
 overlay scrollers float over the content, and legacy ones (always shown) take their strip from it,
 so the content is laid out that much narrower or shorter. `scrollbar-width: thin` draws small
 scrollers, `none` hides them, and `scrollbar-gutter: stable` keeps a legacy vertical scroller and

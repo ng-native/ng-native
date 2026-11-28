@@ -539,6 +539,11 @@ export abstract class ViewBase {
   });
   /** Android: whether the view takes keyboard or TV focus. RN's `tabIndex` is this. */
   readonly focusable = input<boolean>(undefined, { transform: optionalBoolean });
+  /**
+   * macOS and Linux: the words shown beside the pointer when it rests on the view, as an icon
+   * button's name is. The web host sets `title`; iOS and Android have no tooltip and ignore it.
+   */
+  readonly tooltip = input<string>();
   /** iOS: render the view to a bitmap once and reuse it; for a static view that animates. */
   readonly shouldRasterizeIOS = input<boolean>(undefined, { transform: optionalBoolean });
   /** Android: cache the view in a hardware texture; the same trade as `shouldRasterizeIOS`. */
@@ -756,6 +761,7 @@ export abstract class ViewBase {
     write('needsOffscreenAlphaCompositing', this.needsOffscreenAlphaCompositing());
     const focusable = this.focusableByDefault() ? (this.focusable() ?? true) : this.focusable();
     write('focusable', focusable);
+    write('tooltip', this.tooltip());
     this.reportKeyboardFocus(focusable === true);
     write('shouldRasterizeIOS', this.shouldRasterizeIOS());
     write('renderToHardwareTextureAndroid', this.renderToHardwareTextureAndroid());
