@@ -3,6 +3,7 @@
 #include "ngn/input-dispatcher.h"
 
 #include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.Foundation.h>
 
 #include <windows.h>
@@ -23,6 +24,16 @@ namespace {
 const char *const kLogInput = std::getenv("NGN_LOG_INPUT");
 
 // A DOM `buttons` bitmask: primary 1, secondary 2, middle 4, back 8, forward 16.
+// Whether `source`, or what holds it below `surface`, takes the press itself (kOwnsPointer).
+bool ownedPress(winrt::Windows::Foundation::IInspectable source, const xaml::DependencyObject &surface) {
+  for (auto at = source.try_as<xaml::DependencyObject>(); at && at != surface; at = xaml::Media::VisualTreeHelper::GetParent(at)) {
+    if (auto element = at.try_as<xaml::FrameworkElement>(); element && element.Name() == kOwnsPointer) {
+      return true;
+    }
+  }
+  return false;
+}
+
 int buttonsOf(const winrt::Microsoft::UI::Input::PointerPointProperties &p) {
   return (p.IsLeftButtonPressed() ? 1 : 0) | (p.IsRightButtonPressed() ? 2 : 0) | (p.IsMiddleButtonPressed() ? 4 : 0) |
       (p.IsXButton1Pressed() ? 8 : 0) | (p.IsXButton2Pressed() ? 16 : 0);
@@ -101,6 +112,9 @@ SurfaceInput::SurfaceInput(
     InputSink *sink)
     : surface_(std::move(surface)), container_(container), surfaceId_(surfaceId), sink_(sink) {
   pressed_ = [this](auto &&, const input::PointerRoutedEventArgs &args) {
+    if (ownedPress(args.OriginalSource(), surface_)) {
+      return;
+    }
     auto in = inputOf(args);
     // A double click: a press within the system's double-click time and distance of the last.
     uint64_t now = GetTickCount64();

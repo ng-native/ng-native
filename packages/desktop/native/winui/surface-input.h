@@ -21,6 +21,10 @@ namespace ngn::winui {
 void setContextMenuShower(
     std::function<bool(const winrt::Microsoft::UI::Xaml::Controls::Canvas &surface, const PointerInput &input)> shower);
 
+// The name of a host element that takes a press itself, such as a split view's divider: a press on
+// it or in it never reaches the core, which would take the pointer from it.
+constexpr const wchar_t *kOwnsPointer = L"ngn-owns-pointer";
+
 class SurfaceInput {
  public:
   SurfaceInput(winrt::Microsoft::UI::Xaml::Controls::Canvas surface, ContainerId container, facebook::react::SurfaceId surfaceId, InputSink *sink);

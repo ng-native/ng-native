@@ -21,6 +21,7 @@ add_library(ngn_winui OBJECT
     machine-facts.cpp
     menus.cpp
     modals.cpp
+    split-views.cpp
     notifications.cpp
     tray-icons.cpp
     drawn-icon.cpp

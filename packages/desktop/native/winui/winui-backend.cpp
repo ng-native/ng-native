@@ -78,6 +78,7 @@ std::shared_ptr<const ImageEventEmitter> imageEmitterOf(const ViewData &d) {
 WinuiBackend::WinuiBackend()
     : uiThread_(std::this_thread::get_id()),
       queue_(winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()),
+      splitViews_(std::make_unique<SplitViews>(*this)),
       modals_(std::make_unique<Modals>(*this)) {}
 
 WinuiBackend::~WinuiBackend() {
@@ -232,6 +233,7 @@ void WinuiBackend::createView(const ShadowView &view) {
 
 void WinuiBackend::deleteView(SurfaceId, Tag tag) {
   modals_->unmounted(tag);
+  splitViews_->deleted(tag);
   unhostView(tag);
   views_.erase(tag);
 }
@@ -257,6 +259,7 @@ void WinuiBackend::insertChild(SurfaceId surfaceId, Tag parent, Tag child, int i
   if (c->component == "ModalHostView") {
     modals_->mounted(surfaceId, child);
   }
+  splitViews_->inserted(parent, child);
 }
 
 void WinuiBackend::removeChild(SurfaceId, Tag parent, Tag child, int) {
@@ -278,6 +281,7 @@ void WinuiBackend::updateProps(const ShadowView &view) {
   if (auto *d = data(view.tag)) {
     d->props = view.props;
     applyProps(*d);
+    splitViews_->propsChanged(view.tag);
     if (d->text) {
       drawText(*d);
     }
@@ -359,6 +363,7 @@ void WinuiBackend::setPresented(SurfaceId surfaceId, Tag screen, bool presented)
 }
 
 void WinuiBackend::didMount(SurfaceId surfaceId) {
+  splitViews_->layOut();
   modals_->settle();
   if (onMount) {
     onMount(surfaceId);
@@ -376,6 +381,14 @@ void WinuiBackend::setSvgDrawing(SurfaceId, Tag svg, std::shared_ptr<const SvgDo
 
 std::vector<facebook::react::ComponentDescriptorProvider> WinuiBackend::componentProviders() const {
   return libraryComponents();
+}
+
+void WinuiBackend::setSplitView(SurfaceId surfaceId, Tag split, bool window) {
+  splitViews_->place(surfaceId, split, window);
+}
+
+void WinuiBackend::setSourceLists(SurfaceId, Tag parent, const std::vector<SourceList> &lists) {
+  splitViews_->setSourceLists(parent, lists);
 }
 
 void WinuiBackend::setFrontHeader(SurfaceId surfaceId, const std::optional<ScreenStacks::FrontHeader> &header) {

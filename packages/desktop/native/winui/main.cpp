@@ -413,6 +413,11 @@ void startRuntime() {
               },
           .frontRoot = []() -> xaml::XamlRoot { return gHost.windows ? gHost.windows->frontRoot() : nullptr; },
       });
+  // Where a sidebar with an autosaveName keeps whether it is collapsed.
+  gHost.backend->splitViews().readPreference = [system](const std::string &key) { return system->preference(key); };
+  gHost.backend->splitViews().writePreference = [system](const std::string &key, const folly::dynamic &value) {
+    system->setPreference(key, value);
+  };
   gHost.state = std::make_shared<ngn::HostState>();
   gHost.state->metrics.set(windowMetrics(ngn::kDefaultWindowWidth, ngn::kDefaultWindowHeight, GetDpiForSystem() / 96.0));
   gHost.state->colorScheme.set(system->colorScheme());
@@ -618,6 +623,12 @@ void runMenuItem(const ngn::MenuItem &item, SurfaceId surface) {
         window.Close();
       }
       return;
+    case ngn::MenuCommand::ToggleSidebar:
+      // The window's split view (split-views.h); a window without one leaves it to the app.
+      if (gHost.backend->splitViews().toggle(surface)) {
+        return;
+      }
+      break;
     case ngn::MenuCommand::ToggleFullScreen:
       if (window) {
         auto app = window.AppWindow();

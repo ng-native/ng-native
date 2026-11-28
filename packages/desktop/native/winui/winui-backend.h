@@ -18,6 +18,7 @@
 #include "ngn/svg.h"
 
 #include "modals.h"
+#include "split-views.h"
 
 #undef GetCurrentTime
 #include <winrt/Microsoft.UI.Dispatching.h>
@@ -102,6 +103,9 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   Modals &modals() {
     return *modals_;
   }
+  SplitViews &splitViews() {
+    return *splitViews_;
+  }
   // Moves the view's element into `slot`, leaving an empty placeholder where it was, so its siblings
   // keep their places and Fabric's indices; unhostView puts it back. A header item goes back as its
   // header is built again; a presentation's view stays until it is dismissed.
@@ -144,6 +148,8 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   void updateDesktopProps(SurfaceId surfaceId, Tag tag, const DesktopProps &props) override;
   void setSvgDrawing(SurfaceId surfaceId, Tag svg, std::shared_ptr<const SvgDocument> document) override;
   void setFrontHeader(SurfaceId surfaceId, const std::optional<ScreenStacks::FrontHeader> &header) override;
+  void setSplitView(SurfaceId surfaceId, Tag split, bool window) override;
+  void setSourceLists(SurfaceId surfaceId, Tag parent, const std::vector<SourceList> &lists) override;
   // The compiled-in libraries' components (react-native-screens, -svg and the rest), as GTK's.
   std::vector<facebook::react::ComponentDescriptorProvider> componentProviders() const override;
 
@@ -179,7 +185,8 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   double scale_{1};
   std::unordered_map<Tag, std::unique_ptr<ViewData>> views_;
   std::unordered_map<SurfaceId, winrt::Microsoft::UI::Xaml::Controls::Canvas> surfaces_;
-  // Last, so it goes first: dismissing puts views back, which needs the rest.
+  // After the views, so they go first: each puts views back, which needs the rest.
+  std::unique_ptr<SplitViews> splitViews_;
   std::unique_ptr<Modals> modals_;
 };
 
