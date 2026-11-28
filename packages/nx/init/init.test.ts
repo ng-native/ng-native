@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { createTreeWithEmptyWorkspace } = require('@nx/devkit/testing') as {
   createTreeWithEmptyWorkspace: () => Tree;
 };
-const { logger, readJson, readNxJson, updateJson, updateNxJson } =
+const { logger, readJson, readNxJson, updateJson, updateNxJson, NX_VERSION } =
   require('@nx/devkit') as typeof import('@nx/devkit');
 const { init, EXPO_PLUGIN } = require('./index.cjs');
 const native = require('../native-app.cjs');
@@ -22,6 +22,14 @@ function workspace(nx = '23.2.0') {
 }
 
 describe('init', () => {
+  it('adds @nx/expo at the running Nx when the workspace lists Nx through a catalog', async () => {
+    for (const spec of ['catalog:', 'catalog:tooling', 'workspace:*']) {
+      const tree = workspace(spec);
+      await init(tree, { skipFormat: true });
+      assert.equal(readJson(tree, 'package.json').devDependencies['@nx/expo'], NX_VERSION, spec);
+    }
+  });
+
   it("adds @nx/expo at the workspace's own Nx version", async () => {
     const tree = workspace('23.1.4');
     await init(tree, { skipFormat: true });
