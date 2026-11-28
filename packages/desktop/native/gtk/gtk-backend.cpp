@@ -245,9 +245,11 @@ namespace {
 // The view's accessible description: its hint, else its tooltip. Both write the same GTK property,
 // `gtk_widget_set_tooltip_text` on every call and `applyAccessibility` from the hint, so after
 // either has run this settles it: a tooltip never takes a hint's place, and names a view with none.
+// A native control is the element assistive technology operates, so the words go on it
+// (applyControlProps keeps them there through its own updates).
 void describe(const ViewData &d, const std::string &hint) {
   const std::string &words = hint.empty() ? d.desktop.tooltip : hint;
-  GtkAccessible *accessible = GTK_ACCESSIBLE(accessibleWidget(d));
+  GtkAccessible *accessible = GTK_ACCESSIBLE(relationWidget(d));
   if (words.empty()) {
     gtk_accessible_reset_property(accessible, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION);
   } else {
