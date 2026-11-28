@@ -183,6 +183,7 @@ export class PermissionsPage {
         notifications: () => this.checkNotifications(),
         documents: () => this.checkDocuments(),
         print: () => this.checkPrint(),
+        'print-pdf': () => this.checkPrintPdf(),
         status: () => this.checkStatus(),
       };
       const step = steps[check];
@@ -539,6 +540,15 @@ export class PermissionsPage {
     await wait(1500);
     await this.printing.print({ window: this.window });
     this.note('print dialog closed');
+  }
+
+  /** A two-page HTML document written to a PDF on A5 paper, with no dialog. */
+  private async checkPrintPdf(): Promise<void> {
+    const html =
+      '<h1>ngn pdf</h1><p>First page.</p><p style="break-before: page">Second page.</p>';
+    const uri = await this.printing.printToPdf(html, { width: 420, height: 595 });
+    if (!uri) throw new Error('no PDF written');
+    this.note(`pdf ${uri}`);
   }
 
   private async checkNotifications(): Promise<void> {
