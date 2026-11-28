@@ -8,6 +8,7 @@
  * inherent and is what React's own Fabric renderer does.
  */
 
+import { boundCalc, boundCalcRefusal } from './bound-calc.ts';
 import {
   boundDeclaration,
   boundRefusal,
@@ -6638,6 +6639,12 @@ function boundFrom(prop: string, text: string, on: string): DeferredDeclaration 
     return { props: [prop], on, within: CURRENT_COLOUR_MARKER };
   }
   if (BOUND_TOKEN.test(text)) return boundDeclaration(prop, tokenFromValue(text), on);
+  // A sum of tokens, `calc(1.25rem + var(--tui-font-offset))`: see `bound-calc.ts`.
+  const calc = boundCalc(text);
+  if (calc !== undefined) {
+    const within = { __calc: { expression: calc, kind: 'length' } };
+    return { props: [prop], ...(on === undefined ? {} : { on }), within };
+  }
   // The parent's, as a rule's `inherit` is: `unset` too, for a property CSS inherits.
   if (inheritsInline(prop, text)) return { props: [prop], on, inherit: true };
   if (prop !== 'transform') return boundRelativeLength(prop, text, on);
@@ -9902,13 +9909,27 @@ export class Engine implements HostEngine {
   /** Whether a bound value is one CSS has none of, which is dropped with a warning. */
   private refusedBound(node: EngineNode, prop: string, text: string): boolean {
     const why = boundRefusal(prop, text);
-    if (why === undefined) return false;
+    // A sum of tokens the stylesheet's compiler refuses too: see `bound-calc.ts`.
+    const unread = why === undefined ? boundCalcRefusal(text, MIXED_KEYS.has(prop)) : undefined;
+    if (why === undefined && unread === undefined) return false;
     const name =
       prop === 'fontSmoothing'
         ? '-webkit-font-smoothing'
         : prop.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-    this.reportDroppedDeclaration(name, text, node.tag, why);
+    if (why !== undefined) this.reportDroppedDeclaration(name, text, node.tag, why);
+    else this.reportUnreadSum(name, text, node.tag, unread!);
     return true;
+  }
+
+  /** A bound sum of tokens the device cannot work out, which CSS has: said once per value. */
+  private reportUnreadSum(prop: string, value: string, on: string, why: string): void {
+    const report = `${on} ${prop}: ${value}`;
+    if (!this.dev || this.droppedDeclarations.has(report)) return;
+    this.droppedDeclarations.add(report);
+    console.warn(
+      `[angular-native] ${prop}: ${value}, in a style on <${on}>, is not worked out: ${why}.` +
+        ' What was set before stays.',
+    );
   }
 
   /**
