@@ -210,6 +210,11 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
     ['popover', 'popover', 'popover', 'ignored', 'ignored', 'ignored'],
   ),
   row(
+    '`tooltip` on a view',
+    ['tooltip'],
+    ['yes', 'yes', 'ignored', 'ignored', 'ignored', '`title`'],
+  ),
+  row(
     '`accessibilityLevel`, `aria-level`',
     ['accessibilityLevel'],
     ['macOS 26 and later', 'yes', 'ignored', 'ignored', 'ignored', 'yes'],

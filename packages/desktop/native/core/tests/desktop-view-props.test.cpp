@@ -95,6 +95,13 @@ TEST_CASE("the cursor and the element event opt-ins are parsed from a View's pro
   CHECK(unset.onDoubleClick);
 }
 
+TEST_CASE("a view's tooltip is parsed as written, and goes when unset") {
+  Parser p;
+  auto props = p.clone(nullptr, folly::dynamic::object("tooltip", "Hide the sidebar"));
+  CHECK(ngn::desktopProps(*props).tooltip == "Hide the sidebar");
+  CHECK(ngn::desktopProps(*p.clone(props, folly::dynamic::object("tooltip", nullptr))).tooltip.empty());
+}
+
 TEST_CASE("a view takes drops while its fileDrop prop is true") {
   Parser p;
   auto props = p.clone(nullptr, folly::dynamic::object("fileDrop", true));
@@ -143,6 +150,8 @@ TEST_CASE("a view with desktop props is mounted with its children under it, not 
       folly::dynamic::object("onContextMenu", true),
       folly::dynamic::object("onWheel", true),
       folly::dynamic::object("fileDrop", true),
+      // A view with only a tooltip is still a view: the toolkit hangs the tooltip on it.
+      folly::dynamic::object("tooltip", "Hide the sidebar"),
       folly::dynamic::object("dragItem", folly::dynamic::object("text", "Hello")),
       folly::dynamic::object("tabIndex", 0),
   };

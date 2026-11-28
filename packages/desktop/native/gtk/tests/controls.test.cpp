@@ -132,6 +132,26 @@ TEST_CASE("a native button is a GtkButton with its title, styled by its kind, an
   CHECK_FALSE(gtk_widget_has_css_class(button, "flat"));
 }
 
+TEST_CASE("a native button's tooltip describes the button, through its own updates, and gives way to a hint") {
+  REQUIRE(ngn::testing::gtkReady());
+  using Descriptor = ngn::NativeButtonComponentDescriptor;
+  MountedViews views;
+  auto view = control(2, "NgNativeButton", controlProps<Descriptor>(folly::dynamic::object("title", "Save")("tooltip", "Saves the note")));
+  views.add(view);
+  CHECK(std::string(gtk_widget_get_tooltip_text(views.view(2))) == "Saves the note");
+  gtk_test_accessible_assert_property(controlOf(views, 2), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Saves the note");
+
+  // A prop of the control's own changes: the description stays.
+  views.update(view, controlProps<Descriptor>(folly::dynamic::object("title", "Save as")("tooltip", "Saves the note")));
+  gtk_test_accessible_assert_property(controlOf(views, 2), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Saves the note");
+
+  views.update(view, controlProps<Descriptor>(folly::dynamic::object("title", "Save as")("tooltip", "Saves the note")("accessibilityHint", "Writes it to disk")));
+  gtk_test_accessible_assert_property(controlOf(views, 2), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Writes it to disk");
+
+  views.update(view, controlProps<Descriptor>(folly::dynamic::object("title", "Save as")));
+  CHECK_FALSE(gtk_test_accessible_has_property(GTK_ACCESSIBLE(controlOf(views, 2)), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION));
+}
+
 TEST_CASE("a widget's pixel is read at its point's middle at a whole or a fractional scale") {
   CHECK(ngn::testing::texelOf(13, 16, 16) == 13);
   CHECK(ngn::testing::texelOf(8, 32, 16) == 17);

@@ -753,6 +753,8 @@ static BOOL focusFromKeyboard() {
 - (void)updateDesktopProps:(const ngn::DesktopProps &)props {
   // Kept for the Tab-order walk; focusable already decides acceptsFirstResponder.
   _desktop = props;
+  // AppKit shows it itself once the pointer has rested on the view.
+  self.toolTip = props.tooltip.empty() ? nil : [NSString stringWithUTF8String:props.tooltip.c_str()];
 }
 
 - (void)handleCommand:(const std::string &)name args:(const folly::dynamic &)args {

@@ -231,6 +231,8 @@ const VIEW_BASE_HANDLERS: Record<string, Handler> = {
   accessibilityHint: (n, v, c) => setOrRemove(n, 'aria-description', v, c),
   accessibilityLabelledBy: (n, v, c) => setOrRemove(n, 'aria-labelledby', joinIfArray(v), c),
   // What the desktop host reads, which the web has an attribute for each of.
+  // A browser's own tooltip.
+  tooltip: (n, v, c) => setOrRemove(n, 'title', v, c),
   accessibilityLevel: (n, v, c) => setOrRemove(n, 'aria-level', v, c),
   accessibilityDescribedBy: (n, v, c) => setOrRemove(n, 'aria-describedby', joinIfArray(v), c),
   accessibilityRequired: (n, v, c) => setOrRemove(n, 'aria-required', v, c),
