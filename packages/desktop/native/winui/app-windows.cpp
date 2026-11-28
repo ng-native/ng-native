@@ -80,6 +80,22 @@ HWND WinuiWindows::frontWindow() const {
   return nullptr;
 }
 
+xaml::XamlRoot WinuiWindows::frontRoot() const {
+  auto rootOf = [](const Entry &entry) -> xaml::XamlRoot {
+    auto content = entry.window ? entry.window.Content() : nullptr;
+    return content ? content.XamlRoot() : nullptr;
+  };
+  if (auto it = windows_.find(front_); it != windows_.end()) {
+    return rootOf(it->second);
+  }
+  for (const auto &[surface, entry] : windows_) {
+    if (entry.window && entry.window.Visible()) {
+      return rootOf(entry);
+    }
+  }
+  return nullptr;
+}
+
 void WinuiWindows::place(Entry &entry, const WindowRequest &request, const WindowPlacement *placement) {
   auto app = entry.window.AppWindow();
   double scale = GetDpiForSystem() / 96.0;
@@ -151,9 +167,6 @@ controls::Canvas WinuiWindows::makeWindow(SurfaceId surface, const WindowRequest
   controls::Grid::SetRow(entry.canvas, 2);
   root.Children().Append(entry.canvas);
   entry.window.Content(root);
-  if (hooks_.windowGrid) {
-    hooks_.windowGrid(surface, root);
-  }
   auto canvas = entry.canvas;
   canvas.SizeChanged([this, surface](auto &&, auto &&) { report(surface); });
   canvas.Loaded([this, surface, canvas](auto &&, auto &&) {
@@ -183,6 +196,9 @@ controls::Canvas WinuiWindows::makeWindow(SurfaceId surface, const WindowRequest
   entry.window.Closed([this, surface](auto &&, auto &&) { closed(surface); });
   place(entry, request, nullptr);
   windows_[surface] = entry;
+  if (hooks_.windowGrid) {
+    hooks_.windowGrid(surface, root);
+  }
   if (hooks_.addSurface) {
     hooks_.addSurface(surface, canvas);
   }

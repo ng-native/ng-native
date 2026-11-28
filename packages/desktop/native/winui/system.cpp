@@ -10,6 +10,11 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <wincodec.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/base.h>
 
 #include <filesystem>
@@ -42,10 +47,115 @@ std::string localAppData(const std::string &appId) {
 
 namespace {
 
+namespace xaml = winrt::Microsoft::UI::Xaml;
+
+// A prompt in a ContentDialog over `root`: the request's text field or fields, its first button the
+// primary one (Return), its cancel button the close one (Escape), and a third the secondary one.
+// `done` gets the button's index (the request's), the text and the password. False when there is
+// no window to show it in.
+bool showPrompt(const xaml::XamlRoot &root, const AlertRequest &request, const std::function<void(int, std::string, std::string)> &done) {
+  if (!root) {
+    return false;
+  }
+  xaml::Controls::ContentDialog dialog;
+  dialog.XamlRoot(root);
+  dialog.Title(winrt::box_value(winrt::to_hstring(request.title)));
+  xaml::Controls::StackPanel body;
+  body.Spacing(12);
+  if (!request.message.empty()) {
+    xaml::Controls::TextBlock message;
+    message.Text(winrt::to_hstring(request.message));
+    message.TextWrapping(xaml::TextWrapping::Wrap);
+    body.Children().Append(message);
+  }
+  xaml::Controls::TextBox text{nullptr};
+  xaml::Controls::PasswordBox password{nullptr};
+  if (request.input == AlertInput::PlainText || request.input == AlertInput::LoginPassword) {
+    text = xaml::Controls::TextBox();
+    text.Text(winrt::to_hstring(request.defaultValue));
+    body.Children().Append(text);
+  }
+  if (request.input == AlertInput::SecureText || request.input == AlertInput::LoginPassword) {
+    password = xaml::Controls::PasswordBox();
+    if (request.input == AlertInput::SecureText) {
+      password.Password(winrt::to_hstring(request.defaultValue));
+    }
+    body.Children().Append(password);
+  }
+  dialog.Content(body);
+  // Which of the request's buttons each of the dialog's is: the first the primary, the cancel one
+  // the close, and one more the secondary.
+  int primary = -1, secondary = -1, close = request.cancelIndex;
+  for (int i = 0; i < static_cast<int>(request.buttons.size()); ++i) {
+    if (i == close) {
+      continue;
+    }
+    if (primary < 0) {
+      primary = i;
+    } else if (secondary < 0) {
+      secondary = i;
+    }
+  }
+  if (primary >= 0) {
+    dialog.PrimaryButtonText(winrt::to_hstring(request.buttons[primary].label));
+    dialog.DefaultButton(request.buttons[primary].role == AlertButtonRole::Destructive ? xaml::Controls::ContentDialogButton::None
+                                                                                      : xaml::Controls::ContentDialogButton::Primary);
+  }
+  if (secondary >= 0) {
+    dialog.SecondaryButtonText(winrt::to_hstring(request.buttons[secondary].label));
+  }
+  if (close >= 0) {
+    dialog.CloseButtonText(winrt::to_hstring(request.buttons[close].label));
+  } else if (request.buttons.empty()) {
+    dialog.CloseButtonText(L"OK");
+    close = 0;
+  }
+  // Nothing typed goes to the app before the dialog closes: the first field takes the keys.
+  dialog.Opened([text, password](auto &&, auto &&) {
+    if (text) {
+      text.Focus(xaml::FocusState::Programmatic);
+    } else if (password) {
+      password.Focus(xaml::FocusState::Programmatic);
+    }
+  });
+  auto shown = dialog.ShowAsync();
+  shown.Completed([done, primary, secondary, close, text, password](auto &&operation, auto &&) {
+    auto result = operation.GetResults();
+    int index = result == xaml::Controls::ContentDialogResult::Primary ? primary
+        : result == xaml::Controls::ContentDialogResult::Secondary    ? secondary
+                                                                      : close;
+    if (done) {
+      done(index, text ? winrt::to_string(text.Text()) : (password ? winrt::to_string(password.Password()) : ""),
+           text && password ? winrt::to_string(password.Password()) : "");
+    }
+  });
+  return true;
+}
+
 class WindowsSystem final : public System {
  public:
-  WindowsSystem(std::string appId, std::function<void(std::function<void()>)> runOnUiThread)
-      : appId_(std::move(appId)), runOnUiThread_(std::move(runOnUiThread)), scheme_(systemColorScheme()) {}
+  WindowsSystem(std::string appId, SystemHooks hooks)
+      : appId_(std::move(appId)), hooks_(std::move(hooks)), scheme_(systemColorScheme()) {
+    // Windows' own scheme changing, which the app follows while it sets none of its own. The event
+    // comes on a thread of the system's.
+    settings_.ColorValuesChanged([this](auto &&, auto &&) {
+      std::optional<std::string> changed;
+      {
+        std::lock_guard lock(mutex_);
+        std::string now = systemColorScheme();
+        if (now == scheme_) {
+          return;
+        }
+        scheme_ = now;
+        if (!override_) {
+          changed = now;
+        }
+      }
+      if (changed && hooks_.schemeChanged) {
+        hooks_.schemeChanged(*changed);
+      }
+    });
+  }
 
   DeviceFacts facts() override {
     DeviceFacts facts;
@@ -107,12 +217,29 @@ class WindowsSystem final : public System {
       override_ = scheme;
       now = override_.value_or(scheme_ = systemColorScheme());
     }
-    if (applied) {
+    if (hooks_.runOnUiThread && hooks_.applyScheme) {
+      hooks_.runOnUiThread([apply = hooks_.applyScheme, scheme, applied = std::move(applied), now] {
+        apply(scheme);
+        if (applied) {
+          applied(now);
+        }
+      });
+    } else if (applied) {
       applied(now);
     }
   }
 
   void showAlert(const AlertRequest &request, std::function<void(int, std::string, std::string)> done) override {
+    // A prompt takes text, which a task dialog has no field for: a XAML dialog in the window, with
+    // up to three buttons.
+    if (request.input != AlertInput::None && request.buttons.size() <= 3 && hooks_.runOnUiThread && hooks_.frontRoot) {
+      hooks_.runOnUiThread([frontRoot = hooks_.frontRoot, request, done = std::move(done)] {
+        if (!showPrompt(frontRoot(), request, done) && done) {
+          done(request.cancelIndex, request.defaultValue, "");
+        }
+      });
+      return;
+    }
     // A task dialog: Windows' own alert, its buttons in Windows' order (the affirmative first).
     std::wstring title = widen(request.title);
     std::wstring message = widen(request.message);
@@ -219,9 +346,24 @@ class WindowsSystem final : public System {
     return std::pair<double, double>{width, height};
   }
 
-  void announce(const Announcement &) override {
-    // UI Automation's notification event, raised on the window's root peer: to come with the
-    // accessibility work.
+  void announce(const Announcement &announcement) override {
+    // UI Automation's notification event, raised on the front window's content, which Narrator
+    // reads: a high priority one interrupts what it is saying.
+    if (!hooks_.runOnUiThread || !hooks_.frontRoot) {
+      return;
+    }
+    hooks_.runOnUiThread([frontRoot = hooks_.frontRoot, announcement] {
+      using namespace winrt::Microsoft::UI::Xaml::Automation::Peers;
+      auto root = frontRoot();
+      auto content = root ? root.Content().try_as<winrt::Microsoft::UI::Xaml::FrameworkElement>() : nullptr;
+      auto peer = content ? FrameworkElementAutomationPeer::CreatePeerForElement(content) : nullptr;
+      if (!peer) {
+        return;
+      }
+      auto processing = announcement.priority == AnnouncementPriority::High ? AutomationNotificationProcessing::ImportantMostRecent
+                                                                             : AutomationNotificationProcessing::All;
+      peer.RaiseNotificationEvent(AutomationNotificationKind::Other, processing, winrt::to_hstring(announcement.text), L"ngn-announce");
+    });
   }
 
   std::string appDataDirectory() override {
@@ -249,7 +391,8 @@ class WindowsSystem final : public System {
   }
 
   std::string appId_;
-  std::function<void(std::function<void()>)> runOnUiThread_;
+  SystemHooks hooks_;
+  winrt::Windows::UI::ViewManagement::UISettings settings_;
   std::mutex mutex_;
   std::string scheme_;
   std::optional<std::string> override_;
@@ -258,11 +401,8 @@ class WindowsSystem final : public System {
 
 } // namespace
 
-std::shared_ptr<System> makeSystem(
-    const std::string &appId,
-    std::function<void(std::function<void()>)> runOnUiThread,
-    std::function<void(const std::string &)>) {
-  return std::make_shared<WindowsSystem>(appId, std::move(runOnUiThread));
+std::shared_ptr<System> makeSystem(const std::string &appId, SystemHooks hooks) {
+  return std::make_shared<WindowsSystem>(appId, std::move(hooks));
 }
 
 } // namespace ngn::winui

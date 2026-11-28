@@ -96,7 +96,11 @@ machine that downloaded it.
   presented screen's title and buttons. A full-screen one covers the window below its header row,
   and one with an `anchor` is a flyout at that view. Escape asks the app to close it, and Return
   presses a sheet's default button.
-
+- **Dialogs.** An alert is Windows' task dialog. `Dialogs.ask()` and `Alert.prompt` show a dialog
+  in the window with a text field, a password field or both, and up to three buttons.
+- **Appearance.** `ColorScheme.set()` draws the windows and their controls light or dark, but not
+  the title bar, which stays as Windows draws it. Without it the app follows Windows' own setting,
+  and changes with it.
 - **The OS.** The `OS` token and `Platform.OS` are `'windows'`, `DESKTOP` is true and `APPLE` is
   false.
 - **Files.** A Windows build resolves `.windows`, then `.ios`, then `.native` files, and

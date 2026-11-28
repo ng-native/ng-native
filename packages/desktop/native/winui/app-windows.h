@@ -54,6 +54,8 @@ class WinuiWindows final : public WindowBackend {
   void show(SurfaceId surface);
   // The front window's handle, for a dialog's owner.
   HWND frontWindow() const;
+  // The same window's XAML root, or null for none.
+  winrt::Microsoft::UI::Xaml::XamlRoot frontRoot() const;
 
   void openWindow(SurfaceId surface, const WindowRequest &request, const WindowPlacement &placement, std::function<void()> opened) override;
   void closeWindow(SurfaceId surface) override;

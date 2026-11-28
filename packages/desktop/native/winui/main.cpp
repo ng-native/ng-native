@@ -46,6 +46,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.h>
 #include <winrt/Microsoft.UI.Xaml.XamlTypeInfo.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -95,6 +96,17 @@ struct Host {
 // Each window's header row (app-windows.h), which the backend fills from its front header.
 std::map<SurfaceId, controls::Grid> gHeaderRows;
 std::map<SurfaceId, controls::Grid> gWindowGrids;
+// The scheme the app draws its windows in (Appearance.setColorScheme), or none to follow Windows.
+std::optional<std::string> gScheme;
+
+void applyTheme(const controls::Grid &grid) {
+  // The scheme the window draws in, and its background in it: Windows' own window colours, under
+  // the menu bar and the header row, which take their text colour from the theme.
+  bool dark = gScheme.value_or(ngn::winui::systemColorScheme()) == "dark";
+  grid.RequestedTheme(dark ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light);
+  grid.Background(xaml::Media::SolidColorBrush(dark ? winrt::Windows::UI::ColorHelper::FromArgb(255, 0x20, 0x20, 0x20)
+                                                    : winrt::Windows::UI::ColorHelper::FromArgb(255, 0xf3, 0xf3, 0xf3)));
+}
 
 std::mutex gBundleMutex;
 std::string gBundle;
@@ -317,7 +329,12 @@ void startRuntime() {
           },
       .stopSurface = [](SurfaceId surface) { gHost.runtime->stopSurface(surface); },
       .headerRow = [](SurfaceId surface, controls::Grid row) { gHeaderRows[surface] = row; },
-      .windowGrid = [](SurfaceId surface, controls::Grid grid) { gWindowGrids[surface] = grid; },
+      .windowGrid =
+          [](SurfaceId surface, controls::Grid grid) {
+            gWindowGrids[surface] = grid;
+            // A window opened after the app chose a scheme draws in it too.
+            applyTheme(grid);
+          },
       .menuBar = [](SurfaceId surface) -> xaml::UIElement { return gHost.winuiMenus->barFor(surface); },
       .quit =
           [] {
@@ -336,8 +353,28 @@ void startRuntime() {
   std::error_code ignored;
   std::filesystem::create_directories(caches, ignored);
   auto system = ngn::winui::makeSystem(
-      appId, [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
-      [](const std::string &scheme) { gHost.state->colorScheme.set(scheme); });
+      appId,
+      {
+          .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+          .schemeChanged =
+              [](const std::string &scheme) {
+                gHost.state->colorScheme.set(scheme);
+                // Windows' own scheme changed while the app follows it: its windows follow too.
+                gHost.backend->runOnUiThread([] {
+                  for (auto &[surface, grid] : gWindowGrids) {
+                    applyTheme(grid);
+                  }
+                });
+              },
+          .applyScheme =
+              [](const std::optional<std::string> &scheme) {
+                gScheme = scheme;
+                for (auto &[surface, grid] : gWindowGrids) {
+                  applyTheme(grid);
+                }
+              },
+          .frontRoot = []() -> xaml::XamlRoot { return gHost.windows ? gHost.windows->frontRoot() : nullptr; },
+      });
   gHost.state = std::make_shared<ngn::HostState>();
   gHost.state->metrics.set(windowMetrics(ngn::kDefaultWindowWidth, ngn::kDefaultWindowHeight, GetDpiForSystem() / 96.0));
   gHost.state->colorScheme.set(system->colorScheme());
