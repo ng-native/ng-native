@@ -6,6 +6,8 @@
  * the platform's own. Runs only inside the device test host; see the README.
  */
 import {
+  APP_BOOTSTRAP_LISTENER,
+  ApplicationRef,
   createEnvironmentInjector,
   ɵEffectScheduler as EffectScheduler,
   ɵINJECTOR_SCOPE as INJECTOR_SCOPE,
@@ -83,7 +85,23 @@ export async function render<T>(
     componentRef.setInput(name, value);
   }
   await settle();
+  bootstrapped(componentRef, environmentInjector);
+  await settle();
   return { componentRef, instance: componentRef.instance, settle };
+}
+
+/**
+ * Tells this render's own bootstrap listeners that its component is up, as `mount` tells an app's,
+ * after the first change detection so an outlet in the template has registered. The router's is
+ * the one that matters: it starts the first navigation, and without it a `<router-outlet>` stays
+ * empty. It acts only for the first component of the `ApplicationRef` it injects, which for a
+ * render is one of its own, each render being a root, so the component is listed there first.
+ */
+function bootstrapped(componentRef: ComponentRef<unknown>, injector: EnvironmentInjector): void {
+  const listeners = injector.get(APP_BOOTSTRAP_LISTENER, [], { self: true });
+  if (!listeners.length) return;
+  injector.get(ApplicationRef).components.push(componentRef);
+  for (const listener of listeners) listener(componentRef);
 }
 
 /** Destroy what the test rendered. The host does this after every test. */
