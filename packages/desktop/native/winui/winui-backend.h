@@ -73,6 +73,8 @@ struct ViewData {
   winrt::Microsoft::UI::Xaml::Controls::Control control{nullptr};
   // Whether the control is being set from props, which sends no event.
   bool settingControl{false};
+  // What a control made of parts keeps for them (a date picker's, date-picker.h).
+  std::shared_ptr<void> controlState;
   // The views inserted into this one, in Fabric's order.
   std::vector<Tag> children;
   // An svg's drawing (svg.h) and the image it is drawn into.

@@ -98,6 +98,9 @@ machine that downloaded it.
   presses a sheet's default button.
 - **Dialogs.** An alert is Windows' task dialog. `Dialogs.ask()` and `Alert.prompt` show a dialog
   in the window with a text field, a password field or both, and up to three buttons.
+- **Date pickers.** A `<date-time-picker>` is Windows' calendar date picker for a date and its
+  time picker for a time, both side by side for `datetime`, and a 24-hour time for `countdown`. A
+  choice outside `minimumDate` and `maximumDate` is moved inside them, on the `minuteInterval`.
 - **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
   in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
   SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.

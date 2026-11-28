@@ -1,6 +1,7 @@
 #include "winui-backend.h"
 
 #include "d2d-canvas.h"
+#include "date-picker.h"
 #include "d2d.h"
 #include "dwrite-text.h"
 #include "text-field.h"
@@ -635,7 +636,17 @@ void WinuiBackend::makeControl(ViewData &d) {
       break;
     }
     case ControlKind::ActivityIndicator: d.control = controls::ProgressRing(); break;
-    case ControlKind::DatePicker: d.control = controls::DatePicker(); break;
+    case ControlKind::DatePicker:
+      d.control = makeDatePicker(
+          {
+              .props = [this, tag]() -> const NativeControlProps * {
+                auto *v = data(tag);
+                return v ? dynamic_cast<const NativeControlProps *>(v->props.get()) : nullptr;
+              },
+              .changed = [send](double ms, double offset) { send("change", folly::dynamic::object("timestamp", ms)("utcOffset", offset)); },
+          },
+          d.controlState);
+      break;
     case ControlKind::SearchField: {
       controls::AutoSuggestBox search;
       search.QueryIcon(controls::SymbolIcon(controls::Symbol::Find));
@@ -690,6 +701,8 @@ void WinuiBackend::applyControlProps(ViewData &d) {
     combo.SelectedIndex(props->selectedIndex);
   } else if (auto search = d.control.try_as<controls::AutoSuggestBox>()) {
     search.PlaceholderText(winrt::to_hstring(props->placeholder));
+  } else if (d.controlState && *controlKind(d.component) == ControlKind::DatePicker) {
+    applyDatePicker(d.control, *props, d.controlState);
   }
   d.settingControl = false;
 }

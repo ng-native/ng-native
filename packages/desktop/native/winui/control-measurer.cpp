@@ -1,5 +1,7 @@
 #include "control-measurer.h"
 
+#include "date-picker.h"
+
 #include "dwrite-text.h"
 
 #include <algorithm>
@@ -42,7 +44,7 @@ class FluentControlMeasurer final : public ControlMeasurer {
         }
         return {std::max(width, 32.0f), 32};
       }
-      case ControlKind::DatePicker: return {props.mode == "time" ? 242.0f : 296.0f, 32};
+      case ControlKind::DatePicker: return {datePickerWidth(props.mode), 32};
       case ControlKind::SearchField: return {200, 32};
     }
     return {0, 0};

@@ -10,6 +10,7 @@ add_library(ngn_winui OBJECT
     control-measurer.cpp
     crypto-source.cpp
     d2d-canvas.cpp
+    date-picker.cpp
     d2d.cpp
     dwrite-text.cpp
     file-dialogs.cpp
