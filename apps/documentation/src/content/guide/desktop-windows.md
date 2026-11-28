@@ -10,9 +10,9 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
 draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
-bar, the header row's items, context menus, modals, split views, tray icons, notifications and
-Fast Refresh from the dev server. It does not yet have media, drag and drop, or a prebuilt host,
-which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+bar, the header row's items, context menus, modals, split views, audio and video, tray icons,
+notifications and Fast Refresh from the dev server. It does not yet have audio recording, drag and
+drop, or a prebuilt host, which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
 
 ## Start
 
@@ -109,6 +109,9 @@ machine that downloaded it.
   divider that drags it wider or narrower, and shut past its narrowest. Show Sidebar (F9) hides
   and shows it, and a window too narrow for both shows one at a time. Its sections are drawn as
   Windows draws a navigation pane's items. A tabs host is not drawn as a sidebar yet.
+- **Media.** `@ng-native/expo/audio`'s players and `<expo-video>` play through Windows' own media
+  player and codecs, the video view with Windows' transport controls. A video has no full screen
+  or picture in picture, and audio is not recorded yet.
 - **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
   in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
   SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.

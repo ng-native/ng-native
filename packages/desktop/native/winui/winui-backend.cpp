@@ -4,6 +4,7 @@
 #include "date-picker.h"
 #include "d2d.h"
 #include "dwrite-text.h"
+#include "media.h"
 #include "text-field.h"
 
 #include "ngn/header-bar.h"
@@ -205,6 +206,11 @@ void WinuiBackend::createView(const ShadowView &view) {
     d->svgImage.Stretch(media::Stretch::Fill);
     d->element.Children().Append(d->svgImage);
     d->leading = 2;
+  } else if (d->component == VideoViewComponentName) {
+    d->video = makeVideoElement();
+    d->element.Children().Append(d->video);
+    d->leading = 2;
+    applyVideo(*d);
   } else if (d->component.starts_with("RNSVG")) {
     // react-native-svg's elements draw nothing of their own: the svg draws them.
     d->element.Visibility(xaml::Visibility::Collapsed);
@@ -282,6 +288,7 @@ void WinuiBackend::updateProps(const ShadowView &view) {
     d->props = view.props;
     applyProps(*d);
     splitViews_->propsChanged(view.tag);
+    applyVideo(*d);
     if (d->text) {
       drawText(*d);
     }
@@ -325,6 +332,16 @@ void WinuiBackend::updateLayout(const ShadowView &view) {
     if (d->svgImage && resized) {
       drawSvgView(*d);
     }
+    if (d->video) {
+      d->video.Width(d->layout.frame.size.width);
+      d->video.Height(d->layout.frame.size.height);
+    }
+  }
+}
+
+void WinuiBackend::applyVideo(ViewData &d) {
+  if (auto props = std::dynamic_pointer_cast<const VideoViewProps>(d.props); d.video && props) {
+    applyVideoElement(d.video, videoViewModel(props->values));
   }
 }
 

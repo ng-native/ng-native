@@ -6,6 +6,7 @@
 // The launch arguments and settings are the core's (launch-settings.h), as the GTK host reads them:
 // a bundle path or url, --module, --title and the rest the CLI passes.
 #include "app-windows.h"
+#include "media.h"
 #include "menus.h"
 #include "services.h"
 #include "control-measurer.h"
@@ -537,6 +538,9 @@ void startRuntime() {
        .machine = ngn::winui::machineFacts(),
        .power = ngn::winui::makePowerSource(),
        .fontRegistrar = ngn::winui::makeFontRegistrar(),
+       // Players over Windows.Media.Playback; no recording yet.
+       .audioOutput = ngn::winui::makeAudioOutput(),
+       .videoOutput = ngn::winui::makeVideoOutput(),
        // ImagePicker: the open dialog over the user's files, copied into the caches.
        .photoPicker = ngn::makeFilePhotoPicker(fileDialogs, caches + "/ImagePicker", ngn::winui::imagePixelSize),
        .imageCodec = ngn::winui::makeImageCodec(),

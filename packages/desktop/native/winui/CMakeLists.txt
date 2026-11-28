@@ -19,6 +19,7 @@ add_library(ngn_winui OBJECT
     image-codec.cpp
     locale-source.cpp
     machine-facts.cpp
+    media.cpp
     menus.cpp
     modals.cpp
     split-views.cpp

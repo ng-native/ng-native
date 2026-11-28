@@ -81,6 +81,8 @@ struct ViewData {
   // An svg's drawing (svg.h) and the image it is drawn into.
   std::shared_ptr<const SvgDocument> svg;
   winrt::Microsoft::UI::Xaml::Controls::Image svgImage{nullptr};
+  // <expo-video>'s player view.
+  winrt::Microsoft::UI::Xaml::Controls::MediaPlayerElement video{nullptr};
 };
 
 class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
@@ -158,6 +160,7 @@ class WinuiBackend final : public MountingBackend, public DesktopPropsSink {
   void applyProps(ViewData &d);
   void applyLayout(ViewData &d);
   void applyScrollContent(ViewData &d);
+  void applyVideo(ViewData &d);
   void drawText(ViewData &d);
   void drawSvgView(ViewData &d);
   // Builds `surfaceId`'s header row from its front header: the back button and the left items, the
