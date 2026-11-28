@@ -11,8 +11,9 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
 draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
 bar, the header row's items, context menus, modals, split views, audio and video, tray icons,
-notifications, printing and Fast Refresh from the dev server. It does not yet record audio, drag
-out of the app, or have a prebuilt host, which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+notifications, printing and Fast Refresh from the dev server. It does not yet record audio, drag out
+of the app, or have a prebuilt host, which the pages about the [Mac](/guide/desktop) and
+[Linux](/guide/desktop-linux) describe.
 
 ## Start
 

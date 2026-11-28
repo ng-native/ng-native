@@ -275,9 +275,10 @@ This adds macOS, Linux and Windows (alpha) to an app, as
 [the Angular CLI's `desktop` schematic](/packages/schematics#macos-and-linux) does, with
 `@ng-native/desktop` where the app's dependencies go, and four targets: `nx run mobile:macos`,
 `nx run mobile:linux`, `nx run mobile:windows` and `nx run mobile:package`. `macos`, `linux` and
-`windows` load the app from the dev server `nx start` runs, on the app's own port. `package` passes on what follows it, so
-`nx run mobile:package --format dmg` makes the `.dmg`, `--format mas` the Mac App Store package,
-and `nx run mobile:package --os linux --format deb --maintainer "Ada Lovelace <ada@example.com>"` a
+`windows` load the app from the dev server `nx start` runs, on the app's own port. `package` passes
+on what follows it, so `nx run mobile:package --format dmg` makes the `.dmg`, `--format mas` the Mac
+App Store package, and
+`nx run mobile:package --os linux --format deb --maintainer "Ada Lovelace <ada@example.com>"` a
 `.deb` from a Mac. See [`@ng-native/desktop`](/packages/desktop) for the commands and the plugin
 options.
 

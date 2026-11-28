@@ -79,10 +79,10 @@ ng generate @ng-native/schematics:desktop native
 ```
 
 This adds macOS, Linux and Windows (alpha) to a native app: `@ng-native/desktop` in the root
-`package.json`, `macos`, `linux` and `windows` in `expo.platforms` with `experiments.outOfTreePlatforms: true` (Expo drops them from
-every bundle and export without it, and says nothing), `@ng-native/desktop` among the config
-plugins in `app.json`, `/dist/macos` and `/dist/linux` in the project's `.gitignore`, and four
-targets on the `expo` builder:
+`package.json`, `macos`, `linux` and `windows` in `expo.platforms` with
+`experiments.outOfTreePlatforms: true` (Expo drops them from every bundle and export without it, and
+says nothing), `@ng-native/desktop` among the config plugins in `app.json`, `/dist/macos` and
+`/dist/linux` in the project's `.gitignore`, and four targets on the `expo` builder:
 
 | Command                 | What runs                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -110,10 +110,10 @@ configuration that `ng run native:package:dmg` runs, with `"args": ["--os", "lin
 }
 ```
 
-An app that has `macos` alone gains `linux` and `windows`, and running the schematic again changes nothing. It
-stops with an error on a project with no `app.json`, which is not an Angular Native app. See
-[Build for Linux](/guide/desktop-linux) for the Linux setup and [Build for
-Windows](/guide/desktop-windows) for what Windows does so far.
+An app that has `macos` alone gains `linux` and `windows`, and running the schematic again changes
+nothing. It stops with an error on a project with no `app.json`, which is not an Angular Native app.
+See [Build for Linux](/guide/desktop-linux) for the Linux setup and
+[Build for Windows](/guide/desktop-windows) for what Windows does so far.
 
 ## iOS and Android
 
@@ -176,16 +176,15 @@ workspace, and takes `--prefix` for its components' selectors as well.
 `--desktop-only` makes a desktop-only app from the desktop template (`@ng-native/template-desktop`):
 `macos`, `linux` and `windows` alone in `expo.platforms`, its sidebar and menu bar starter screen,
 `@ng-native/desktop` and `@ng-native/expo` in place of the phone's status bar and system UI
-packages, and `macos`, `linux`, `windows` and `package` targets (see [macOS and Linux](#macos-and-linux)) in
-place of `run-ios` and `run-android`. `ng add` and
+packages, and `macos`, `linux`, `windows` and `package` targets (see
+[macOS and Linux](#macos-and-linux)) in place of `run-ios` and `run-android`. `ng add` and
 `ng generate @ng-native/schematics:application` both take it. Its `vitest.config.mts` has five
-projects: `node-macos`, `node-linux` and `node-windows`, in Node, which its `test` target runs
-alone through the Vitest builder's `project` option
-(`"options": { "project": ["node-macos", "node-linux", "node-windows"] }`), and `macos` and
-`linux`, which run `src/**/*.device.ts` inside the app and start Metro and open it.
-`src/app/app.device.ts` is the example: run `npx vitest --project macos` (on a Mac) or
-`npx vitest --project linux` (in GTK, on Linux or on a Mac in a container) in the project's
-folder.
+projects: `node-macos`, `node-linux` and `node-windows`, in Node, which its `test` target runs alone
+through the Vitest builder's `project` option
+(`"options": { "project": ["node-macos", "node-linux", "node-windows"] }`), and `macos` and `linux`,
+which run `src/**/*.device.ts` inside the app and start Metro and open it. `src/app/app.device.ts`
+is the example: run `npx vitest --project macos` (on a Mac) or `npx vitest --project linux` (in GTK,
+on Linux or on a Mac in a container) in the project's folder.
 
 `--bundleIdentifier` is the iOS bundle identifier and Android package in `app.json`. It defaults to
 `com.<scope>.<name>`, from the npm scope of the root `package.json`'s name and the app's name with
