@@ -66,7 +66,7 @@ if(MSVC)
   # keeps the absolute paths, which fit.
   if(CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     foreach(lang C CXX)
-      set(CMAKE_NINJA_DEPTYPE_${lang} gcc)
+      set(CMAKE_${lang}_DEPFILE_FORMAT gcc)
       set(CMAKE_DEPFILE_FLAGS_${lang} "/clang:-MD /clang:-MF /clang:<DEP_FILE>")
     endforeach()
   endif()
