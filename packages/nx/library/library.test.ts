@@ -483,6 +483,7 @@ describe('nx typecheck for a library in the TypeScript preset', () => {
         composite: false,
         emitDeclarationOnly: false,
         declarationMap: false,
+        importHelpers: false,
       },
       angularCompilerOptions: {
         strictTemplates: true,
@@ -514,6 +515,22 @@ describe('nx typecheck for a library in the TypeScript preset', () => {
       compilerOptions: { ...base.compilerOptions, declarationMap: true },
     }));
     await generate(tree, { directory: 'packages/ui' });
+    tree.write('packages/ui/src/lib/ui.ts', component('{{ count() }}'));
+    assert.equal(compile(tree, 'ngc', 'packages/ui/tsconfig.typecheck.json'), '');
+  });
+
+  it('passes in a workspace with no tslib, though the library is built with importHelpers', async () => {
+    const tree = tsPreset();
+    // Nothing installs tslib beside a generated library; a path that leads nowhere stands in for that.
+    updateJson(tree, 'tsconfig.base.json', (base) => ({
+      compilerOptions: { ...base.compilerOptions, paths: { tslib: ['./no-tslib'] } },
+    }));
+    await generate(tree, { directory: 'packages/ui' });
+    // As `@nx/js:library` writes it, which the stand-in for it here does not.
+    updateJson(tree, 'packages/ui/tsconfig.lib.json', (config) => ({
+      ...config,
+      compilerOptions: { ...config.compilerOptions, importHelpers: true },
+    }));
     tree.write('packages/ui/src/lib/ui.ts', component('{{ count() }}'));
     assert.equal(compile(tree, 'ngc', 'packages/ui/tsconfig.typecheck.json'), '');
   });
