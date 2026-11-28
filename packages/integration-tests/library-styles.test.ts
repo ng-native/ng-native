@@ -892,7 +892,8 @@ describe("an @ng-native package's own components, installed from npm", () => {
     const classes = new Set(
       rules.flatMap((rule) => rule.compounds.flatMap((c) => (c as { classes: string[] }).classes)),
     );
-    for (const name of ['md-h1', 'md-p', 'md-a', 'md-code', 'md-pre', 'md-table', 'md-img']) {
+    // A paragraph has no rule of its own: it takes the document's size from the host.
+    for (const name of ['md-h1', 'md-marker', 'md-a', 'md-code', 'md-pre', 'md-table', 'md-img']) {
       assert.ok(classes.has(name), name);
     }
     assert.ok(
