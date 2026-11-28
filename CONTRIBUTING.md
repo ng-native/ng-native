@@ -109,7 +109,7 @@ node wpt/fetch.mjs              # once, and after pin.mjs changes
 node wpt/run.mjs --check        # every suite, against expectations.json
 node wpt/run.mjs --update       # record what the change passes now
 node wpt/run.mjs dom/nodes      # one suite, or any part of a test's path, while working on it
-node wpt/run.mjs --jobs=4       # four processes at a time, as CI runs it
+node wpt/run.mjs --jobs=4 dom/  # four processes at a time, as CI runs all but intersection-observer
 ```
 
 `--check` fails on any difference in the subtests a file passes: one that passes fewer, and one
@@ -118,8 +118,9 @@ request. How a file ended (OK or TIMEOUT) is recorded but not compared, since a 
 passes nothing lands either side of its time limit from one run to the next.
 
 The Web Platform Tests workflow runs `--check` on the DOM, selector, CSSOM, `html/dom`,
-`domparsing` and `intersection-observer` suites with `--jobs=4`, in a minute or two on a laptop,
-when what they run on changes: the package,
+`domparsing` and `intersection-observer` suites, in about two minutes on a laptop. All but
+`intersection-observer` run with `--jobs=4`: two of its tests depend on timing, and fail more often
+beside other processes. It runs when what the suites run on changes: the package,
 `packages/fabric` and `packages/platform`, the layout fixtures in `packages/integration-tests`,
 `packages/testing`, the lockfile, or the workflow and its setup (the paths are in
 `.github/workflows/wpt.yml`). The full run takes over eight, one process at a time, so a change to
