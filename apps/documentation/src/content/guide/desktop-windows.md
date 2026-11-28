@@ -102,8 +102,9 @@ machine that downloaded it.
   time picker for a time, both side by side for `datetime`, and a 24-hour time for `countdown`. A
   choice outside `minimumDate` and `maximumDate` is moved inside them, on the `minuteInterval`.
 - **Notifications.** `@ng-native/expo/notifications` shows each as a Windows toast, and the app
-  hears it delivered. Triggers fire while the app runs, there is no badge on the taskbar, and a
-  click on a toast does not reach the app yet.
+  hears it delivered. Triggers fire while the app runs. A click on a toast, as it shows or in the
+  notification centre, raises the app and is the response it hears. The badge is a count drawn
+  over the taskbar buttons of the app's windows.
 - **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
   in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
   SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.

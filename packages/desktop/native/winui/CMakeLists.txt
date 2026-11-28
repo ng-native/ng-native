@@ -23,6 +23,8 @@ add_library(ngn_winui OBJECT
     modals.cpp
     notifications.cpp
     tray-icons.cpp
+    drawn-icon.cpp
+    taskbar-badge.cpp
     power-source.cpp
     secret-store.cpp
     shell-opener.cpp

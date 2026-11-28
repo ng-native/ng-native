@@ -12,6 +12,7 @@
 #include "dwrite-text.h"
 #include "notifications.h"
 #include "surface-input.h"
+#include "taskbar-badge.h"
 #include "tray-icons.h"
 #include "system.h"
 #include "winui-backend.h"
@@ -103,6 +104,8 @@ std::map<SurfaceId, controls::Grid> gWindowGrids;
 std::shared_ptr<ngn::winui::NotifyIconTray> gTrayIcons;
 // The scheme the app draws its windows in (Appearance.setColorScheme), or none to follow Windows.
 std::optional<std::string> gScheme;
+// The badge count, drawn over the taskbar buttons; kept for a window not shown yet.
+int gBadge = 0;
 
 void applyTheme(const controls::Grid &grid) {
   // The scheme the window draws in, and its background in it: Windows' own window colours, under
@@ -200,6 +203,10 @@ void showAppWindowIfUsed() {
   }
   gHost.appShown = true;
   gHost.windows->show(kAppSurface);
+  // A badge set before the window had a taskbar button.
+  if (gBadge > 0) {
+    ngn::winui::showTaskbarBadge(gBadge);
+  }
 }
 
 // Calls `fn` once after `ms` on the UI thread, from any thread; the answer cancels it.
@@ -506,7 +513,12 @@ void startRuntime() {
                                                                          .count()); },
                                .after = uiTimer},
                      .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
-                     .raise = [] { gHost.windows->show(kAppSurface); },
+                     .raise = [] { gHost.windows->raise(); },
+                     .badge =
+                         [](int count) {
+                           gBadge = count;
+                           ngn::winui::showTaskbarBadge(count);
+                         },
                  });
            },
        .fileDialogs = fileDialogs,

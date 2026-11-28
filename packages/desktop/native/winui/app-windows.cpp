@@ -211,6 +211,20 @@ void WinuiWindows::show(SurfaceId surface) {
   }
 }
 
+void WinuiWindows::raise() {
+  auto shown = [](const Entry &entry) { return entry.window && entry.window.Visible() && !entry.closing; };
+  if (auto it = windows_.find(front_); it != windows_.end() && shown(it->second)) {
+    it->second.window.Activate();
+    return;
+  }
+  for (auto &[surface, entry] : windows_) {
+    if (shown(entry)) {
+      entry.window.Activate();
+      return;
+    }
+  }
+}
+
 void WinuiWindows::report(SurfaceId surface) {
   auto it = windows_.find(surface);
   if (it == windows_.end() || !it->second.canvas) {

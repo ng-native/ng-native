@@ -52,6 +52,9 @@ class WinuiWindows final : public WindowBackend {
   // app renders into it (show).
   winrt::Microsoft::UI::Xaml::Controls::Canvas makeWindow(SurfaceId surface, const WindowRequest &request, bool app = false);
   void show(SurfaceId surface);
+  // Brings the app to the front: the window last in front, or another the app shows. An app that
+  // opens its windows through AppWindows never shows its own surface's, which this leaves hidden.
+  void raise();
   // The front window's handle, for a dialog's owner.
   HWND frontWindow() const;
   // The same window's XAML root, or null for none.

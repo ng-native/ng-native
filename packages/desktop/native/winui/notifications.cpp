@@ -140,6 +140,9 @@ class WindowsNotificationCenter final : public NotificationCenter, public std::e
 
   void setBadge(int count) override {
     badge_ = count;
+    if (hooks_.badge) {
+      hooks_.runOnUiThread([badge = hooks_.badge, count] { badge(count); });
+    }
   }
 
  private:
