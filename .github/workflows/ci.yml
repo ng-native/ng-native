@@ -221,7 +221,7 @@ jobs:
         run: node scripts/coverage.mjs --report --shards 4 --min 95
 
   # The documentation site, built and not deployed: a pull request that changes packages alone gets
-  # no preview (docs.yml), so this is where the site meets its change.
+  # a preview only when labelled (docs.yml), so this is where the site meets its change.
   docs:
     needs: changes
     if: >-

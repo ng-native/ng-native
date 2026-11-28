@@ -3,13 +3,13 @@ name: Docs
 # The documentation site on Cloudflare Pages. Production is what was last released: release.yml
 # calls this with the release tag, so the site never documents code that is not on npm yet.
 # A pull request that changes the site, an example or the workspace's setup gets a preview linked
-# from an updated comment. One that changes packages alone does not: ci.yml builds the site on main,
-# there rather than here so that a push never cancels a deployment. Run it by
-# hand on main to deploy a documentation fix before the next release, or supply a tag to redeploy
-# a released version.
+# from an updated comment. One that changes packages alone gets one with the `docs-preview` label,
+# as it is added and on each push after that. ci.yml builds the site on main, there rather than here
+# so that a push never cancels a deployment. Run it by hand on main to deploy a documentation fix
+# before the next release, or supply a tag to redeploy a released version.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_call:
     inputs:
       ref:
@@ -27,14 +27,17 @@ permissions:
   contents: read
   pull-requests: write
 
+# A label other than `docs-preview` runs nothing, so it has a group of its own: in the pull
+# request's, its run would replace one that deploys, waiting or in progress.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'docs-preview' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   changes:
     if: >-
       github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'docs-preview') &&
       github.event_name == 'pull_request' && inputs.ref == '' &&
       contains(github.workflow_ref, '/.github/workflows/docs.yml@')
     runs-on: ubuntu-latest
@@ -55,7 +58,9 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && github.event.pull_request.draft != true &&
-      needs.changes.outputs.docs-preview != 'false'
+      (github.event.action != 'labeled' || github.event.label.name == 'docs-preview') &&
+      (needs.changes.outputs.docs-preview != 'false' ||
+      contains(github.event.pull_request.labels.*.name, 'docs-preview'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
