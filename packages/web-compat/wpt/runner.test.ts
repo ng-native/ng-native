@@ -176,6 +176,44 @@ test('--check passes on what --update recorded, and fails on a file passing less
   });
 });
 
+test('--jobs runs batches at the same time, and keeps every result in order', () => {
+  // Passes where the other page runs beside it: each waits for the other to start. The first then
+  // takes longer, so it ends last.
+  const meets = (name: string, other: string, longer: number) =>
+    page(
+      `var fs = process.getBuiltinModule('fs');
+      fs.writeFileSync(process.env.MEET + '/${name}', '');
+      var until = Date.now() + 10000;
+      while (!fs.existsSync(process.env.MEET + '/${other}') && Date.now() < until);
+      var met = fs.existsSync(process.env.MEET + '/${other}');
+      for (var end = Date.now() + ${longer}; Date.now() < end;);
+      test(function () { if (!met) throw 1; }, 'met');
+      done();`,
+    );
+  inTemp('jobs', (root) => {
+    checkout(root, {}, { 'a.html': meets('a', 'b', 500), 'b.html': meets('b', 'a', 0) });
+    const run = nodeWith({ MEET: root }, root, 'run.mjs', '--update', '--jobs=2', '--batch=1');
+    assert.equal(run.status, 0, run.out);
+    const { files } = JSON.parse(readFileSync(join(root, 'expectations.json'), 'utf8'));
+    assert.equal(files['dom/nodes/a.html'].pass, 1);
+    assert.equal(files['dom/nodes/b.html'].pass, 1);
+    const results = JSON.parse(readFileSync(join(root, 'cache', 'results.json'), 'utf8'));
+    assert.deepEqual(Object.keys(results), ['dom/nodes/a.html', 'dom/nodes/b.html']);
+  });
+});
+
+test('with --jobs, a test process that dies is a CRASH and the files after it still run', () => {
+  inTemp('jobs-crash', (root) => {
+    checkout(root, {}, { 'c.html': twoTests('c') });
+    assert.equal(node(root, 'run.mjs', '--update').status, 0);
+    const run = nodeWith({ CRASH: 'a' }, root, 'run.mjs', '--check', '--jobs=2', '--batch=2');
+    assert.equal(run.status, 1, run.out);
+    assert.match(run.out, /CRASH dom\/nodes\/a\.html/);
+    assert.match(run.out, /1 files pass less than expected/);
+    assert.match(run.out, /3\/3 files/);
+  });
+});
+
 test('a full --update records afresh after the pin moves, and anything else fails before it runs', () => {
   inTemp('stale', (root) => {
     checkout(root);
@@ -260,7 +298,15 @@ test('the runner refuses a checkout that is missing, of another commit, changed 
 test('a count that is not a whole number above nothing is refused, not run on', () => {
   inTemp('options', (root) => {
     checkout(root);
-    for (const flag of ['--batch=0', '--batch=-1', '--batch=many', '--timeout=0', '--hang=1.5']) {
+    const flags = [
+      '--batch=0',
+      '--batch=-1',
+      '--batch=many',
+      '--jobs=0',
+      '--timeout=0',
+      '--hang=1.5',
+    ];
+    for (const flag of flags) {
       const run = node(root, 'run.mjs', flag);
       assert.equal(run.status, 2, `${flag}: ${run.out}`);
       assert.match(run.out, /must be a whole number above 0/);

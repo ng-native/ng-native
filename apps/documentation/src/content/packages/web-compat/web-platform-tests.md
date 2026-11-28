@@ -43,6 +43,7 @@ node wpt/fetch.mjs              # once, and after pin.mjs changes
 node wpt/run.mjs --check        # every suite, against expectations.json
 node wpt/run.mjs --update       # record what the change passes now
 node wpt/run.mjs dom/nodes      # one suite, or any part of a test's path, while working on it
+node wpt/run.mjs --jobs=4       # four processes at a time, as continuous integration runs it
 ```
 
 `run.mjs` refuses to run without the stamp `fetch.mjs` leaves when a fetch finishes. The stamp names
