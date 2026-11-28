@@ -2,7 +2,13 @@ import { isTextInput, type Engine, type EngineNode } from '@ng-native/fabric';
 import type { RendererExtension } from '@ng-native/platform';
 import { activate, ancestry, clickElement, disabled } from './activation.ts';
 import { canvasCreated, setCanvasSize } from './canvas.ts';
-import { documentOf, heldForMenu, listenAnywhere, type CompatDocument } from './document.ts';
+import {
+  documentOf,
+  eventPath,
+  heldForMenu,
+  listenAnywhere,
+  type CompatDocument,
+} from './document.ts';
 import { giveDefaults, giveRole, hoverWritten, scrollWhereStyled } from './elements.ts';
 import { nativeEvent } from './event-classes.ts';
 import { pluginFor } from './event-plugins.ts';
@@ -635,6 +641,12 @@ interface Touched {
 
 const touched = new WeakMap<EngineNode, Touched>();
 
+/** Whether `node` is `inner` or holds it. */
+function holds(node: EngineNode, inner: EngineNode): boolean {
+  for (let at: EngineNode | null = inner; at; at = at.parent) if (at === node) return true;
+  return false;
+}
+
 /**
  * The nodes a touch is on: the one that took it and the one it landed on. A touch goes to the node
  * that took it until it ends, which is what a pointer capture asks a browser for.
@@ -679,8 +691,10 @@ function touchedOf(engine: Engine, node: EngineNode): Touched {
   const tell = (type: string, event: unknown) => {
     const told = listeners.get(type);
     if (!told?.size && type !== 'click') return;
-    // A click is a pointer event too, on the node that took the touch.
-    const sent = pointer(type, type === 'click' ? node : landed, node, event) as Bubbling;
+    // A click is a pointer event too, sent where the touch landed while the node that took it
+    // still holds that, and to the node itself once a listener moved it out: where it is told.
+    const sentTo = type === 'click' && !holds(node, landed) ? node : landed;
+    const sent = pointer(type, sentTo, node, event) as Bubbling;
     deliverAs(event, () => deliver(node, type, told, sent));
   };
   /** A finger held where it landed is what asks for a context menu with no second button. */
@@ -908,7 +922,7 @@ export function touchFields(native: unknown, top: number): Record<string, unknow
 function pointer(type: string, target: EngineNode, current: EngineNode, event: unknown): object {
   const touch = (event as { nativeEvent?: { identifier?: number } }).nativeEvent;
   return nativeEvent(type, {
-    ...domFields(type, target, event),
+    ...domFields(type, target, event, type === 'click' ? target : undefined),
     currentTarget: current,
     pointerId: touch?.identifier ?? 0,
     pointerType: 'touch',
@@ -935,10 +949,31 @@ function noKeysHeld(type: string): object {
 }
 
 /** A DOM event as a listener reads one, of the kind a browser sends it as. */
-function dom(type: string, target: EngineNode, event: unknown): object {
+export function dom(type: string, target: EngineNode, event: unknown): object {
   const fields = domFields(type, target, event);
   const mouse = MOUSE_OF_TOUCH.has(type);
   return nativeEvent(type, mouse ? { ...fields, ...noKeysHeld(type), detail: 1 } : fields);
+}
+
+/**
+ * The path each event native said goes up, by the type it is heard as, taken before the first
+ * listener hears it: a release is a `pointerup` and then a `click`, which goes up from where the
+ * node is once the `pointerup` listeners have run.
+ */
+const paths = new WeakMap<object, Map<string, readonly object[]>>();
+
+/**
+ * The path an event goes up from where it was sent, to the document and the window where that
+ * is in the page: taken once for each type, so a listener that moves the node leaves the path it
+ * went up.
+ */
+function pathOf(type: string, sentTo: EngineNode, event: unknown): readonly object[] {
+  const key = typeof event === 'object' && event !== null ? event : undefined;
+  const taken = key && paths.get(key)?.get(type);
+  if (taken) return taken;
+  const path = eventPath(engineOf(sentTo), sentTo);
+  if (key) (paths.get(key) ?? paths.set(key, new Map()).get(key)!).set(type, path);
+  return path;
 }
 
 /** What native said of events a listener has cancelled. */
@@ -948,19 +983,28 @@ const cancelled = new WeakSet<object>();
 export const wasCancelled = (native: object): boolean => cancelled.has(native);
 
 /** What a DOM event says of itself: its type, its target, and the native event behind it. */
-function domFields(type: string, target: EngineNode, event: unknown): Record<string, unknown> {
+function domFields(
+  type: string,
+  target: EngineNode,
+  event: unknown,
+  // What the event was sent to, which a listener on a box around it tells from that box.
+  sentTo = (event as { target?: EngineNode | null } | undefined)?.target ?? target,
+): Record<string, unknown> {
   // What native said, which every element the event goes up through is told of.
   const native = (event as { nativeEvent?: object } | undefined)?.nativeEvent;
   // Before a listener is told of a touch and measures: see `touch-place.ts`.
   noteTouch(engineOf(target), type, event);
+  const path = pathOf(type, sentTo, event);
   return {
     ...touchFields(native, windowTop(engineOf(target))),
     // The key a field says was pressed: see `field.ts`.
     ...keyOf(native as { key?: unknown } | undefined),
     type,
-    // What the event was sent to, which a listener on a box around it tells from that box.
-    target: (event as { target?: EngineNode | null } | undefined)?.target ?? target,
+    target: sentTo,
     currentTarget: target,
+    // What it goes up through, from where it was sent: Taiga UI tells where a focus went by the
+    // first of it.
+    composedPath: () => [...path],
     nativeEvent: event,
     defaultPrevented: cancelled.has(native ?? {}),
     preventDefault(this: { defaultPrevented?: boolean }) {
