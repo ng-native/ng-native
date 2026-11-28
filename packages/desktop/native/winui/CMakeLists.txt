@@ -25,6 +25,7 @@ add_library(ngn_winui OBJECT
     tray-icons.cpp
     drawn-icon.cpp
     taskbar-badge.cpp
+    window-frames.cpp
     power-source.cpp
     secret-store.cpp
     shell-opener.cpp
@@ -34,7 +35,7 @@ add_library(ngn_winui OBJECT
     text-field.cpp
     winui-backend.cpp)
 target_link_libraries(ngn_winui PUBLIC ngn_core_runtime ngn_curl ngn_bcrypt ngn_libraries ngn_winrt
-    d2d1 d3d11 dxgi dwrite windowscodecs shell32 shlwapi ole32 oleaut32 user32 comctl32 advapi32 bcrypt gdi32 powrprof)
+    d2d1 d3d11 dwmapi dxgi dwrite windowscodecs shell32 shlwapi ole32 oleaut32 user32 comctl32 advapi32 bcrypt gdi32 powrprof)
 target_compile_options(ngn_winui PUBLIC ${NGN_WARNINGS} -Wno-unused-parameter -Wno-missing-field-initializers
     # C++/WinRT's projection, generated code included from every source.
     -Wno-deprecated-declarations)

@@ -1,6 +1,7 @@
 #include "taskbar-badge.h"
 
 #include "drawn-icon.h"
+#include "window-frames.h"
 
 #include <dwrite.h>
 #include <shobjidl.h>
@@ -12,23 +13,6 @@
 namespace ngn::winui {
 
 namespace {
-
-// The process's top-level windows with a taskbar button: the XAML windows it made.
-std::vector<HWND> appWindows() {
-  std::vector<HWND> found;
-  EnumThreadWindows(
-      GetCurrentThreadId(),
-      [](HWND window, LPARAM param) -> BOOL {
-        wchar_t name[64];
-        if (GetWindow(window, GW_OWNER) == nullptr && GetClassNameW(window, name, 64) > 0 &&
-            std::wstring_view(name) == L"WinUIDesktopWin32WindowClass") {
-          reinterpret_cast<std::vector<HWND> *>(param)->push_back(window);
-        }
-        return TRUE;
-      },
-      reinterpret_cast<LPARAM>(&found));
-  return found;
-}
 
 // `text` in white on a red disc, `size` pixels square.
 HICON badgeIcon(const std::wstring &text, int size) {
@@ -70,7 +54,7 @@ void showTaskbarBadge(int count) {
     icon = badgeIcon(text, GetSystemMetrics(SM_CXSMICON));
     label = std::to_wstring(count);
   }
-  for (HWND window : appWindows()) {
+  for (HWND window : appWindowHandles()) {
     taskbar->SetOverlayIcon(window, icon, label.c_str());
   }
   if (icon) {

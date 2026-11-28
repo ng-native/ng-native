@@ -14,6 +14,7 @@
 #include "surface-input.h"
 #include "taskbar-badge.h"
 #include "tray-icons.h"
+#include "window-frames.h"
 #include "system.h"
 #include "winui-backend.h"
 
@@ -114,6 +115,7 @@ void applyTheme(const controls::Grid &grid) {
   grid.RequestedTheme(dark ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light);
   grid.Background(xaml::Media::SolidColorBrush(dark ? winrt::Windows::UI::ColorHelper::FromArgb(255, 0x20, 0x20, 0x20)
                                                     : winrt::Windows::UI::ColorHelper::FromArgb(255, 0xf3, 0xf3, 0xf3)));
+  ngn::winui::setFramesDark(dark);
 }
 
 std::mutex gBundleMutex;

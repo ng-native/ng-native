@@ -108,9 +108,8 @@ machine that downloaded it.
 - **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
   in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
   SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.
-- **Appearance.** `ColorScheme.set()` draws the windows and their controls light or dark, but not
-  the title bar, which stays as Windows draws it. Without it the app follows Windows' own setting,
-  and changes with it.
+- **Appearance.** `ColorScheme.set()` draws the windows, their title bars and their controls light
+  or dark. Without it the app follows Windows' own setting, and changes with it.
 - **The OS.** The `OS` token and `Platform.OS` are `'windows'`, `DESKTOP` is true and `APPLE` is
   false.
 - **Files.** A Windows build resolves `.windows`, then `.ios`, then `.native` files, and
