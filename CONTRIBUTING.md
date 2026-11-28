@@ -239,8 +239,8 @@ See [RELEASING.md](./docs/RELEASING.md) for how an actual release goes out.
   request changes distribution inputs, CI builds the packages and publishes them to
   [pkg.pr.new](https://pkg.pr.new) (`.github/workflows/preview.yml`). The pull request comment gives
   the install commands.
-- A pull request that changes packages alone gets no preview of the documentation site. A maintainer
-  adds the `docs-preview` label for one.
+- A pull request that changes packages alone gets no preview of the documentation site. Once it is
+  ready, a maintainer adds the `docs-preview` label for one. A draft gets none, labelled or not.
 
 ### Checking a change against main
 
