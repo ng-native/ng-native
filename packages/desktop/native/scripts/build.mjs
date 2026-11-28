@@ -124,6 +124,7 @@ export function parseBuildArgs(argv, { cwd = process.cwd(), arch = process.arch 
  * keeps its own.
  *
  * @param {'x64' | 'arm64'} arch
+ * @param {NodeJS.ProcessEnv} [env]
  * @returns {Record<string, string>}
  */
 export function visualStudioEnv(arch, env = process.env) {
@@ -154,15 +155,13 @@ export function visualStudioEnv(arch, env = process.env) {
   const host = process.arch === 'arm64' ? 'arm64' : 'x64';
   const target = host === arch ? arch : `${host}_${arch}`;
   // vcvarsall needs vswhere on PATH, which its own installer folder is not.
-  const output = execFileSync(
-    'cmd.exe',
-    ['/d', '/s', '/c', `"call "${vcvars}" ${target} >nul && set"`],
-    {
-      encoding: 'utf8',
-      windowsVerbatimArguments: true,
-      env: { ...env, PATH: `${path.dirname(vswhere)};${env.PATH ?? env.Path ?? ''}` },
-    },
-  );
+  const called = spawnSync('cmd.exe', ['/d', '/s', '/c', `"call "${vcvars}" ${target} >nul && set"`], {
+    encoding: 'utf8',
+    windowsVerbatimArguments: true,
+    env: { ...env, PATH: `${path.dirname(vswhere)};${env.PATH ?? env.Path ?? ''}` },
+  });
+  if (called.status !== 0) throw new Error(`${vcvars} ${target} failed: ${called.stderr}`);
+  const output = called.stdout;
   /** @type {Record<string, string>} */
   const vars = {};
   for (const line of output.split(/\r?\n/)) {
@@ -256,7 +255,10 @@ export function shortReactNative(cache, reactNative) {
 /** A path as CMake lists take it, with `/` between its parts. @param {string} p */
 const forwardSlashes = (p) => p.split(path.sep).join('/');
 
-/** @param {string} dir @param {string} command @param {string[]} args @param {NodeJS.ProcessEnv} env */
+/**
+ * @param {string} command @param {string[]} args @param {NodeJS.ProcessEnv} env
+ * @param {string} [dir] where it runs, this process's folder for none
+ */
 function run(command, args, env, dir) {
   const result = spawnSync(command, args, { cwd: dir, env, stdio: ['ignore', 2, 2] });
   if (result.status !== 0)

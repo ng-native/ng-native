@@ -214,7 +214,7 @@ export function codegenLibrary(
         'macos',
         'windows',
       ]);
-      /** @param {string} dir */
+      /** @param {string} dir @returns {string | null} */
       const find = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           if (!entry.isDirectory() || skip.has(entry.name)) continue;

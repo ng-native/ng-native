@@ -115,7 +115,7 @@ const tar =
     ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
     : 'tar';
 
-/** @param {string[]} args @param {string} [cwd] */
+/** @param {string} command @param {string[]} args @param {string} [cwd] */
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, stdio: ['ignore', 'inherit', 'inherit'] });
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed`);
