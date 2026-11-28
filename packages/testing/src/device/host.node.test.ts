@@ -157,6 +157,46 @@ describe('the device test host', () => {
     assert.equal(mounted.length, 2);
   });
 
+  // Android starts a recreated activity's surface, then stops the old one, whose beforeMount may
+  // still be pending: an app mounted on it after that is never told it stopped.
+  for (const ends of ['resolves', 'rejects'] as const) {
+    it(`does not mount on a replaced surface whose beforeMount ${ends} late`, async () => {
+      const pending: { resolve(): void; reject(error: Error): void }[] = [];
+      const roots: number[] = [];
+      const fabric = createFakeFabric();
+      globals['nativeFabricUIManager'] = {
+        ...fabric,
+        completeRoot: (root: number, ...rest: unknown[]) => {
+          roots.push(root);
+          return (fabric.completeRoot as (...args: unknown[]) => unknown)(root, ...rest);
+        },
+      };
+      const logged: unknown[] = [];
+      console.error = (...args: unknown[]) => logged.push(...args);
+      startDeviceTests({
+        url: 'http://pool.test',
+        beforeMount: () =>
+          new Promise<void>((resolve, reject) => pending.push({ resolve, reject })),
+        onMount: (app) => mounted.push(app),
+      });
+      runnable?.({ rootTag: 1 });
+      runnable?.({ rootTag: 11 });
+      await until(() => pending.length === 2);
+
+      pending[1]?.resolve();
+      await until(() => polls.length > 0);
+      if (ends === 'resolves') pending[0]?.resolve();
+      else pending[0]?.reject(new Error('too late'));
+      await new Promise((done) => setTimeout(done, 50));
+      assert.equal(mounted.length, 1, 'mounted on the replaced surface');
+      assert.equal(polls.length, 1, 'polled for the replaced surface');
+      assert.deepEqual(logged, [], 'said no test ran, beside a host that runs them');
+      assert.ok(roots.length > 0 && roots.every((root) => root === 11), `drew on ${roots}`);
+      const host = mounted[0]?.applicationRef.components[0]?.instance as { status(): string };
+      assert.equal(host.status(), 'Waiting for Vitest');
+    });
+  }
+
   // As before beforeMount: an app without one mounts in the runnable call itself.
   it('mounts at once when there is no beforeMount', async () => {
     startDeviceTests({ url: 'http://pool.test', onMount: (app) => mounted.push(app) });

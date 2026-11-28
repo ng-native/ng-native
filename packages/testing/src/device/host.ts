@@ -77,8 +77,14 @@ const mountOptions = (given: DeviceTestsOptions['mount']): MountOptions =>
 /** Register the app's runnable as the device test host. Call it instead of the app's own. */
 export function startDeviceTests(options: DeviceTestsOptions = {}): void {
   const { AppRegistry } = reactNative();
+  let latest: number | string;
   AppRegistry.registerRunnable('main', ({ rootTag }) => {
+    latest = rootTag;
     const start = (failure: Error | null) => {
+      // A later surface replaced this one while beforeMount was pending, as when Android recreates
+      // the activity. This one has stopped or is about to, which an app mounted now may never hear.
+      if (rootTag !== latest) return;
+      if (failure) console.error(failure);
       const recorder = record(getFabricUIManager());
       const app = mount(
         Number(rootTag),
@@ -103,11 +109,7 @@ export function startDeviceTests(options: DeviceTestsOptions = {}): void {
       .then(options.beforeMount)
       .then(
         () => start(null),
-        (error: unknown) => {
-          const failure = beforeMountFailed(error);
-          console.error(failure);
-          start(failure);
-        },
+        (error: unknown) => start(beforeMountFailed(error)),
       );
   });
 }

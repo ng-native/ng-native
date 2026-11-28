@@ -67,6 +67,8 @@ and every test file fails with its error. An app that mounts in the fallback fac
 fails catches the error itself:
 
 ```ts
+import { loadFonts } from '@ng-native/expo/fonts';
+
 startDeviceTests({
   mount: mountOptions,
   beforeMount: () => loadFonts(tailwind).catch(() => undefined),
