@@ -1306,6 +1306,25 @@ function isBrowserSource(filename, root = process.cwd()) {
     );
 }
 
+/** The element a component with no selector in a browser source is hosted by. */
+const BROWSER_HOST = 'ng-browser-component';
+
+/**
+ * A browser source's compiled components with no selector hosted by `BROWSER_HOST`. Angular
+ * hosts every such component in an `ng-component`, a native one's too, and that one keeps the
+ * layout of a native view.
+ *
+ * ponytail: a sheet's `ng-component` rule no longer matches these hosts, as no library writes one.
+ */
+const browserHosts = (code) =>
+  code.replace(/(\bselectors:\s*\[\s*\[\s*)(["'])ng-component\2/g, `$1$2${BROWSER_HOST}$2`);
+
+/** A file's compiled code, and what it adds to the elements laid out as a browser's, if any. */
+function forBrowsers(src, code, filename, root) {
+  if (!isBrowserSource(filename, root)) return { code, named: '' };
+  return { code: browserHosts(code), named: browserElements(src) };
+}
+
 /** What a file's selectors add to the elements the app lays out as a browser's, to end it with. */
 function browserElements(src) {
   const names = new Set();
@@ -1315,6 +1334,11 @@ function browserElements(src) {
       const element = /^\s*([A-Za-z][\w-]*)/.exec(part);
       if (element) names.add(element[1].toLowerCase());
     }
+  }
+  // A component with no selector is hosted by an element of its own: see `browserHosts`.
+  for (const [, decorator] of src.matchAll(/@Component\s*\(([\s\S]*?)\bclass\s/g)) {
+    // A property of the metadata's, after its brace or a comma, and not words in a template.
+    if (!/[{,]\s*selector\s*:/.test(decorator)) names.add(BROWSER_HOST);
   }
   if (!names.size) return '';
   return (
@@ -1602,11 +1626,11 @@ function transformAngular(src, filename, options = {}, compile = compileTwice) {
     const sheets = styleBlock(src, filename, components, resources, platform, warn);
     const { quiet, hmr } = hotParts(src, filename, components, resources, options, warn);
     // Components copied into the app from a library written for a browser: see `browserElements`.
-    const named = isBrowserSource(filename, options.projectRoot) ? browserElements(src) : '';
+    const { code, named } = forBrowsers(src, result.code, filename, options.projectRoot);
     // Dev keeps the emitted CSS: the bundle size does not matter there, and the HMR path is
     // easier to reason about when the compiler's output is untouched.
     const compiled = withSheets(
-      options.dev === true ? result.code : stripComponentStyles(result.code, filename),
+      options.dev === true ? code : stripComponentStyles(code, filename),
       filename,
       sheets,
     );

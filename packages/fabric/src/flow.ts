@@ -43,6 +43,12 @@ export interface FlowTree<T> {
   hasText(node: T): boolean;
   /** Whether the node is a run of text, which has no style and sits in a line as a word does. */
   isText?(node: T): boolean;
+  /**
+   * Whether the node keeps the line breaks in its own text, as a `<pre>` and what is in one do:
+   * the text and the boxes beside it are one line box, a paragraph, and not lines of words. Asked
+   * last, and only of a node with both, as it can look at everything the node is in.
+   */
+  keepsBreaks?(node: T): boolean;
 }
 
 export interface FlowPlan<T> {
@@ -148,16 +154,20 @@ function startsContext<T>(tree: FlowTree<T>, node: T): boolean {
   );
 }
 
-/** The runs of inline-level boxes among a container's in-flow children, one box a run too. */
+/**
+ * The runs of inline-level boxes among a container's in-flow children, one box a run too, with
+ * the text beside them: a browser puts both on the same lines. Text with no box beside it is a
+ * block of its own.
+ */
 function runsOf<T>(tree: FlowTree<T>, flow: readonly T[]): Map<T, T[]> {
   const runs = new Map<T, T[]>();
   let run: T[] = [];
   for (const child of [...flow, undefined]) {
-    if (child !== undefined && inlineLevel(tree, child)) {
+    if (child !== undefined && (inlineLevel(tree, child) || tree.isText?.(child) === true)) {
       run.push(child);
       continue;
     }
-    if (run.length) runs.set(run[0]!, run);
+    if (run.some((each) => inlineLevel(tree, each))) runs.set(run[0]!, run);
     run = [];
   }
   return runs;
@@ -174,8 +184,9 @@ function collapseChildren<T>(tree: FlowTree<T>, flow: readonly T[], openTop: boo
   let emitted = 0;
   let last: T | undefined;
   let lineLast = false;
+  const lined = new Set([...runs.values()].flat());
   for (const child of flow) {
-    if (inlineLevel(tree, child)) {
+    if (lined.has(child)) {
       // The boxes after the first of a line are in it already.
       if (!runs.has(child)) continue;
       // A line: the margins before it end here, and its boxes keep their own inside it.
@@ -247,7 +258,9 @@ function analyse<T>(
   // Text beside inline-level boxes is on their line, as words are: with no block among them,
   // the container is lines of both. Text alone, or among blocks, is a block of its own.
   const inLine = (child: T) => inlineLevel(tree, child) || tree.isText?.(child) === true;
-  if (flow.some((child) => inlineLevel(tree, child)) && flow.every(inLine)) {
+  const whole = () =>
+    flow.some((child) => tree.isText?.(child)) && tree.keepsBreaks?.(node) === true;
+  if (flow.some((child) => inlineLevel(tree, child)) && flow.every(inLine) && !whole()) {
     const plan: FlowPlan<T> = { kind: 'lines', margins: null, inline: none, lines: new Map() };
     return { own: ownMargins(tree, node), plan };
   }
