@@ -122,8 +122,8 @@ gh workflow run release.yml --ref <branch> -f dry_run=true
 
 The workflow then builds the canary natively for iOS and Android (`native.yml`). Each release build
 is then launched, iOS on a simulator and Android on an emulator, and driven through a short Maestro
-flow (`examples/canary/.maestro/release`) to catch launch crashes. Ready pull requests run the same
-smoke flows when mobile inputs change. Beside it, the
+flow (`examples/canary/.maestro/release`) to catch launch crashes. Ready pull requests run the
+Android flow when mobile inputs change, and the iOS one unless Android covers the change. Beside it, the
 `generators` job adds a native app to a fresh `ng new` workspace with `ng add @ng-native/schematics`,
 and to a fresh Nx `angular-monorepo` workspace with `nx add @ng-native/nx`, runs the generator
 commands each docs page gives, and tests and bundles each, installing with npm. A third job follows

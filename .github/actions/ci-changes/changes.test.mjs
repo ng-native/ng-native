@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { classify } from './changes.mjs';
@@ -23,6 +24,7 @@ test('public prose builds the site and internal prose only needs formatting', ()
   assert.deepEqual(selected([article]), ['check-markdown', 'docs']);
   assert.deepEqual(selected([example]), ['docs']);
   assert.deepEqual(selected(['docs/ARCHITECTURE.md', '.claude/skills/work-issues/SKILL.md']), []);
+  assert.deepEqual(selected(['.all-contributorsrc']), []);
   assert.deepEqual(selected(['packages/fabric/README.md', '.nx/version-plans/fix.md']), [
     'check-markdown',
   ]);
@@ -67,11 +69,66 @@ test('runtime, registry, and setup changes keep their verification', () => {
   assert.ok(selected(['.github/actions/setup/action.yml']).includes('device'));
   assert.ok(selected(['.github/actions/ci-changes/changes.mjs']).includes('desktop-core'));
   assert.deepEqual(selected(['.github/workflows/device-tests.yml']), ['device']);
-  assert.deepEqual(selected(['.github/workflows/native.yml']), ['native']);
+  assert.deepEqual(selected(['.github/workflows/native.yml']), ['native', 'native-ios']);
   assert.deepEqual(selected(['.github/workflows/docs.yml']), ['docs']);
   assert.deepEqual(selected(['.github/workflows/preview.yml']), ['published']);
   assert.equal(classify(['pnpm-lock.yaml'], false)['desktop-linux'], false);
   assert.equal(classify(['pnpm-lock.yaml'])['desktop-linux'], true);
+});
+
+test('only what the Android smoke test covers skips the iOS one', () => {
+  for (const file of [
+    'packages/web-compat/src/document.ts',
+    'packages/fabric/src/runtime.ts',
+    'packages/metro/css/compile.cjs',
+    'packages/testing/src/device/pool.ts',
+    'examples/canary/src/app/home.css',
+  ]) {
+    assert.ok(selected([file]).includes('native'), file);
+    assert.ok(!selected([file]).includes('native-ios'), file);
+    assert.ok(
+      selected([file, 'pnpm-lock.yaml']).includes('native-ios'),
+      `${file} and the lockfile`,
+    );
+  }
+  for (const file of [
+    'packages/components/ios/NgNativeView.swift',
+    'packages/components/package.json',
+    'packages/components/src/menu.ios.ts',
+    'packages/device/src/spawn-rules.ts',
+    'packages/expo/src/native.ts',
+    'packages/metro/app.plugin.cjs',
+    'packages/metro/css/compile.ios.cjs',
+    'packages/metro/transformer.cjs',
+    'packages/testing/package.json',
+    'examples/canary/.maestro/release/smoke.yaml',
+    'examples/canary/app.json',
+    'a-new-file.ts',
+  ]) {
+    assert.ok(selected([file]).includes('native-ios'), file);
+  }
+});
+
+test("no file in the canary's iOS fingerprint skips the iOS smoke test", async () => {
+  const canary = fileURLToPath(new URL('../../../examples/canary/', import.meta.url));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const require = createRequire(join(canary, 'package.json'));
+  const { createFingerprintAsync } = createRequire(require.resolve('expo/package.json'))(
+    '@expo/fingerprint',
+  );
+  const { sources } = await createFingerprintAsync(canary, { platforms: ['ios'], silent: true });
+  const native = sources
+    .filter(({ type }) => type !== 'contents')
+    .map(({ filePath }) => relative(root, resolve(canary, filePath)).replaceAll('\\', '/'));
+  // Its own sources, so a fingerprint that stopped listing them does not pass for one that agrees.
+  assert.ok(native.includes('packages/components/ios'), native.join('\n'));
+  for (const file of native) {
+    // A directory stands for what is in it, TypeScript among it.
+    for (const changed of [file, `${file}/index.ts`]) {
+      const jobs = selected([changed]);
+      assert.ok(!jobs.includes('native') || jobs.includes('native-ios'), changed);
+    }
+  }
 });
 
 function inRepository(verify) {

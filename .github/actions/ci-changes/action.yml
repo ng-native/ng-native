@@ -32,6 +32,9 @@ outputs:
   native:
     description: Build and smoke-test the release canary on mobile.
     value: ${{ steps.classify.outputs.native }}
+  native-ios:
+    description: Smoke-test the release canary on iOS for a pull request.
+    value: ${{ steps.classify.outputs.native-ios }}
   device:
     description: Run the development canary's mobile device tests.
     value: ${{ steps.classify.outputs.device }}

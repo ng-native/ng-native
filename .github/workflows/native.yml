@@ -5,8 +5,9 @@ name: Native builds
 # emulator and driven through a short Maestro flow, because an app that builds can still crash
 # the moment it opens: a runtime feature Hermes lacks, or a native module nobody linked.
 #
-# Both halves run on ready pull requests and pushes to main that change mobile inputs, by hand,
-# and when the release workflow calls this before publishing. Each launches a release build with
+# Both halves run on pushes to main that change mobile inputs, by hand, and when the release
+# workflow calls this before publishing. On a ready pull request that changes them, Android runs, and
+# iOS runs unless Android covers the change (see `ios`). Each launches a release build with
 # its bundle and walks examples/canary/.maestro/release: iOS on a simulator, Android on an emulator.
 # Both are built to be quick: each app is kept by Expo's fingerprint of its native half, so a run
 # that changes only JavaScript puts a new bundle into the kept app; and a build that is needed is
@@ -40,6 +41,7 @@ jobs:
       actions: read
     outputs:
       native: ${{ steps.classify.outputs.native }}
+      native-ios: ${{ steps.classify.outputs.native-ios }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,11 +52,16 @@ jobs:
         with:
           token: ${{ github.token }}
 
+  # Not on a pull request that changes only what the Android release build covers as well
+  # (`androidCovers` in ci-changes). The iOS device tests still run there, and the push to main and
+  # the release run this. macOS jobs are few at a time and queue, so this one runs where it can fail
+  # alone.
   ios:
     needs: changes
     if: >-
       !cancelled() && github.event.pull_request.draft != true &&
-      needs.changes.outputs.native != 'false'
+      needs.changes.outputs.native != 'false' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.native-ios != 'false')
     runs-on: macos-latest
     # The build, cold, is most of it; with a cached app, the bundle, simulator and flow are a few
     # minutes, and up to three more while the simulator's first boot settles (smoke-ios.sh).
