@@ -10,9 +10,9 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
 draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
-bar, the header row's items, context menus, modals, tray icons and Fast Refresh from the dev
-server. It does not yet have split views, notifications, media, drag and drop, or a prebuilt
-host, which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+bar, the header row's items, context menus, modals, tray icons, notifications and Fast Refresh
+from the dev server. It does not yet have split views, media, drag and drop, or a prebuilt host,
+which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
 
 ## Start
 
@@ -101,6 +101,9 @@ machine that downloaded it.
 - **Date pickers.** A `<date-time-picker>` is Windows' calendar date picker for a date and its
   time picker for a time, both side by side for `datetime`, and a 24-hour time for `countdown`. A
   choice outside `minimumDate` and `maximumDate` is moved inside them, on the `minuteInterval`.
+- **Notifications.** `@ng-native/expo/notifications` shows each as a Windows toast, and the app
+  hears it delivered. Triggers fire while the app runs, there is no badge on the taskbar, and a
+  click on a toast does not reach the app yet.
 - **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
   in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
   SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.

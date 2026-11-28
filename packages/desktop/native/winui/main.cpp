@@ -10,6 +10,7 @@
 #include "services.h"
 #include "control-measurer.h"
 #include "dwrite-text.h"
+#include "notifications.h"
 #include "surface-input.h"
 #include "tray-icons.h"
 #include "system.h"
@@ -56,6 +57,7 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <map>
@@ -198,6 +200,27 @@ void showAppWindowIfUsed() {
   }
   gHost.appShown = true;
   gHost.windows->show(kAppSurface);
+}
+
+// Calls `fn` once after `ms` on the UI thread, from any thread; the answer cancels it.
+std::function<void()> uiTimer(double ms, std::function<void()> fn) {
+  auto cancelled = std::make_shared<std::atomic<bool>>(false);
+  gHost.backend->runOnUiThread([ms, fn = std::move(fn), cancelled]() mutable {
+    auto timer = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread().CreateTimer();
+    timer.Interval(std::chrono::microseconds(static_cast<int64_t>(std::max(0.0, ms) * 1000)));
+    timer.IsRepeating(false);
+    // The timer keeps itself until it fires.
+    auto held = std::make_shared<winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer>(timer);
+    timer.Tick([fn = std::move(fn), cancelled, held](auto &&, auto &&) mutable {
+      held->Stop();
+      if (!*cancelled) {
+        fn();
+      }
+      held.reset();
+    });
+    timer.Start();
+  });
+  return [cancelled] { *cancelled = true; };
 }
 
 void startRuntime() {
@@ -473,6 +496,19 @@ void startRuntime() {
        .shell = ngn::winui::makeShellOpener(),
        .secrets = ngn::winui::makeSecretStore(appId),
        .sleep = ngn::winui::makeSleepPreventer(),
+       .notifications =
+           [appData](std::shared_ptr<ngn::NotificationEvents> events) {
+             return ngn::winui::makeNotificationCenter(
+                 appData, std::move(events),
+                 {
+                     .clock = {.now = [] { return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                                         std::chrono::system_clock::now().time_since_epoch())
+                                                                         .count()); },
+                               .after = uiTimer},
+                     .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+                     .raise = [] { gHost.windows->show(kAppSurface); },
+                 });
+           },
        .fileDialogs = fileDialogs,
        .fileWatcher = ngn::winui::makeFileWatcher(),
        // A dev run has no packaged metadata to look in.
