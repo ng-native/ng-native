@@ -8,10 +8,11 @@
  * 6d`. `top` below is where a row starts.
  */
 import assert from 'node:assert/strict';
-import { before, describe, it, mock } from 'node:test';
+import { before, describe, it } from 'node:test';
 import type { Type } from '@angular/core';
 import { fireEvent, render, settle, type FakeFabricNode } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
+import { holdDelayedTimers } from './hold-delayed-timers.ts';
 import { recorder } from './native-animated.ts';
 
 const WIDTH = 300;
@@ -40,28 +41,33 @@ describe('sticky levels on rows that size themselves, placed from JavaScript', (
   });
 
   it('pins them where a negative rowGap makes the rows rendered ahead longer than those above', async () => {
-    // Day 2's entries, rows 3 to 6, shorter than the gap: the year, the month and day 8, rendered
-    // ahead of the window, come to more than every row before it. Day 8's own are tall, so day 14
-    // is far below and pushes nothing off.
-    const gap = -20;
-    const short = new Map([
-      ...[3, 4, 5, 6].map((index) => [index, 5] as const),
-      ...[9, 10, 11, 12, 13].map((index) => [index, 100] as const),
-    ]);
-    const at = (index: number) => {
-      let sum = 0;
-      for (let k = 0; k < index; k++) sum += (short.get(k) ?? size(k)) + gap;
-      return sum;
-    };
-    const { drawn, placed, measure, scroll, window } = await boot({}, gap);
-    for (const [index, height] of short) await measure(index, height);
-    const y = at(9) + 5;
-    await scroll(y);
-    assert.deepEqual([0, 1, 8].map(drawn), [y, y + 50, y + 90]);
-    const after = window()
-      .map((r) => r.index)
-      .filter((index) => index > 8);
-    assert.deepEqual(after.map(placed), after.map(at), 'the rows after them at their own places');
+    const held = holdDelayedTimers();
+    try {
+      // Day 2's entries, rows 3 to 6, shorter than the gap: the year, the month and day 8, rendered
+      // ahead of the window, come to more than every row before it. Day 8's own are tall, so day 14
+      // is far below and pushes nothing off.
+      const gap = -20;
+      const short = new Map([
+        ...[3, 4, 5, 6].map((index) => [index, 5] as const),
+        ...[9, 10, 11, 12, 13].map((index) => [index, 100] as const),
+      ]);
+      const at = (index: number) => {
+        let sum = 0;
+        for (let k = 0; k < index; k++) sum += (short.get(k) ?? size(k)) + gap;
+        return sum;
+      };
+      const { drawn, placed, measure, scroll, window } = await boot({}, gap);
+      for (const [index, height] of short) await measure(index, height);
+      const y = at(9) + 5;
+      await scroll(y);
+      assert.deepEqual([0, 1, 8].map(drawn), [y, y + 50, y + 90]);
+      const after = window()
+        .map((r) => r.index)
+        .filter((index) => index > 8);
+      assert.deepEqual(after.map(placed), after.map(at), 'the rows after them at their own places');
+    } finally {
+      held.mock.restore();
+    }
   });
 
   it('renders each pinned row the window has left behind', async () => {
@@ -96,14 +102,6 @@ describe('sticky levels on rows that size themselves, placed from JavaScript', (
 });
 
 describe('sticky levels on rows that size themselves, moved on the native side', () => {
-  // Measuring rows can outlast the scroll pause on a slow runner. Keep Angular's zero-delay
-  // scheduling, but hold delayed callbacks while a test is asserting an ongoing scroll.
-  const holdDelayedTimers = () => {
-    const setTimeout_ = globalThis.setTimeout;
-    return mock.method(globalThis, 'setTimeout', ((callback: () => void, delay?: number) =>
-      delay ? undefined : setTimeout_(callback, delay)) as typeof setTimeout);
-  };
-
   it('leaves each row at its own place, moved from where it meets the rows it pins under', async () => {
     const { native, drives } = recorder();
     const { row, placed, scroll } = await boot({ nativeAnimated: native });
