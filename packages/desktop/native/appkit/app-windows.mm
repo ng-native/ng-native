@@ -13,8 +13,11 @@ using ngn::appkit::AppKitWindows;
                         windows:(AppKitWindows *)windows
                         buttons:(std::optional<ngn::WindowButtonsPosition>)buttons;
 // Puts the window controls where the window asked, again: AppKit lays them out afresh as the
-// window resizes, becomes key and leaves full screen.
+// window resizes, becomes key, leaves full screen and changes appearance.
 - (void)placeButtons:(NSWindow *)window;
+// Follows `window`'s appearance from now until `unfollow:`, to place its controls again.
+- (void)follow:(NSWindow *)window;
+- (void)unfollow:(NSWindow *)window;
 @end
 
 @implementation NGNWindowDelegate {
@@ -30,6 +33,30 @@ using ngn::appkit::AppKitWindows;
   ngn::appkit::placeWindowButtons(window, *_buttons);
   // `--safe-area-inset-titlebar-leading` follows the zoom button.
   [NGNSurfaceView safeAreaChangedIn:window];
+}
+
+- (void)follow:(NSWindow *)window {
+  if (_buttons) {
+    [window addObserver:self forKeyPath:@"effectiveAppearance" options:0 context:nullptr];
+  }
+}
+
+- (void)unfollow:(NSWindow *)window {
+  if (_buttons) {
+    [window removeObserver:self forKeyPath:@"effectiveAppearance"];
+  }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context {
+  // On the next turn: the title bar is laid out for the new appearance after this is told.
+  __weak NSWindow *window = object;
+  __weak NGNWindowDelegate *weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [weakSelf placeButtons:window];
+  });
 }
 
 - (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)window {
@@ -204,6 +231,7 @@ void AppKitWindows::openWindow(
                                                                      buttons:request.trafficLightPosition];
     delegates_[@(surface)] = delegate;
     window.delegate = delegate;
+    [delegate follow:window];
     NSRect bounds = NSMakeRect(0, 0, NSWidth(content), NSHeight(content));
     // A split view controller a reloaded app's window had gives way to the new surface.
     window.contentViewController = nil;
@@ -313,6 +341,7 @@ bool AppKitWindows::shouldClose(SurfaceId surface) {
 
 void AppKitWindows::willClose(SurfaceId surface) {
   NSWindow *window = windows_[@(surface)];
+  [(NGNWindowDelegate *)delegates_[@(surface)] unfollow:window];
   window.delegate = nil;
   [windows_ removeObjectForKey:@(surface)];
   [delegates_ removeObjectForKey:@(surface)];
