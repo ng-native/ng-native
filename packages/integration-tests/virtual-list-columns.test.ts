@@ -22,6 +22,7 @@ import {
   type FakeFabricNode,
 } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
+import { holdDelayedTimers } from './hold-delayed-timers.ts';
 import { recorder } from './native-animated.ts';
 
 const WIDTH = 300;
@@ -98,10 +99,15 @@ describe('a windowed list in columns', () => {
   });
 
   it('renders the lines on screen and the overscan, and no further', async () => {
-    const { shown, scroll } = await boot();
-    await scroll(20 * 40);
-    // Lines 20 to 29 fill the viewport, with a line of overscan either side.
-    assert.deepEqual(shown(), range(19 * 3, 31 * 3));
+    const held = holdDelayedTimers();
+    try {
+      const { shown, scroll } = await boot();
+      await scroll(20 * 40);
+      // Lines 20 to 29 fill the viewport, with a line of overscan either side.
+      assert.deepEqual(shown(), range(19 * 3, 31 * 3));
+    } finally {
+      held.mock.restore();
+    }
   });
 
   it('makes a line as tall as its tallest item, and stretches the others to it', async () => {

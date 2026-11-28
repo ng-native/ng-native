@@ -12,6 +12,7 @@ import {
   type FakeFabricNode,
 } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
+import { holdDelayedTimers } from './hold-delayed-timers.ts';
 import { recorder } from './native-animated.ts';
 
 const ITEM_HEIGHT = 40;
@@ -983,12 +984,17 @@ describe('windowed list options', () => {
     });
 
     it('tells native nothing of an animated jump before native reports it moving', async () => {
-      const { list, sets } = await jumpable([0, 200]);
-      const before = sets().length;
-      list.scrollToOffset({ offset: 250 * ITEM_HEIGHT });
-      instance.sticky.set([0, 200, 400]);
-      await settle();
-      assert.deepEqual(sets().slice(before), []);
+      const held = holdDelayedTimers();
+      try {
+        const { list, sets } = await jumpable([0, 200]);
+        const before = sets().length;
+        list.scrollToOffset({ offset: 250 * ITEM_HEIGHT });
+        instance.sticky.set([0, 200, 400]);
+        await settle();
+        assert.deepEqual(sets().slice(before), []);
+      } finally {
+        held.mock.restore();
+      }
     });
 
     it('lets the user s drag take over from a jump that landed somewhere else', async () => {

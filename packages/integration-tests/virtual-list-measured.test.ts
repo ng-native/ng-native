@@ -8,7 +8,7 @@
  * item across an insert, and with `maintainVisibleContentPosition` what is on screen stays put.
  */
 import assert from 'node:assert/strict';
-import { before, describe, it, mock } from 'node:test';
+import { before, describe, it } from 'node:test';
 import type { Type } from '@angular/core';
 import {
   fireEvent,
@@ -18,6 +18,7 @@ import {
   type FakeFabricNode,
 } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
+import { holdDelayedTimers } from './hold-delayed-timers.ts';
 import { recorder } from './native-animated.ts';
 import { holdStickySettle } from './sticky-settle-clock.ts';
 
@@ -427,13 +428,6 @@ describe('virtual list with measured rows', () => {
 
 describe('virtual list sticky rows moved on the native side', () => {
   const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
-  // Measuring rows can outlast the scroll pause on a slow runner. Keep Angular's zero-delay
-  // scheduling, but hold delayed callbacks while a test is asserting an ongoing scroll.
-  const holdDelayedTimers = () => {
-    const setTimeout_ = globalThis.setTimeout;
-    return mock.method(globalThis, 'setTimeout', ((callback: () => void, delay?: number) =>
-      delay ? undefined : setTimeout_(callback, delay)) as typeof setTimeout);
-  };
 
   it('leaves a pinned row at its own place and has native move it with the scroll', async () => {
     const { native, drives } = recorder();
