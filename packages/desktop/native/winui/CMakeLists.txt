@@ -20,6 +20,7 @@ add_library(ngn_winui OBJECT
     machine-facts.cpp
     menus.cpp
     modals.cpp
+    tray-icons.cpp
     power-source.cpp
     secret-store.cpp
     shell-opener.cpp

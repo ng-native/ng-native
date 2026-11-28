@@ -10,9 +10,9 @@ An Angular Native app runs on Windows as a native app: WinUI 3 views drawn by th
 
 The Windows host is in alpha and still being built. Try it, and do not ship an app on it yet. It
 draws views, text, images and SVG, scrolls, takes the pointer and the keyboard, and has the menu
-bar, the header row's items, context menus, modals and Fast Refresh from the dev server. It does
-not yet have split views, notifications, the tray, media, drag and drop, or a prebuilt host, which
-the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
+bar, the header row's items, context menus, modals, tray icons and Fast Refresh from the dev
+server. It does not yet have split views, notifications, media, drag and drop, or a prebuilt
+host, which the pages about the [Mac](/guide/desktop) and [Linux](/guide/desktop-linux) describe.
 
 ## Start
 
@@ -98,6 +98,9 @@ machine that downloaded it.
   presses a sheet's default button.
 - **Dialogs.** An alert is Windows' task dialog. `Dialogs.ask()` and `Alert.prompt` show a dialog
   in the window with a text field, a password field or both, and up to three buttons.
+- **Tray.** A `<tray-icon>` is an icon in the taskbar's notification area, which Windows may keep
+  in the overflow until the user pins it. A click opens its menu, or presses an icon with none. Its
+  SVG icon is drawn in the taskbar's text colour; an `sfSymbol` or an image leaves the app's icon.
 - **Appearance.** `ColorScheme.set()` draws the windows and their controls light or dark, but not
   the title bar, which stays as Windows draws it. Without it the app follows Windows' own setting,
   and changes with it.

@@ -11,6 +11,7 @@
 #include "control-measurer.h"
 #include "dwrite-text.h"
 #include "surface-input.h"
+#include "tray-icons.h"
 #include "system.h"
 #include "winui-backend.h"
 
@@ -96,6 +97,8 @@ struct Host {
 // Each window's header row (app-windows.h), which the backend fills from its front header.
 std::map<SurfaceId, controls::Grid> gHeaderRows;
 std::map<SurfaceId, controls::Grid> gWindowGrids;
+// The tray's icons, which go as the app quits.
+std::shared_ptr<ngn::winui::NotifyIconTray> gTrayIcons;
 // The scheme the app draws its windows in (Appearance.setColorScheme), or none to follow Windows.
 std::optional<std::string> gScheme;
 
@@ -342,6 +345,9 @@ void startRuntime() {
               gHost.beat.Stop();
               gHost.runtime->shutdown();
             }
+            if (gTrayIcons) {
+              gTrayIcons->removeAll();
+            }
             // Out at once, as the GTK host leaves: the runtime's threads would outlive the statics.
             std::fflush(stderr);
             _exit(0);
@@ -429,6 +435,26 @@ void startRuntime() {
       [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
       [] { return gHost.windows->frontWindow(); });
   gHost.windows->host = gHost.windowHost;
+  // The tray: each <tray-icon> in the taskbar's notification area. Windows has no Dock.
+  auto trayHost = std::make_shared<std::weak_ptr<ngn::TrayHost>>();
+  gTrayIcons = ngn::winui::makeNotifyIconTray({
+      .runOnUiThread = [](std::function<void()> task) { gHost.backend->runOnUiThread(std::move(task)); },
+      .press =
+          [trayHost](const std::string &icon) {
+            if (auto tray = trayHost->lock()) {
+              tray->press(icon);
+            }
+          },
+      .menuSelect =
+          [trayHost](const std::string &icon, const std::string &id) {
+            if (auto tray = trayHost->lock()) {
+              tray->menuSelect(icon, id);
+            }
+          },
+      .command = [](ngn::MenuCommand command) { runMenuItem({.command = command}, 0); },
+  });
+  auto tray = std::make_shared<ngn::TrayHost>(gTrayIcons);
+  *trayHost = tray;
   ngn::addDesktopModules(
       *modules,
       {.os = gHost.os,
@@ -442,6 +468,7 @@ void startRuntime() {
        .noPrompts = settings.noPrompts,
        .windows = gHost.windowHost,
        .menus = gHost.menus,
+       .tray = tray,
        .processes = processesSetup(settings),
        .shell = ngn::winui::makeShellOpener(),
        .secrets = ngn::winui::makeSecretStore(appId),
