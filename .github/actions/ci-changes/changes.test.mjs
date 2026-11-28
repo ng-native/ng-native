@@ -98,6 +98,7 @@ test('only what the Android smoke test covers skips the iOS one', () => {
     'packages/device/src/spawn-rules.ts',
     'packages/expo/src/native.ts',
     'packages/metro/app.plugin.cjs',
+    'packages/metro/css/compile.ios.cjs',
     'packages/metro/transformer.cjs',
     'packages/testing/package.json',
     'examples/canary/.maestro/release/smoke.yaml',

@@ -21,7 +21,7 @@ const mobileIrrelevant =
 // for their config plugins, which the native build reads, or their iOS-only code. So is an `.ios`
 // file.
 const androidCovers =
-  /^(?:packages\/metro\/css\/.*\.cjs|(?:packages\/(?:components|fabric|icons|platform|router|testing|web-compat)|examples\/canary)\/src\/(?!.*\.ios\.).*\.(?:ts|html|css))$/;
+  /^(?!.*\.ios\.)(?:packages\/metro\/css\/.*\.cjs|(?:packages\/(?:components|fabric|icons|platform|router|testing|web-compat)|examples\/canary)\/src\/.*\.(?:ts|html|css))$/;
 const desktopInputs =
   /^(?:packages\/desktop\/|packages\/testing\/(?:device\/fake-portals\.py|src\/device\/(?:fake-portals\.node\.test\.ts|linux-launcher\.ts))$|\.github\/workflows\/desktop\.yml$|\.github\/actions\/desktop-prebuilt(?:-linux)?\/|scripts\/desktop-host-pins\.mjs$|pnpm-workspace\.yaml$)/;
 
