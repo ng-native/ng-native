@@ -18,7 +18,8 @@
  *   the failures by.
  * - `--hang=30000` is how long the process may say nothing before it is killed and the file it
  *   was on recorded as a CRASH. `--batch=100` is how many files a process runs before a new one.
- * - `--jobs=1` is how many processes run at a time, each on a batch of its own.
+ * - `--jobs=1` is how many processes run at a time, each on a batch of its own. More than one can
+ *   fail a test that depends on timing: two in `intersection-observer` have.
  * - Any other option is refused: a misspelt `--check` would run and compare nothing.
  *
  * The tests are fetched by `fetch.mjs`, and nothing runs from a checkout that is not the pinned
