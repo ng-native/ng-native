@@ -7,12 +7,12 @@
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runNgc } from './run-ngc.ts';
 
 /** What the `background` shorthand says of an image where it writes none. */
 const NO_IMAGE = {
@@ -861,12 +861,7 @@ describe("an @ng-native package's own components, installed from npm", () => {
   /** The file as `ngc` publishes it, transformed for an app that lists no `libraryStyles`. */
   function published(name: string): { code: string; warnings: string[] } {
     if (!existsSync(dist)) {
-      const compiler = path.dirname(require.resolve('@angular/compiler-cli/package.json'));
-      const ngc = path.join(compiler, 'bundles/src/bin/ngc.js');
-      execFileSync(process.execPath, [ngc, '-p', 'tsconfig.build.json', '--outDir', dist], {
-        cwd: source,
-        stdio: 'pipe',
-      });
+      runNgc(['-p', 'tsconfig.build.json', '--outDir', dist], source);
     }
     const file = path.join(dist, name);
     const { result, warnings } = warned(() =>

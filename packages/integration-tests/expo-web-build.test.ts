@@ -8,7 +8,6 @@
  * has: no Expo at all, and Expo installed for a native app beside the web one.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -25,6 +24,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ngNativeWeb } from '@ng-native/web/vite';
 import { build, optimizeDeps, resolveConfig } from 'vite';
+import { runNgc } from './run-ngc.ts';
 
 const require = createRequire(import.meta.url);
 const packageDir = (name: string) => path.dirname(require.resolve(`${name}/package.json`));
@@ -65,14 +65,10 @@ function app(root: string, withExpo: boolean): void {
   // A package's own build, into the app rather than into its `dist`. `@ng-native/device` is
   // built too: its source has Angular's decorators, which the dev server's pre-bundle does not
   // compile, and an app installs it built.
-  const ngc = path.join(packageDir('@angular/compiler-cli'), 'bundles/src/bin/ngc.js');
   const publish = (source: string) => {
     const own = JSON.parse(readFileSync(path.join(source, 'package.json'), 'utf8'));
     const outDir = path.join(root, 'node_modules', own.name, 'dist');
-    execFileSync(process.execPath, [ngc, '-p', 'tsconfig.build.json', '--outDir', outDir], {
-      cwd: source,
-      stdio: 'pipe',
-    });
+    runNgc(['-p', 'tsconfig.build.json', '--outDir', outDir], source);
     write(
       `node_modules/${own.name}/package.json`,
       JSON.stringify({ name: own.name, type: 'module', ...own.publishConfig }),
