@@ -2,7 +2,9 @@ name: Docs
 
 # The documentation site on Cloudflare Pages. Production is what was last released: release.yml
 # calls this with the release tag, so the site never documents code that is not on npm yet.
-# A pull request that changes site inputs gets a preview linked from an updated comment. Run it by
+# A pull request that changes the site, an example or the workspace's setup gets a preview linked
+# from an updated comment. One that changes packages alone does not: ci.yml builds the site on main,
+# there rather than here so that a push never cancels a deployment. Run it by
 # hand on main to deploy a documentation fix before the next release, or supply a tag to redeploy
 # a released version.
 on:
@@ -40,7 +42,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      docs: ${{ steps.classify.outputs.docs }}
+      docs-preview: ${{ steps.classify.outputs.docs-preview }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,7 +55,7 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && github.event.pull_request.draft != true &&
-      needs.changes.outputs.docs != 'false'
+      needs.changes.outputs.docs-preview != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

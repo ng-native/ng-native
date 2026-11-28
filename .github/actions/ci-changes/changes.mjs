@@ -30,6 +30,12 @@ export function classify(files, desktopPinsChanged = true) {
   const product = (file) => !internalProse.test(file) && !docsProse.test(file) && !osTest(file);
   const workspace = (file) =>
     product(file) && (!file.startsWith(workflowFiles) || file === `${workflowFiles}ci.yml`);
+  const docs = (file) =>
+    file.startsWith('apps/documentation/') ||
+    file.startsWith('examples/') ||
+    (product(file) &&
+      !file.startsWith('packages/integration-tests/') &&
+      (!file.startsWith(workflowFiles) || file === `${workflowFiles}docs.yml`));
   const mobile = (file, workflow) =>
     product(file) &&
     !mobileIrrelevant.test(file) &&
@@ -59,14 +65,10 @@ export function classify(files, desktopPinsChanged = true) {
     ),
     'check-markdown': matches((file) => docsProse.test(file) || markdownChecks.test(file)),
     // The site embeds example sources (including Markdown) and reads package sources at build time.
-    docs: matches(
-      (file) =>
-        file.startsWith('apps/documentation/') ||
-        file.startsWith('examples/') ||
-        (product(file) &&
-          !file.startsWith('packages/integration-tests/') &&
-          (!file.startsWith(workflowFiles) || file === `${workflowFiles}docs.yml`)),
-    ),
+    docs: matches(docs),
+    // A package change alone waits for main's build of the site. Its pull request still builds and
+    // typechecks the package.
+    'docs-preview': matches((file) => docs(file) && !file.startsWith('packages/')),
     native: matches((file) => mobile(file, 'native')),
     'native-ios': matches((file) => mobile(file, 'native') && !androidCovers.test(file)),
     device: matches((file) => mobile(file, 'device-tests')),

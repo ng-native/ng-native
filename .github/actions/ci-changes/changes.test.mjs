@@ -21,8 +21,8 @@ function selected(files) {
 }
 
 test('public prose builds the site and internal prose only needs formatting', () => {
-  assert.deepEqual(selected([article]), ['check-markdown', 'docs']);
-  assert.deepEqual(selected([example]), ['docs']);
+  assert.deepEqual(selected([article]), ['check-markdown', 'docs', 'docs-preview']);
+  assert.deepEqual(selected([example]), ['docs', 'docs-preview']);
   assert.deepEqual(selected(['docs/ARCHITECTURE.md', '.claude/skills/work-issues/SKILL.md']), []);
   assert.deepEqual(selected(['.all-contributorsrc']), []);
   assert.deepEqual(selected(['packages/fabric/README.md', '.nx/version-plans/fix.md']), [
@@ -35,7 +35,17 @@ test('docs site code needs Nx and the site build', () => {
     'workspace',
     'check-markdown',
     'docs',
+    'docs-preview',
   ]);
+});
+
+test('a package change alone builds the site on main and gets no preview', () => {
+  const file = 'packages/fabric/src/runtime.ts';
+  assert.ok(selected([file]).includes('docs'));
+  assert.ok(!selected([file]).includes('docs-preview'));
+  for (const other of [article, example, 'pnpm-lock.yaml', '.github/actions/setup/action.yml']) {
+    assert.ok(selected([file, other]).includes('docs-preview'), other);
+  }
 });
 
 test('integration tests can change product coverage without changing a published package', () => {
@@ -70,7 +80,7 @@ test('runtime, registry, and setup changes keep their verification', () => {
   assert.ok(selected(['.github/actions/ci-changes/changes.mjs']).includes('desktop-core'));
   assert.deepEqual(selected(['.github/workflows/device-tests.yml']), ['device']);
   assert.deepEqual(selected(['.github/workflows/native.yml']), ['native', 'native-ios']);
-  assert.deepEqual(selected(['.github/workflows/docs.yml']), ['docs']);
+  assert.deepEqual(selected(['.github/workflows/docs.yml']), ['docs', 'docs-preview']);
   assert.deepEqual(selected(['.github/workflows/preview.yml']), ['published']);
   assert.equal(classify(['pnpm-lock.yaml'], false)['desktop-linux'], false);
   assert.equal(classify(['pnpm-lock.yaml'])['desktop-linux'], true);

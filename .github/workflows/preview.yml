@@ -1,26 +1,32 @@
 name: Preview
 
-# When distribution inputs change, build every package `nx release` publishes and send it to pkg.pr.new,
-# so a change can be installed and tried before it is released. The pkg.pr.new GitHub app posts
-# the install commands as one comment on the pull request and updates it on each push.
+# When distribution inputs change, on main or on a pull request labelled `preview`, build every
+# package `nx release` publishes and send it to pkg.pr.new, so a change can be installed and tried
+# before it is released. Adding the label publishes, and so does each push after that. The
+# pkg.pr.new GitHub app posts the install commands as one comment on the pull request and updates it
+# each time.
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
 
+# A label other than `preview` runs nothing, so it has a group of its own: in the pull request's, its
+# run would replace one that publishes, waiting or in progress.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   changes:
     if: >-
-      github.event.pull_request.draft != true &&
-      (github.event_name == 'pull_request' || github.event_name == 'push')
+      github.event_name == 'push' ||
+      (github.event.pull_request.draft != true &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'preview'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -41,7 +47,7 @@ jobs:
   publish:
     needs: changes
     if: >-
-      !cancelled() && github.event.pull_request.draft != true &&
+      !cancelled() && needs.changes.result != 'skipped' &&
       needs.changes.outputs.published != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15

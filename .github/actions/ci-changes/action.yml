@@ -26,6 +26,9 @@ outputs:
   docs:
     description: Build the documentation website.
     value: ${{ steps.classify.outputs.docs }}
+  docs-preview:
+    description: Build and deploy the documentation website's preview for a pull request.
+    value: ${{ steps.classify.outputs.docs-preview }}
   check-markdown:
     description: Run tests that compile examples and validate repository Markdown.
     value: ${{ steps.classify.outputs.check-markdown }}

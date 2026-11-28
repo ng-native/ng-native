@@ -235,9 +235,10 @@ See [RELEASING.md](./docs/RELEASING.md) for how an actual release goes out.
 - Commit messages here are sentence-case summaries of the change, often followed by a body
   explaining why (see `git log --oneline -20` for the style); there is no conventional-commits
   prefix convention (`feat:`, `fix:`, and so on) in use.
-- When a ready pull request changes distribution inputs, CI builds the packages and publishes them
-  to [pkg.pr.new](https://pkg.pr.new) (`.github/workflows/preview.yml`). The pull request comment
-  gives the install commands for trying the change in another project.
+- To try a change in another project, a maintainer adds the `preview` label. When the ready pull
+  request changes distribution inputs, CI builds the packages and publishes them to
+  [pkg.pr.new](https://pkg.pr.new) (`.github/workflows/preview.yml`). The pull request comment gives
+  the install commands.
 
 ### Checking a change against main
 
