@@ -42,15 +42,19 @@ export function hermesBuilt(out, arch) {
  * The CMake options for building Hermes for `arch` on this machine: for another processor than
  * this machine's, CMake is told the target, so Hermes's own checks see it. Boost.Context, which
  * Hermes runs its deep recursion on, is off for arm64: its arm64 sources need Visual Studio's
- * armasm64, and Hermes uses a thread for that recursion without it.
+ * armasm64, and Hermes uses a thread for that recursion without it. The bytecode Hermes compiles
+ * as it builds comes from `hostCompilers`, this machine's own Hermes build, as the target's
+ * hermesc does not run here.
  *
  * @param {'x64' | 'arm64'} arch
+ * @param {string} hostCompilers ImportHostCompilers.cmake of a Hermes built for this machine
  * @param {string} [machine] this machine's architecture, as Node names it
  */
-export function crossOptions(arch, machine = process.arch) {
+export function crossOptions(arch, hostCompilers, machine = process.arch) {
   if (arch === (machine === 'arm64' ? 'arm64' : 'x64')) return [];
   return [
     '-DCMAKE_SYSTEM_NAME=Windows',
+    `-DIMPORT_HOST_COMPILERS=${hostCompilers}`,
     `-DCMAKE_SYSTEM_PROCESSOR=${arch === 'arm64' ? 'ARM64' : 'AMD64'}`,
     ...(arch === 'arm64' ? ['-DHERMES_ALLOW_BOOST_CONTEXT=0'] : []),
   ];
@@ -62,9 +66,10 @@ export function crossOptions(arch, machine = process.arch) {
  * @param {string} out
  * @param {'x64' | 'arm64'} arch
  * @param {NodeJS.ProcessEnv} env Visual Studio's environment, with clang-cl on PATH
+ * @param {string} [hostCompilers] for another architecture than this machine's: crossOptions
  * @returns {Promise<string>} out
  */
-export async function buildHermes(reactNative, src, out, arch, env) {
+export async function buildHermes(reactNative, src, out, arch, env, hostCompilers = '') {
   if (hermesBuilt(out, arch)) return out;
   // One Hermes build at a time for this cache and architecture, checked again once held, so a
   // build that waited uses the Hermes the first one finished.
@@ -108,7 +113,7 @@ export async function buildHermes(reactNative, src, out, arch, env) {
       `-DCMAKE_PROJECT_INCLUDE=${path.join(path.dirname(here), 'cmake', 'windows', 'hermes-overrides.cmake')}`,
       // The embeddable Python fetch.mjs pins, for the bytecode Hermes turns into C (xxd.py).
       `-DPython_EXECUTABLE=${path.join(src, 'python', 'python.exe')}`,
-      ...crossOptions(arch),
+      ...crossOptions(arch, hostCompilers),
     ]);
     cmake(['--build', out, '--target', 'hermesvm_a', 'hermesc', '-j', process.env.NGN_JOBS ?? '8']);
     fs.writeFileSync(path.join(out, 'target'), `${hermesTarget(arch)}\n`);

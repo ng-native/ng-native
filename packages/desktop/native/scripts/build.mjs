@@ -460,10 +460,31 @@ export async function build(options) {
     const hermes = [];
     if (options.runtime) {
       const { buildHermes } = await import('./build-hermes.mjs');
-      const hermesDir = path.join(cache, `hermes-${options.arch}`);
-      hermes.push(
-        `-DNGN_HERMES_BUILD=${await buildHermes(options.reactNative, src, hermesDir, options.arch, env)}`,
+      /** @param {'x64' | 'arm64'} arch */
+      const hermesDir = (arch) => path.join(cache, `hermes-${arch}`);
+      // A cross-build compiles Hermes's own bytecode with this machine's hermesc.
+      /** @type {'x64' | 'arm64'} */
+      const machine = process.arch === 'arm64' ? 'arm64' : 'x64';
+      let hostCompilers = '';
+      if (options.arch !== machine) {
+        const native = await buildHermes(
+          options.reactNative,
+          src,
+          hermesDir(machine),
+          machine,
+          buildEnv(machine),
+        );
+        hostCompilers = path.join(native, 'ImportHostCompilers.cmake');
+      }
+      const built = await buildHermes(
+        options.reactNative,
+        src,
+        hermesDir(options.arch),
+        options.arch,
+        env,
+        hostCompilers,
       );
+      hermes.push(`-DNGN_HERMES_BUILD=${built}`);
     }
     run(
       'cmake',

@@ -60,6 +60,11 @@ if(WIN32)
   # them, as it does in react-native-windows. glog's short severities (ERROR) clash with the SDK's.
   set(folly_FLAGS -DFOLLY_NO_CONFIG=1 -DFOLLY_CFG_NO_COROUTINES=1 -DFOLLY_MOBILE=0 -DFOLLY_HAVE_PTHREAD=0
       -DGLOG_NO_ABBREVIATED_SEVERITIES)
+  # F14's vector hashing calls _mul128 on Windows, which only x64 has: arm64 takes its portable
+  # tables, in every file alike, as F14 needs.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64" OR CMAKE_CXX_COMPILER_TARGET MATCHES "^aarch64")
+    list(APPEND folly_FLAGS -DFOLLY_F14_FORCE_FALLBACK=1)
+  endif()
 else()
   set(folly_FLAGS -DFOLLY_NO_CONFIG=1 -DFOLLY_HAVE_CLOCK_GETTIME=1 -DFOLLY_CFG_NO_COROUTINES=1
       -DFOLLY_MOBILE=0 -DFOLLY_HAVE_RECVMMSG=1 -DFOLLY_HAVE_PTHREAD=1 -DFOLLY_HAVE_XSI_STRERROR_R=1)

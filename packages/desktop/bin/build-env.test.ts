@@ -32,21 +32,23 @@ describe('checkRuntimeLibraries', () => {
 
 describe('crossOptions', () => {
   it('adds nothing when Hermes builds for this machine', () => {
-    assert.deepEqual(crossOptions('x64', 'x64'), []);
-    assert.deepEqual(crossOptions('arm64', 'arm64'), []);
+    assert.deepEqual(crossOptions('x64', '', 'x64'), []);
+    assert.deepEqual(crossOptions('arm64', '', 'arm64'), []);
   });
 
-  it('names the arm64 target and leaves Boost.Context out on an x64 machine', () => {
-    assert.deepEqual(crossOptions('arm64', 'x64'), [
+  it('names the arm64 target, this machine’s hermesc, and no Boost.Context on x64', () => {
+    assert.deepEqual(crossOptions('arm64', 'C:/h/ImportHostCompilers.cmake', 'x64'), [
       '-DCMAKE_SYSTEM_NAME=Windows',
+      '-DIMPORT_HOST_COMPILERS=C:/h/ImportHostCompilers.cmake',
       '-DCMAKE_SYSTEM_PROCESSOR=ARM64',
       '-DHERMES_ALLOW_BOOST_CONTEXT=0',
     ]);
   });
 
   it('names the x64 target on an arm64 machine, keeping Boost.Context', () => {
-    assert.deepEqual(crossOptions('x64', 'arm64'), [
+    assert.deepEqual(crossOptions('x64', 'C:/h/ImportHostCompilers.cmake', 'arm64'), [
       '-DCMAKE_SYSTEM_NAME=Windows',
+      '-DIMPORT_HOST_COMPILERS=C:/h/ImportHostCompilers.cmake',
       '-DCMAKE_SYSTEM_PROCESSOR=AMD64',
     ]);
   });
