@@ -39,8 +39,12 @@ A face is declared in CSS, collected at build time, and registered before the ap
 ```
 
 ```ts
+import { AppRegistry } from 'react-native';
 import { loadFonts } from '@ng-native/expo/fonts';
+import { getFabricUIManager, styleSheetOf } from '@ng-native/fabric';
 import { mount, watchSurface } from '@ng-native/platform';
+import { App } from './app/app.ts';
+import { GlobalStyles } from './app/global-styles.ts';
 
 AppRegistry.registerRunnable('main', async ({ rootTag }) => {
   const surface = watchSurface(Number(rootTag));
@@ -220,6 +224,13 @@ app that should still start mounts after the promise settles either way and draw
 the fallback face:
 
 ```ts
+import { AppRegistry } from 'react-native';
+import { loadFonts } from '@ng-native/expo/fonts';
+import { getFabricUIManager, styleSheetOf } from '@ng-native/fabric';
+import { mount, watchSurface } from '@ng-native/platform';
+import { App } from './app/app.ts';
+import { GlobalStyles } from './app/global-styles.ts';
+
 AppRegistry.registerRunnable('main', async ({ rootTag }) => {
   const surface = watchSurface(Number(rootTag));
   await loadFonts(styleSheetOf(GlobalStyles)).catch((error: unknown) => console.error(error));

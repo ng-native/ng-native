@@ -95,7 +95,12 @@ waits for something first, such as [`loadFonts()`](/packages/expo/fonts), watche
 `watchSurface()` before it waits, and does not mount when the surface has stopped:
 
 ```ts
+import { AppRegistry } from 'react-native';
+import { loadFonts } from '@ng-native/expo/fonts';
+import { getFabricUIManager, styleSheetOf } from '@ng-native/fabric';
 import { mount, watchSurface } from '@ng-native/platform';
+import { App } from './app/app.ts';
+import { GlobalStyles } from './app/global-styles.ts';
 
 AppRegistry.registerRunnable('main', async ({ rootTag }) => {
   const surface = watchSurface(Number(rootTag));
