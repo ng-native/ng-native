@@ -97,9 +97,9 @@ export function accessibilitySource(): AccessibilitySource {
           if (state === 'active') listener({ fontScale: systemFontScale(native) });
         }),
       ];
-      // The GTK host never reports the app becoming active, but it passes a change in the
+      // The GTK and WinUI hosts never report the app becoming active, but pass a change in the
       // desktop's text scaling on as a `Dimensions` change.
-      if (platformOs() === 'linux') {
+      if (platformOs() === 'linux' || platformOs() === 'windows') {
         subscriptions.push(
           native.Dimensions.addEventListener('change', () =>
             listener({ fontScale: systemFontScale(native) }),

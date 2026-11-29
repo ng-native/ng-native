@@ -67,8 +67,10 @@
     "native/appkit",
     "!native/appkit/tests",
     "native/gtk",
+    "native/winui",
     "native/docker",
-    "!native/gtk/tests"
+    "!native/gtk/tests",
+    "!native/winui/tests"
   ],
   "publishConfig": {
     "access": "public"

@@ -55,8 +55,20 @@ add_library(doctest INTERFACE)
 target_include_directories(doctest SYSTEM INTERFACE ${NGN_SOURCES}/doctest)
 
 # --- folly_runtime -------------------------------------------------------------------------------
-set(folly_FLAGS -DFOLLY_NO_CONFIG=1 -DFOLLY_HAVE_CLOCK_GETTIME=1 -DFOLLY_CFG_NO_COROUTINES=1
-    -DFOLLY_MOBILE=0 -DFOLLY_HAVE_RECVMMSG=1 -DFOLLY_HAVE_PTHREAD=1 -DFOLLY_HAVE_XSI_STRERROR_R=1)
+if(WIN32)
+  # Windows has no pthreads, clock_gettime or recvmmsg: folly's portability layer stands in for
+  # them, as it does in react-native-windows. glog's short severities (ERROR) clash with the SDK's.
+  set(folly_FLAGS -DFOLLY_NO_CONFIG=1 -DFOLLY_CFG_NO_COROUTINES=1 -DFOLLY_MOBILE=0 -DFOLLY_HAVE_PTHREAD=0
+      -DGLOG_NO_ABBREVIATED_SEVERITIES)
+  # F14's vector hashing calls _mul128 on Windows, which only x64 has: arm64 takes its portable
+  # tables, in every file alike, as F14 needs.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64" OR CMAKE_CXX_COMPILER_TARGET MATCHES "^aarch64")
+    list(APPEND folly_FLAGS -DFOLLY_F14_FORCE_FALLBACK=1)
+  endif()
+else()
+  set(folly_FLAGS -DFOLLY_NO_CONFIG=1 -DFOLLY_HAVE_CLOCK_GETTIME=1 -DFOLLY_CFG_NO_COROUTINES=1
+      -DFOLLY_MOBILE=0 -DFOLLY_HAVE_RECVMMSG=1 -DFOLLY_HAVE_PTHREAD=1 -DFOLLY_HAVE_XSI_STRERROR_R=1)
+endif()
 set(folly_runtime_SRC
     Conv.cpp Demangle.cpp FileUtil.cpp Format.cpp ScopeGuard.cpp SharedMutex.cpp String.cpp
     Unicode.cpp concurrency/CacheLocality.cpp container/detail/F14Table.cpp
@@ -66,9 +78,21 @@ set(folly_runtime_SRC
     lang/ToAscii.cpp memory/SanitizeAddress.cpp memory/detail/MallocImpl.cpp net/NetOps.cpp
     portability/SysUio.cpp synchronization/SanitizeThread.cpp synchronization/ParkingLot.cpp
     system/AtFork.cpp system/ThreadId.cpp system/ThreadName.cpp)
+if(WIN32)
+  list(APPEND folly_runtime_SRC
+      portability/Dirent.cpp portability/Fcntl.cpp portability/Libgen.cpp portability/Malloc.cpp
+      portability/PThread.cpp portability/Sched.cpp portability/Sockets.cpp portability/Stdio.cpp
+      portability/Stdlib.cpp portability/String.cpp portability/SysFile.cpp portability/SysMman.cpp
+      portability/SysResource.cpp portability/SysStat.cpp portability/SysTime.cpp
+      portability/Time.cpp portability/Unistd.cpp net/detail/SocketFileDescriptorMap.cpp)
+endif()
 list(TRANSFORM folly_runtime_SRC PREPEND ${NGN_SOURCES}/folly/folly/)
 add_library(folly_runtime STATIC ${folly_runtime_SRC})
-target_compile_options(folly_runtime PRIVATE -fexceptions -frtti -Wno-sign-compare)
+target_compile_options(folly_runtime PRIVATE ${NGN_EXCEPTIONS} -Wno-sign-compare)
 target_compile_options(folly_runtime PUBLIC ${folly_FLAGS})
 target_include_directories(folly_runtime SYSTEM PUBLIC ${NGN_SOURCES}/folly)
 target_link_libraries(folly_runtime PUBLIC glog double-conversion boost fmt fast_float)
+if(WIN32)
+  # Boost.Thread's thread-local storage, which folly's pthread emulation uses, without Boost.Thread.
+  target_sources(folly_runtime PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../shim/boost-tss-windows.cpp)
+endif()

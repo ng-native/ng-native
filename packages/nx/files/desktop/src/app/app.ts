@@ -37,9 +37,9 @@ const PAGES: readonly Page[] = [
  * Element names are lowercase, and that is load-bearing rather than style: an uppercase name such
  * as <View> matches no component's selector, and the Metro transform fails the build on it.
  *
- * Sizes are a phone's by default and a desktop's under :host-context(.platform-macos) and
- * :host-context(.platform-linux), so the app is desktop-sized now and still fits a phone if iOS or
- * Android is added later.
+ * Sizes are a phone's by default and a desktop's under :host-context(.platform-macos),
+ * :host-context(.platform-linux) and :host-context(.platform-windows), so the app is desktop-sized
+ * now and still fits a phone if iOS or Android is added later.
  */
 @Component({
   imports: [
@@ -115,16 +115,19 @@ const PAGES: readonly Page[] = [
       font-size: 15px;
     }
     :host-context(.platform-macos) .content,
-    :host-context(.platform-linux) .content {
+    :host-context(.platform-linux) .content,
+    :host-context(.platform-windows) .content {
       gap: 8px;
       padding: 20px;
     }
     :host-context(.platform-macos) .title,
-    :host-context(.platform-linux) .title {
+    :host-context(.platform-linux) .title,
+    :host-context(.platform-windows) .title {
       font-size: 22px;
     }
     :host-context(.platform-macos) .hint,
-    :host-context(.platform-linux) .hint {
+    :host-context(.platform-linux) .hint,
+    :host-context(.platform-windows) .hint {
       font-size: 13px;
     }
     @media (prefers-color-scheme: dark) {

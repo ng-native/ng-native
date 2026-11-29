@@ -102,6 +102,9 @@ import { page } from '../screen-styles.ts';
       <text class="body"
         >modal show {{ shows() }} requestClose {{ closes() }} dismiss {{ dismisses() }}</text
       >
+      <pressable #popoverAnchor class="button" (press)="popoverOpen.set(true)">
+        <text class="button-label">open anchored popover</text>
+      </pressable>
 
       <view [style]="page.row">
         <image
@@ -132,6 +135,18 @@ import { page } from '../screen-styles.ts';
         </view>
       </modal>
     }
+
+    <!-- A popover at the button on the desktop, which the app closes on a click outside. -->
+    @if (popoverOpen()) {
+      <modal [anchor]="popoverAnchor" (requestClose)="popoverOpen.set(false)">
+        <view [style]="popover">
+          <text [style]="dark">A popover at its button</text>
+          <pressable class="button" (press)="popoverOpen.set(false)">
+            <text class="button-label">close popover</text>
+          </pressable>
+        </view>
+      </modal>
+    }
   `,
 })
 export class ComponentsPage {
@@ -149,6 +164,7 @@ export class ComponentsPage {
   protected readonly blurs = signal(0);
   protected readonly submits = signal(0);
   protected readonly modalOpen = signal(false);
+  protected readonly popoverOpen = signal(false);
   protected readonly shows = signal(0);
   protected readonly closes = signal(0);
   protected readonly dismisses = signal(0);
@@ -176,5 +192,6 @@ export class ComponentsPage {
 
   protected readonly thumb = { width: 50, height: 50 };
   protected readonly sheet = { flex: 1, padding: 40, paddingTop: 120, gap: 16 };
+  protected readonly popover = { width: 280, padding: 16, gap: 12, backgroundColor: '#ffffff' };
   protected readonly dark = { color: '#000000', fontSize: 18 };
 }

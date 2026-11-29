@@ -247,10 +247,10 @@ TEST_CASE("a geodesic polyline is hit along its curve, and its threshold is the 
   line["contourStyle"] = "STRAIGHT";
   CHECK(ngn::mapClickAt(ngn::mapModel(dynamic::object("polylines", dynamic::array(line))), top).name == "mapClick");
 
-  dynamic near = dynamic::object("polylines", dynamic::array(dynamic::object("coordinates", dynamic::array(at(0, 0), at(0, 1)))));
-  CHECK(ngn::mapClickAt(ngn::mapModel(near), {0.0003, 0.5}).name == "mapClick");
-  near["properties"] = dynamic::object("polylineTapThreshold", 50);
-  CHECK(ngn::mapClickAt(ngn::mapModel(near), {0.0003, 0.5}).name == "polylineClick");
+  dynamic nearby = dynamic::object("polylines", dynamic::array(dynamic::object("coordinates", dynamic::array(at(0, 0), at(0, 1)))));
+  CHECK(ngn::mapClickAt(ngn::mapModel(nearby), {0.0003, 0.5}).name == "mapClick");
+  nearby["properties"] = dynamic::object("polylineTapThreshold", 50);
+  CHECK(ngn::mapClickAt(ngn::mapModel(nearby), {0.0003, 0.5}).name == "polylineClick");
 }
 
 TEST_CASE("a marker's click and a camera move carry the iOS view's payloads") {

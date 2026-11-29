@@ -1,7 +1,7 @@
 /**
- * `@ng-native/template-desktop`, the starter for a macOS and Linux app, is the mobile template with
+ * `@ng-native/template-desktop`, the starter for a macOS, Linux and Windows app, is the mobile template with
  * the phone left out. The files they share stay identical, so a fix to one reaches both, and its
- * config is what `ng-native-desktop` needs: macOS and Linux listed, with Expo's out-of-tree
+ * config is what `ng-native-desktop` needs: the desktop OSes listed, with Expo's out-of-tree
  * platforms flag, and the desktop config plugin.
  */
 import assert from 'node:assert/strict';
@@ -40,11 +40,12 @@ describe('the desktop template', () => {
     assert.deepEqual(outside(agents(desktop)), outside(agents(mobile)));
     assert.match(agents(desktop), /^npm run macos /m);
     assert.match(agents(desktop), /^npm run linux /m);
+    assert.match(agents(desktop), /^npm run windows /m);
   });
 
-  it('lists macOS and Linux alone, with the out-of-tree platforms flag and the desktop plugin', () => {
+  it('lists macOS, Linux and Windows alone, with the out-of-tree platforms flag and the desktop plugin', () => {
     const { expo } = json(desktop, 'app.json');
-    assert.deepEqual(expo.platforms, ['macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['macos', 'linux', 'windows']);
     assert.deepEqual(expo.experiments, { outOfTreePlatforms: true });
     assert.deepEqual(expo.plugins, ['@ng-native/metro', '@ng-native/desktop']);
     for (const key of ['ios', 'android', 'orientation']) assert.equal(expo[key], undefined, key);
@@ -64,18 +65,23 @@ describe('the desktop template', () => {
       'start',
       'test',
       'typecheck',
+      'windows',
     ]);
     assert.equal(scripts.macos, 'ng-native-desktop run');
     assert.equal(scripts.linux, 'ng-native-desktop run --os linux');
+    assert.equal(scripts.windows, 'ng-native-desktop run --os windows');
     assert.equal(scripts.package, 'ng-native-desktop package');
     for (const name of ['start', 'typecheck']) assert.equal(scripts[name], theirs[name]);
     // Its Vitest config has projects that open the app, so `npm test` names the Node ones.
-    assert.equal(scripts.test, 'vitest run --project node-macos --project node-linux');
+    assert.equal(
+      scripts.test,
+      'vitest run --project node-macos --project node-linux --project node-windows',
+    );
   });
 
   it('tests in Node as each OS, and inside the app with `vitest --project macos` and `linux`', () => {
     const config = read(desktop, 'vitest.config.mts').toString('utf8');
-    for (const os of ['macos', 'linux']) {
+    for (const os of ['macos', 'linux', 'windows']) {
       assert.match(
         config,
         new RegExp(`ngNative\\(\\{ os: '${os}' \\}\\)\\], test: \\{ name: 'node-${os}' \\}`),
@@ -89,7 +95,10 @@ describe('the desktop template', () => {
     assert.match(readme, /vitest --project linux/);
     assert.match(read(desktop, 'AGENTS.md').toString('utf8'), /vitest --project linux/);
     assert.match(readme, /npm run linux/);
-    assert.match(readme, /`node-macos` and `node-linux`/);
+    assert.match(readme, /npm run windows/);
+    assert.match(readme, /`node-macos`, `node-linux` and `node-windows`/);
+    // No project opens the app on Windows: there is no launcher for it yet.
+    assert.doesNotMatch(config, /deviceTests\(\{ platform: 'windows' \}\)/);
     // The project starts Metro for the tests itself: nothing to start in another terminal.
     assert.match(readme, /starts\s+Metro and opens the app itself/);
     assert.doesNotMatch(readme, /EXPO_PUBLIC_DEVICE_TESTS=1 npx expo start/);
@@ -120,14 +129,19 @@ describe('the desktop template', () => {
 
   it('has an in-app test beside the Node one', () => {
     const test = read(desktop, 'src/app/app.device.ts').toString('utf8');
-    // Passes on each host a project runs it on: both desktops, and iOS or Android once added.
-    assert.match(test, /\['macos', 'linux', 'ios', 'android'\]\)\.toContain\(Platform\.OS\)/);
+    // Passes on each host it can run on: the desktops, and iOS or Android once added.
+    assert.match(
+      test,
+      /\['macos', 'linux', 'windows', 'ios', 'android'\]\)\.toContain\(Platform\.OS\)/,
+    );
   });
 
-  it('sizes its starter screen for a desktop on Linux as on macOS', () => {
+  it('sizes its starter screen for a desktop on Linux and Windows as on macOS', () => {
     const app = read(desktop, 'src/app/app.ts').toString('utf8');
-    for (const part of ['content', 'title', 'hint']) {
-      assert.match(app, new RegExp(`:host-context\\(\\.platform-linux\\) \\.${part}`), part);
+    for (const os of ['linux', 'windows']) {
+      for (const part of ['content', 'title', 'hint']) {
+        assert.match(app, new RegExp(`:host-context\\(\\.platform-${os}\\) \\.${part}`), part);
+      }
     }
   });
 

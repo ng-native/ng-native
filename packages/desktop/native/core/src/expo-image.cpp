@@ -507,7 +507,7 @@ void loadImageBytes(
   std::string url;
   std::shared_ptr<FileAccess::Use> use;
   bool remote = source.uri.rfind("http://", 0) == 0 || source.uri.rfind("https://", 0) == 0;
-  if (source.uri.starts_with('/') || isFileScheme(source.uri)) {
+  if (isAbsolutePath(source.uri) || isFileScheme(source.uri)) {
     try {
       auto readable = readableSource(files, source.uri);
       url = readable.uri;

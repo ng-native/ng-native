@@ -38,7 +38,7 @@ export const FLAVOURS = /** @type {const} */ (['debug', 'release']);
 
 /**
  * @typedef {typeof FLAVOURS[number]} Flavour
- * @typedef {'macos' | 'linux'} HostOs
+ * @typedef {'macos' | 'linux' | 'windows'} HostOs
  * @typedef {{ reactNative: string, flavour?: Flavour, os?: HostOs, arch?: 'x64' | 'arm64', url: string, sha256: string, libraries: Record<string, string>, inputs?: string }} PrebuiltHost
  *   `flavour` is `release` when it is left out, as a manifest from before the debug host has it.
  *   `os` is `macos` when it is left out, a universal host; a `linux` host is for one `arch`.
@@ -343,21 +343,31 @@ export function choosePrebuilt(
   if (linked > 0) return { reason: 'the app links native desktop code' };
   const host = findHost(manifest, { reactNative, flavour, os, arch });
   if (!host) {
-    const what = os === 'macos' ? flavour : `${flavour} Linux ${arch}`;
+    const what =
+      os === 'macos' ? flavour : `${flavour} ${os === 'windows' ? 'Windows' : 'Linux'} ${arch}`;
     return { reason: `no prebuilt ${what} host for React Native ${reactNative}` };
   }
-  for (const name of Object.keys(host.libraries)) {
-    if (deny.includes(name)) return { reason: `${name} is denied, and the prebuilt host has it` };
-  }
+  const mismatch = librariesMismatch(host, libraries, deny);
+  return mismatch ? { reason: mismatch } : { host };
+}
+
+/**
+ * Why `host`'s libraries do not fit the app's: one the app denies, or another version of one the
+ * app has. Null when they fit.
+ *
+ * @param {PrebuiltHost} host
+ * @param {Record<string, string | null>} libraries
+ * @param {readonly string[]} deny
+ */
+function librariesMismatch(host, libraries, deny) {
+  const denied = Object.keys(host.libraries).find((name) => deny.includes(name));
+  if (denied) return `${denied} is denied, and the prebuilt host has it`;
   for (const [name, version] of Object.entries(libraries)) {
-    if (version === null) continue;
-    if (host.libraries[name] !== version) {
-      return {
-        reason: `the prebuilt host has ${name} ${host.libraries[name] ?? 'left out'}, the app ${version}`,
-      };
+    if (version !== null && host.libraries[name] !== version) {
+      return `the prebuilt host has ${name} ${host.libraries[name] ?? 'left out'}, the app ${version}`;
     }
   }
-  return { host };
+  return null;
 }
 
 /**

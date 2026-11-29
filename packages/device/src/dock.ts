@@ -54,7 +54,8 @@ export class Dock {
 
   private readonly native = inject(Dock.SOURCE);
   /** The desktop OS whose shortcuts the menu shows: Linux's own, else a Mac's. */
-  private readonly menuOs = injectOs() === 'linux' ? 'linux' : 'macos';
+  // Windows lays its menus out as Linux does: no app menu, Control for the shortcuts.
+  private readonly menuOs = injectOs() === 'linux' || injectOs() === 'windows' ? 'linux' : 'macos';
   private actions: ReadonlyMap<string, () => void> = new Map();
   private readonly unsubscribe =
     this.native?.subscribe((event) => this.actions.get(event.id)?.()) ?? null;

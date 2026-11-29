@@ -1,22 +1,34 @@
 /**
- * Linux as an OS: the `OS` token says `'linux'`, `DESKTOP` is true and `APPLE` false, and the
- * engine draws Linux with iOS's view names less the ones the desktop host has none of, as on macOS.
+ * Linux and Windows as OSes: the `OS` token says `'linux'` or `'windows'`, `DESKTOP` is true and
+ * `APPLE` false, and the engine draws each with iOS's view names less the ones the desktop host has
+ * none of, as on macOS.
  */
 import assert from 'node:assert/strict';
-import { after, describe, it } from 'node:test';
+import { after, afterEach, describe, it } from 'node:test';
 import {
   Injector,
   type ProviderToken,
+  signal,
   type StaticProvider,
   ɵINJECTOR_SCOPE as INJECTOR_SCOPE,
 } from '@angular/core';
-import { APPLE, DESKTOP, Dock, OS, Vibration, type NativeDock } from '@ng-native/device';
+import {
+  APPLE,
+  DESKTOP,
+  Dock,
+  OS,
+  Tray,
+  Vibration,
+  type NativeDock,
+  type NativeTrayIcon,
+} from '@ng-native/device';
 import {
   isApplePlatform,
   nativePlatform,
   registerPlatformComponents,
   viewNameOf,
 } from '@ng-native/fabric';
+import { cleanup, injectService, settle } from '@ng-native/testing';
 
 const element = (tag: string) => ({ nodeKind: 'element' as const, tag, parent: null });
 
@@ -27,72 +39,98 @@ function read<T>(token: ProviderToken<T>, providers: StaticProvider[] = []): T {
   }).get(token);
 }
 
-describe('the OS on Linux', () => {
-  after(() => registerPlatformComponents('ios'));
+for (const [os, name] of [
+  ['linux', 'Linux'],
+  ['windows', 'Windows'],
+] as const) {
+  describe(`the OS on ${name}`, () => {
+    after(() => registerPlatformComponents('ios'));
 
-  it("is 'linux'", () => {
-    registerPlatformComponents('linux');
-    assert.equal(read(OS), 'linux');
+    it(`is '${os}'`, () => {
+      registerPlatformComponents(os);
+      assert.equal(read(OS), os);
+    });
+
+    it('is a desktop, and not an Apple OS', () => {
+      const providers = [{ provide: OS, useValue: os }];
+      assert.equal(read(DESKTOP, providers), true);
+      assert.equal(read(APPLE, providers), false);
+      registerPlatformComponents(os);
+      assert.equal(isApplePlatform(), false);
+    });
+
+    it('has nothing to vibrate, as on a Mac, where a phone does', () => {
+      const motor = { vibrate: () => {}, cancel: () => {} };
+      const on = (value: string) =>
+        read(Vibration, [
+          { provide: OS, useValue: value },
+          { provide: Vibration.SOURCE, useValue: motor },
+        ]).available();
+      assert.equal(on(os), false);
+      assert.equal(on('macos'), false);
+      assert.equal(on('android'), true);
+    });
   });
 
-  it('is a desktop, and not an Apple OS', () => {
-    const linux = [{ provide: OS, useValue: 'linux' }];
-    assert.equal(read(DESKTOP, linux), true);
-    assert.equal(read(APPLE, linux), false);
-    registerPlatformComponents('linux');
-    assert.equal(isApplePlatform(), false);
-  });
+  describe(`the Dock and tray menus on ${name}`, () => {
+    afterEach(cleanup);
 
-  it('has nothing to vibrate, as on a Mac, where a phone does', () => {
-    const motor = { vibrate: () => {}, cancel: () => {} };
-    const on = (os: string) =>
-      read(Vibration, [
-        { provide: OS, useValue: os },
-        { provide: Vibration.SOURCE, useValue: motor },
-      ]).available();
-    assert.equal(on('linux'), false);
-    assert.equal(on('macos'), false);
-    assert.equal(on('android'), true);
-  });
-});
+    type Sent = { shortcut: { ctrl: boolean; meta: boolean } };
+    const held = ({ shortcut }: Sent) => [shortcut.ctrl, shortcut.meta];
 
-describe('the Dock menu on Linux', () => {
-  it('reads mod as Ctrl, where a Mac reads it as Cmd', () => {
-    const sentOn = (os: string) => {
-      let sent: unknown = null;
-      const native: NativeDock = {
-        setMenu: (entries) => void (sent = entries),
-        bounce: () => 0,
-        cancelBounce: () => {},
-        subscribe: () => () => {},
+    it('reads mod as Ctrl in the Dock menu, where a Mac reads it as Cmd', () => {
+      const sentOn = (value: string) => {
+        let sent: unknown = null;
+        const native: NativeDock = {
+          setMenu: (entries) => void (sent = entries),
+          bounce: () => 0,
+          cancelBounce: () => {},
+          subscribe: () => () => {},
+        };
+        read(Dock, [
+          { provide: OS, useValue: value },
+          { provide: Dock.SOURCE, useValue: native },
+        ]).setMenu([{ label: 'Save', shortcut: 'mod+s', select: () => {} }]);
+        return held((sent as Sent[])[0]!);
       };
-      read(Dock, [
-        { provide: OS, useValue: os },
-        { provide: Dock.SOURCE, useValue: native },
-      ]).setMenu([{ label: 'Save', shortcut: 'mod+s', select: () => {} }]);
-      return (sent as { shortcut: { ctrl: boolean; meta: boolean } }[])[0]!.shortcut;
-    };
-    assert.deepEqual([sentOn('linux').ctrl, sentOn('linux').meta], [true, false]);
-    assert.deepEqual([sentOn('macos').ctrl, sentOn('macos').meta], [false, true]);
-  });
-});
+      assert.deepEqual(sentOn(os), [true, false]);
+      assert.deepEqual(sentOn('macos'), [false, true]);
+    });
 
-describe('view names on Linux', () => {
-  after(() => registerPlatformComponents('ios'));
-
-  it("are iOS's, even after Android's were in place", () => {
-    registerPlatformComponents('android');
-    registerPlatformComponents('linux');
-    assert.equal(nativePlatform(), 'linux');
-    assert.equal(viewNameOf(element('switch')), 'Switch');
-    assert.equal(viewNameOf(element('text-input')), 'TextInput');
+    it("reads mod as Ctrl in a tray icon's menu", async () => {
+      let sent: readonly NativeTrayIcon[] = [];
+      const tray = injectService(Tray, {
+        providers: [
+          { provide: OS, useValue: os },
+          {
+            provide: Tray.SOURCE,
+            useValue: {
+              setIcons: (icons: readonly NativeTrayIcon[]) => void (sent = icons),
+              subscribe: () => () => {},
+            },
+          },
+        ],
+      });
+      const menu = [{ label: 'Save', shortcut: 'mod+s', select: () => {} }];
+      tray.add(signal({ menu, press: () => {} }));
+      await settle();
+      assert.deepEqual(held(sent[0]!.menu![0] as unknown as Sent), [true, false]);
+    });
   });
 
-  it('draw the views only an iPhone has as plain ones, as on a Mac, and give them back to iOS', () => {
-    registerPlatformComponents('linux');
-    assert.equal(viewNameOf(element('refresh-control')), 'View');
-    assert.equal(viewNameOf(element('input-accessory-view')), 'View');
-    registerPlatformComponents('ios');
-    assert.equal(viewNameOf(element('refresh-control')), 'PullToRefreshView');
+  describe(`view names on ${name}`, () => {
+    after(() => registerPlatformComponents('ios'));
+
+    it("are iOS's, even after Android's, with the views only an iPhone has drawn as plain ones", () => {
+      registerPlatformComponents('android');
+      registerPlatformComponents(os);
+      assert.equal(nativePlatform(), os);
+      assert.equal(viewNameOf(element('switch')), 'Switch');
+      assert.equal(viewNameOf(element('text-input')), 'TextInput');
+      assert.equal(viewNameOf(element('refresh-control')), 'View');
+      assert.equal(viewNameOf(element('input-accessory-view')), 'View');
+      registerPlatformComponents('ios');
+      assert.equal(viewNameOf(element('refresh-control')), 'PullToRefreshView');
+    });
   });
-});
+}

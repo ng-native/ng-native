@@ -2,7 +2,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 #include <sqlite3.h>
 
 #include <filesystem>
@@ -44,7 +44,7 @@ struct TempDir {
 
 // File access whose only folder is `root`, as the app's data.
 std::shared_ptr<ngn::FileAccess> writesIn(const fs::path &root) {
-  return std::make_shared<ngn::FileAccess>(ngn::FileAccess::Folders{.appData = root.string()}, dynamic::array());
+  return std::make_shared<ngn::FileAccess>(ngn::FileAccess::Folders{.appData = root.generic_string()}, dynamic::array());
 }
 
 dynamic open(const ngn::NativeModule &module, const std::string &name) {
@@ -57,12 +57,12 @@ dynamic open(const ngn::NativeModule &module, const std::string &name) {
 
 TEST_CASE("Sqlite opens a database in its default folder, runs statements and reads rows back") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule((dir.path / "SQLite").string(), writesIn(dir.path));
-  CHECK(module->property("defaultDatabaseDirectory") == dynamic((dir.path / "SQLite").string()));
+  auto module = ngn::makeSqliteModule((dir.path / "SQLite").generic_string(), writesIn(dir.path));
+  CHECK(module->property("defaultDatabaseDirectory") == dynamic((dir.path / "SQLite").generic_string()));
 
   auto opened = ask(*module, "openDatabaseAsync", dynamic::array("notes.db"));
   REQUIRE(opened.value);
-  CHECK((*opened.value)["databasePath"] == dynamic((dir.path / "SQLite" / "notes.db").string()));
+  CHECK((*opened.value)["databasePath"] == dynamic((dir.path / "SQLite" / "notes.db").generic_string()));
   CHECK((*opened.value)["databaseName"] == dynamic("notes.db"));
   CHECK(fs::exists(dir.path / "SQLite" / "notes.db"));
   auto id = (*opened.value)["id"];
@@ -93,7 +93,7 @@ TEST_CASE("Sqlite opens a database in its default folder, runs statements and re
 
 TEST_CASE("Sqlite binds named params as written, booleans as integers, and bytes as {base64} both ways") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule(dir.path.string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule(dir.path.generic_string(), writesIn(dir.path));
   auto id = open(*module, ":memory:");
   module->call("execSync", dynamic::array(id, "CREATE TABLE t (a, b, c, d)"));
   module->call("runSync", dynamic::array(id, "INSERT INTO t VALUES ($a, :b, @c, $d)",
@@ -115,7 +115,7 @@ TEST_CASE("Sqlite binds named params as written, booleans as integers, and bytes
 
 TEST_CASE("Sqlite reports SQL errors and calls on a closed database, and knows when it is in a transaction") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule(dir.path.string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule(dir.path.generic_string(), writesIn(dir.path));
   auto id = open(*module, "t.db");
   auto bad = ask(*module, "execAsync", dynamic::array(id, "SELEKT 1"));
   REQUIRE(bad.error);
@@ -136,7 +136,7 @@ TEST_CASE("Sqlite reports SQL errors and calls on a closed database, and knows w
 
 TEST_CASE("Sqlite keeps two opens of one file apart, and refuses to delete a database that is open") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule(dir.path.string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule(dir.path.generic_string(), writesIn(dir.path));
   auto a = open(*module, "shared.db");
   auto b = open(*module, "shared.db");
   CHECK(a != b);
@@ -155,10 +155,10 @@ TEST_CASE("Sqlite keeps two opens of one file apart, and refuses to delete a dat
 
 TEST_CASE("Sqlite opens and deletes in the folder a call names") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule((dir.path / "default").string(), writesIn(dir.path));
-  auto other = (dir.path / "elsewhere").string();
+  auto module = ngn::makeSqliteModule((dir.path / "default").generic_string(), writesIn(dir.path));
+  auto other = (dir.path / "elsewhere").generic_string();
   auto opened = module->call("openDatabaseSync", dynamic::array("x.db", dynamic::object(), other));
-  CHECK(opened["databasePath"] == dynamic((dir.path / "elsewhere" / "x.db").string()));
+  CHECK(opened["databasePath"] == dynamic((dir.path / "elsewhere" / "x.db").generic_string()));
   module->call("closeSync", dynamic::array(opened["id"]));
   CHECK(module->call("deleteDatabaseSync", dynamic::array("x.db", other)) == dynamic(nullptr));
   CHECK_FALSE(fs::exists(dir.path / "elsewhere" / "x.db"));
@@ -175,22 +175,22 @@ TEST_CASE("Sqlite opens, makes and deletes a database only where the app may wri
     std::ofstream(outside.path / "other" / "there.db") << "";
   }
   auto access = std::make_shared<ngn::FileAccess>(
-      ngn::FileAccess::Folders{.appData = (dir.path / "data").string()},
-      dynamic::array(dynamic::object("path", (outside.path / "read").string())("access", "read")));
-  auto module = ngn::makeSqliteModule((dir.path / "data" / "SQLite").string(), access);
+      ngn::FileAccess::Folders{.appData = (dir.path / "data").generic_string()},
+      dynamic::array(dynamic::object("path", (outside.path / "read").generic_string())("access", "read")));
+  auto module = ngn::makeSqliteModule((dir.path / "data" / "SQLite").generic_string(), access);
 
   // The app's own folders, as a path or a file uri, and a pick.
-  CHECK(module->call("openDatabaseSync", dynamic::array("a.db", dynamic::object(), ngn::fileUri((dir.path / "data" / "Mine").string())))["databasePath"] ==
-        dynamic((dir.path / "data" / "Mine" / "a.db").string()));
-  access->allowPicked((outside.path / "picked").string());
-  auto picked = module->call("openDatabaseSync", dynamic::array("p.db", dynamic::object(), (outside.path / "picked").string()));
+  CHECK(module->call("openDatabaseSync", dynamic::array("a.db", dynamic::object(), ngn::fileUri((dir.path / "data" / "Mine").generic_string())))["databasePath"] ==
+        dynamic((dir.path / "data" / "Mine" / "a.db").generic_string()));
+  access->allowPicked((outside.path / "picked").generic_string());
+  auto picked = module->call("openDatabaseSync", dynamic::array("p.db", dynamic::object(), (outside.path / "picked").generic_string()));
   module->call("closeSync", dynamic::array(picked["id"]));
-  CHECK(module->call("deleteDatabaseSync", dynamic::array("p.db", (outside.path / "picked").string())) == dynamic(nullptr));
+  CHECK(module->call("deleteDatabaseSync", dynamic::array("p.db", (outside.path / "picked").generic_string())) == dynamic(nullptr));
 
   // A folder declared read-only, one never named and a way up are refused, and nothing is made.
-  for (const auto &where : {(outside.path / "read").string(), (outside.path / "other").string(),
-                            ngn::fileUri((outside.path / "new").string()), (dir.path / "data" / ".." / "up").string(), std::string("relative"),
-                            std::string("file://localhost") + (dir.path / "data").string()}) {
+  for (const auto &where : {(outside.path / "read").generic_string(), (outside.path / "other").generic_string(),
+                            ngn::fileUri((outside.path / "new").generic_string()), (dir.path / "data" / ".." / "up").generic_string(), std::string("relative"),
+                            std::string("file://localhost") + (dir.path / "data").generic_string()}) {
     CAPTURE(where);
     auto refused = ask(*module, "openDatabaseAsync", dynamic::array("x.db", dynamic::object(), where));
     REQUIRE(refused.error);
@@ -202,8 +202,8 @@ TEST_CASE("Sqlite opens, makes and deletes a database only where the app may wri
   CHECK_FALSE(fs::exists(dir.path / "up"));
 
   // Deleting outside is refused in the same words whether or not the database is there.
-  auto there = ask(*module, "deleteDatabaseAsync", dynamic::array("there.db", (outside.path / "other").string()));
-  auto missing = ask(*module, "deleteDatabaseAsync", dynamic::array("none.db", (outside.path / "other").string()));
+  auto there = ask(*module, "deleteDatabaseAsync", dynamic::array("there.db", (outside.path / "other").generic_string()));
+  auto missing = ask(*module, "deleteDatabaseAsync", dynamic::array("none.db", (outside.path / "other").generic_string()));
   REQUIRE(there.error);
   REQUIRE(missing.error);
   CHECK(there.error->substr(there.error->find(" is outside")) == missing.error->substr(missing.error->find(" is outside")));
@@ -212,7 +212,7 @@ TEST_CASE("Sqlite opens, makes and deletes a database only where the app may wri
 
 TEST_CASE("Sqlite refuses a name that leaves its folder") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule((dir.path / "SQLite").string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule((dir.path / "SQLite").generic_string(), writesIn(dir.path));
   for (const char *name : {"", "../escape.db", "a/../../escape.db", "/etc/passwd"}) {
     CAPTURE(name);
     CHECK(ask(*module, "openDatabaseAsync", dynamic::array(name)).error);
@@ -225,7 +225,8 @@ TEST_CASE("Sqlite refuses a name that leaves its folder") {
 // write transaction on it.
 bool canWriteAlone(const fs::path &file) {
   sqlite3 *db = nullptr;
-  REQUIRE(sqlite3_open(file.c_str(), &db) == SQLITE_OK);
+  // sqlite3_open takes UTF-8, which a path's native string is not on Windows.
+  REQUIRE(sqlite3_open(file.generic_string().c_str(), &db) == SQLITE_OK);
   bool ok = sqlite3_exec(db, "BEGIN IMMEDIATE; ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK;
   sqlite3_close(db);
   return ok;
@@ -234,7 +235,7 @@ bool canWriteAlone(const fs::path &file) {
 TEST_CASE("Sqlite closes every database it opened when the module goes, as on a reload") {
   TempDir dir;
   {
-    auto module = ngn::makeSqliteModule(dir.path.string(), writesIn(dir.path));
+    auto module = ngn::makeSqliteModule(dir.path.generic_string(), writesIn(dir.path));
     auto id = open(*module, "kept.db");
     module->call("execSync", dynamic::array(id, "CREATE TABLE t (x); BEGIN; INSERT INTO t VALUES (1)"));
     CHECK_FALSE(canWriteAlone(dir.path / "kept.db"));
@@ -246,12 +247,12 @@ TEST_CASE("Sqlite refuses SQL that opens a file outside the files the app may wr
   TempDir dir;
   TempDir outside;
   fs::create_directories(outside.path);
-  auto module = ngn::makeSqliteModule((dir.path / "SQLite").string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule((dir.path / "SQLite").generic_string(), writesIn(dir.path));
   auto db = open(*module, "main.db");
-  auto there = (outside.path / "there.db").string();
+  auto there = (outside.path / "there.db").generic_string();
   CHECK_THROWS_WITH(module->call("execSync", dynamic::array(db, "ATTACH DATABASE '" + there + "' AS there")),
                     doctest::Contains("not authorized"));
-  auto copy = (outside.path / "copy.db").string();
+  auto copy = (outside.path / "copy.db").generic_string();
   CHECK_THROWS(module->call("execSync", dynamic::array(db, "VACUUM INTO '" + copy + "'")));
   CHECK_FALSE(fs::exists(there));
   CHECK_FALSE(fs::exists(copy));
@@ -266,7 +267,7 @@ TEST_CASE("Sqlite refuses SQL that opens a file outside the files the app may wr
   CHECK_FALSE(fs::exists(there));
 
   // The app's own folders, and memory, attach as before.
-  auto mine = (dir.path / "SQLite" / "other.db").string();
+  auto mine = (dir.path / "SQLite" / "other.db").generic_string();
   module->call("execSync", dynamic::array(db, "ATTACH DATABASE '" + mine + "' AS other; CREATE TABLE other.t (x)"));
   module->call("execSync", dynamic::array(db, "ATTACH DATABASE ':memory:' AS scratch"));
   CHECK(fs::exists(mine));
@@ -274,9 +275,9 @@ TEST_CASE("Sqlite refuses SQL that opens a file outside the files the app may wr
 
 TEST_CASE("Sqlite refuses to delete a database another one has attached") {
   TempDir dir;
-  auto module = ngn::makeSqliteModule(dir.path.string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule(dir.path.generic_string(), writesIn(dir.path));
   auto main = open(*module, "main.db");
-  auto other = (dir.path / "other.db").string();
+  auto other = (dir.path / "other.db").generic_string();
   module->call("execSync", dynamic::array(main, "ATTACH DATABASE '" + other + "' AS other; CREATE TABLE other.t (x)"));
   auto refused = ask(*module, "deleteDatabaseAsync", dynamic::array("other.db"));
   REQUIRE(refused.error);
@@ -284,7 +285,7 @@ TEST_CASE("Sqlite refuses to delete a database another one has attached") {
   CHECK(fs::exists(other));
   // An in-memory database attaches files too.
   auto memory = open(*module, ":memory:");
-  auto third = (dir.path / "third.db").string();
+  auto third = (dir.path / "third.db").generic_string();
   module->call("execSync", dynamic::array(memory, "ATTACH DATABASE '" + third + "' AS third; CREATE TABLE third.t (x)"));
   CHECK(ask(*module, "deleteDatabaseAsync", dynamic::array("third.db")).error);
 
@@ -299,9 +300,9 @@ TEST_CASE("Sqlite refuses to delete an open database however its folder is spell
   TempDir dir;
   fs::create_directories(dir.path / "real");
   fs::create_symlink(dir.path / "real", dir.path / "link");
-  auto module = ngn::makeSqliteModule((dir.path / "real").string(), writesIn(dir.path));
+  auto module = ngn::makeSqliteModule((dir.path / "real").generic_string(), writesIn(dir.path));
   auto db = open(*module, "x.db");
-  for (const auto &folder : {(dir.path / "real" / ".").string(), (dir.path / "link").string(), (dir.path / "real/").string()}) {
+  for (const auto &folder : {(dir.path / "real" / ".").generic_string(), (dir.path / "link").generic_string(), (dir.path / "real/").generic_string()}) {
     CAPTURE(folder);
     auto refused = ask(*module, "deleteDatabaseAsync", dynamic::array("x.db", folder));
     REQUIRE(refused.error);
@@ -309,6 +310,6 @@ TEST_CASE("Sqlite refuses to delete an open database however its folder is spell
   }
   CHECK(fs::exists(dir.path / "real" / "x.db"));
   module->call("closeSync", dynamic::array(db));
-  CHECK(ask(*module, "deleteDatabaseAsync", dynamic::array("x.db", (dir.path / "link").string())).value == dynamic(nullptr));
+  CHECK(ask(*module, "deleteDatabaseAsync", dynamic::array("x.db", (dir.path / "link").generic_string())).value == dynamic(nullptr));
   CHECK_FALSE(fs::exists(dir.path / "real" / "x.db"));
 }

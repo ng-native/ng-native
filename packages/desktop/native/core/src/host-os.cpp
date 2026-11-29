@@ -36,4 +36,20 @@ HostOs linuxOs(bool rightToLeft) {
   };
 }
 
+
+HostOs windowsOs(bool rightToLeft) {
+  const char *back = rightToLeft ? "ArrowRight" : "ArrowLeft";
+  const char *forward = rightToLeft ? "ArrowLeft" : "ArrowRight";
+  return {
+      .id = "windows",
+      .name = "Windows",
+      .program = "ngn-windows",
+      .primaryModifier = Control,
+      .back = {.key = back, .modifiers = Option},
+      .forward = {.key = forward, .modifiers = Option},
+      .searchPath = {"C:/Windows/System32", "C:/Windows"},
+      .menuBar = linuxMenuBar,
+  };
+}
+
 } // namespace ngn

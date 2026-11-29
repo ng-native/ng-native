@@ -57,6 +57,15 @@ test('renders as Linux: a desktop, not an Apple OS, with recording fakes of the 
   assert.equal(instance.processes.available(), true);
 });
 
+test('renders as Windows: a desktop, not an Apple OS, with recording fakes of the desktop services', async () => {
+  const { instance } = await render(Gate, { os: 'windows' });
+  assert.ok(screen.getByText('windows  true false'));
+  assert.equal(nativePlatform(), 'windows');
+  assert.equal(instance.dock.available(), true);
+  assert.equal(instance.menus.available(), true);
+  assert.equal(instance.processes.available(), true);
+});
+
 test("renders as the project's OS when the render names none, fakes included", async () => {
   // The Vitest preset's `os`, from `expo.platforms`: a desktop-only app tests as macOS.
   const before = process.env['NG_NATIVE_TEST_OS'];
@@ -74,9 +83,9 @@ test("renders as the project's OS when the render names none, fakes included", a
 
 test('refuses a project OS it does not know, naming it, rather than rendering as iOS', async () => {
   const before = process.env['NG_NATIVE_TEST_OS'];
-  process.env['NG_NATIVE_TEST_OS'] = 'windows';
+  process.env['NG_NATIVE_TEST_OS'] = 'freebsd';
   try {
-    await assert.rejects(render(Gate), /NG_NATIVE_TEST_OS is 'windows'/);
+    await assert.rejects(render(Gate), /NG_NATIVE_TEST_OS is 'freebsd'/);
   } finally {
     if (before === undefined) delete process.env['NG_NATIVE_TEST_OS'];
     else process.env['NG_NATIVE_TEST_OS'] = before;

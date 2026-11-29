@@ -53,10 +53,10 @@ describe('the mobile schematic', () => {
     const bundle = expo.ios.bundleIdentifier;
     // What an app made for iOS and Android, then given the desktop OSes, has.
     const expected = JSON.parse(
-      native.appJson('native', bundle, ['ios', 'android', 'macos', 'linux']),
+      native.appJson('native', bundle, ['ios', 'android', 'macos', 'linux', 'windows']),
     );
     assert.deepEqual(expo, expected.expo);
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     assert.equal(expo.android.package, bundle);
   });
 

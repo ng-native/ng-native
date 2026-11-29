@@ -49,7 +49,7 @@ describe('expo', () => {
 });
 
 describe('the desktop commands', () => {
-  it('runs ng-native-desktop for macos, linux and package, which the Expo CLI has no command for', () => {
+  it('runs ng-native-desktop for macos, linux, windows and package, which the Expo CLI has no command for', () => {
     assert.deepEqual(desktopArgs({ command: 'macos' }), ['run']);
     assert.deepEqual(desktopArgs({ command: 'macos', port: 8082 }), ['run', '--port', '8082']);
     assert.deepEqual(desktopArgs({ command: 'linux' }), ['run', '--os', 'linux']);
@@ -57,6 +57,13 @@ describe('the desktop commands', () => {
       'run',
       '--os',
       'linux',
+      '--port',
+      '8082',
+    ]);
+    assert.deepEqual(desktopArgs({ command: 'windows', port: 8082 }), [
+      'run',
+      '--os',
+      'windows',
       '--port',
       '8082',
     ]);

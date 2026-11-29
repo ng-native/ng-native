@@ -39,10 +39,12 @@ target_compile_definitions(ngn_rnreanimated PUBLIC
 # Reanimated needs Worklets, which the app has whenever it has Reanimated: the target is
 # react-native-worklets' recipe's, in either order of the libraries.
 target_link_libraries(ngn_rnreanimated PUBLIC ngn_rnworklets react_native)
-target_compile_options(ngn_rnreanimated PRIVATE -fexceptions -frtti -include cstdint -w)
+target_compile_options(ngn_rnreanimated PRIVATE ${NGN_EXCEPTIONS} ${NGN_INCLUDE_CSTDINT} -w)
 # Linux: the synchronous props function Reanimated declares for Android and Apple only
 # (shim/worklets/linux-reanimated-props.h).
-if(NOT APPLE)
+if(MSVC)
+  target_compile_options(ngn_rnreanimated PRIVATE /FI${CMAKE_CURRENT_SOURCE_DIR}/shim/worklets/windows-reanimated.h)
+elseif(NOT APPLE)
   target_compile_options(ngn_rnreanimated PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/worklets/linux-reanimated-props.h")
 endif()
 list(APPEND _lib_targets ngn_rnreanimated)

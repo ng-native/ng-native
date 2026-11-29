@@ -410,7 +410,7 @@ TEST_CASE("NgNativeAudio records with the permission, into a file under its fold
   CHECK(s.input->settings.metering);
   auto ready = s.call("recorderStatus", dynamic::array(id));
   CHECK(ready["canRecord"] == dynamic(true));
-  CHECK(ready["url"] == dynamic("file://" + s.input->path));
+  CHECK(ready["url"] == dynamic(ngn::fileUri(s.input->path)));
 
   s.call("record", dynamic::array(id));
   s.input->last->seconds = 1.25;
@@ -425,7 +425,7 @@ TEST_CASE("NgNativeAudio records with the permission, into a file under its fold
   CHECK(s.events.back()["type"] == dynamic("recordingStatusUpdate"));
   CHECK(s.events.back()["id"] == id);
   CHECK(s.events.back()["status"]["isFinished"] == dynamic(true));
-  CHECK(s.events.back()["status"]["url"] == dynamic("file://" + s.input->path));
+  CHECK(s.events.back()["status"]["url"] == dynamic(ngn::fileUri(s.input->path)));
   CHECK(s.events.back()["status"]["hasError"] == dynamic(false));
   CHECK(s.call("recorderStatus", dynamic::array(id))["isRecording"] == dynamic(false));
 

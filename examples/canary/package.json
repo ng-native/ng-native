@@ -7,6 +7,7 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "macos": "ng-native-desktop run",
+    "windows": "ng-native-desktop run --os windows",
     "release:ios": "expo run:ios --configuration Release",
     "release:android": "expo run:android --variant release",
     "check-bundle": "node scripts/check-release-bundle.mjs",

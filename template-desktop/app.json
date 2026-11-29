@@ -3,7 +3,7 @@
     "name": "my-app",
     "slug": "my-app",
     "version": "1.0.0",
-    "platforms": ["macos", "linux"],
+    "platforms": ["macos", "linux", "windows"],
     "experiments": {
       "outOfTreePlatforms": true
     },

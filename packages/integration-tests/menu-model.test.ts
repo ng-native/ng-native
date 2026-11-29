@@ -59,6 +59,10 @@ describe('the default menu bar', () => {
     ]);
   });
 
+  it("is Linux's on Windows too: no app menu of a Mac's, and the app's menu last", () => {
+    assert.deepEqual(defaultMenuBar('Notes', 'windows'), defaultMenuBar('Notes', 'linux'));
+  });
+
   it("keeps Linux's Help on F1 only with the app's handler, and Keyboard Shortcuts always", () => {
     const linux = defaultMenuBar('Notes', 'linux');
     const app = linux.find((group) => group.menuRole === 'app')!;

@@ -89,7 +89,8 @@ export class Tray {
 
   private readonly native = inject(Tray.SOURCE);
   /** The desktop OS whose shortcuts the menus show: Linux's own, else a Mac's. */
-  private readonly menuOs = injectOs() === 'linux' ? 'linux' : 'macos';
+  // Windows lays its menus out as Linux does: no app menu, Control for the shortcuts.
+  private readonly menuOs = injectOs() === 'linux' || injectOs() === 'windows' ? 'linux' : 'macos';
   private readonly icons = signal<readonly { id: string; model: Signal<TrayIconModel> }[]>([]);
   private next = 0;
 

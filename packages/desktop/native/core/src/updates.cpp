@@ -328,7 +328,11 @@ std::map<std::string, std::string> assetPathsInBundle(const std::string &bundle)
         path.erase(0, 1);
       }
       auto parts = fs::path(path);
-      bool safe = !path.empty() && !kept.contains(*parts.begin());
+      // And no root left. A \ or a drive (C:) would lead out of the update folder on Windows, so
+      // neither is taken on any OS: an update is the same files everywhere, and the resolver never
+      // writes either.
+      bool safe = !path.empty() && !parts.has_root_path() && path.find_first_of("\\:") == std::string::npos &&
+          !kept.contains(parts.begin()->string());
       for (const auto &part : parts) {
         safe = safe && part != "." && part != "..";
       }
@@ -443,7 +447,7 @@ void UpdatesClient::save(const LaunchState &state) const {
 }
 
 std::string UpdatesClient::pathOf(const LaunchState::Update &update) const {
-  return (config_.directory / update.file).string();
+  return pathText(config_.directory / update.file);
 }
 
 std::optional<std::string> UpdatesClient::signatureProblem(
@@ -600,10 +604,10 @@ std::map<std::string, std::string> UpdatesClient::localAssets() const {
         continue;
       }
       fs::path relative(value.asString());
-      bool inside = !relative.empty() && relative.is_relative() &&
+      bool inside = !relative.empty() && !relative.has_root_path() &&
           std::none_of(relative.begin(), relative.end(), [](const fs::path &part) { return part == ".."; });
       if (inside && fs::is_regular_file(folder / relative)) {
-        out[key.asString()] = (folder / relative).string();
+        out[key.asString()] = pathText(folder / relative);
       }
     }
   } catch (const std::exception &) {

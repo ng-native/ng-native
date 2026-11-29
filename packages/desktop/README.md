@@ -4,7 +4,9 @@ The macOS desktop host for Angular Native: React Native's C++ core and Hermes, m
 views into AppKit, and the `ng-native-desktop` command that builds and launches it. You install the
 package and never import it.
 
-Alpha: APIs may change before 1.0.
+Alpha: APIs may change before 1.0. The Windows host, with WinUI 3 views, is earlier still: see
+[Build for Windows](https://ng-native.com/guide/desktop-windows) for what it does and what building
+it needs.
 
 ## Install
 
@@ -25,6 +27,7 @@ the details, and the Nx and Angular CLI generators that do it for you.
 npm start                          # the Expo CLI's dev server, in one terminal
 npx ng-native-desktop run          # builds the host the first time, then opens the app
 npx ng-native-desktop run --os linux   # the same on Linux, in GTK
+npx ng-native-desktop run --os windows # on Windows, in WinUI 3 (alpha)
 npx ng-native-desktop package      # dist/macos/<name>.app; --format dmg or mas to ship it
 ```
 

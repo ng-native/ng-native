@@ -1374,8 +1374,9 @@ export function isApplePlatform(): boolean {
   return platformOS === 'ios' || platformOS === 'macos';
 }
 
-/** Whether the host is the desktop host: macOS or Linux, which share its views and its events. */
-const isDesktopPlatform = (): boolean => platformOS === 'macos' || platformOS === 'linux';
+/** Whether the host is the desktop host: macOS, Linux or Windows, which share its views and its events. */
+const isDesktopPlatform = (): boolean =>
+  platformOS === 'macos' || platformOS === 'linux' || platformOS === 'windows';
 
 /**
  * Call once at startup with `Platform.OS`. The view names above are the iOS/canonical ones, so

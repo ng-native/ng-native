@@ -2,12 +2,13 @@
  * The `ng-native-desktop` command: builds the desktop host when it needs building and launches it,
  * or packages the app (`package.mjs`).
  *
- *     ng-native-desktop run [bundle path or URL] [--os macos|linux] [--module <name>] [--port <port>] [--url <link>] [--universal]
+ *     ng-native-desktop run [bundle path or URL] [--os macos|linux|windows] [--module <name>] [--port <port>] [--url <link>] [--universal]
  *     ng-native-desktop package [--format app|dmg|mas] [--output <dir>] [--feed-url <url>]
  *
  * The host is the prebuilt one when one fits the app, or is built in the per-user cache (see
  * `cacheDir`) from the pinned sources `native/scripts/fetch.sh` fetches, against the app's own
- * `react-native`: the AppKit host on a Mac, the GTK host on Linux. With no bundle it loads the app
+ * `react-native`: the AppKit host on a Mac, the GTK host on Linux, and on Windows the WinUI host,
+ * which `native/scripts/build.mjs` fetches the sources for and builds. With no bundle it loads the app
  * from the dev server `npm start` runs, by URL, so reload and Fast Refresh work. The app's Expo
  * config must list the OS; the command says how to add it when it does not.
  */
@@ -35,20 +36,20 @@ export {
   UsageError,
 } from './host.mjs';
 
-export const USAGE = `Usage: ng-native-desktop run [bundle path or URL] [--os macos|linux] [--module <name>] [--port <port>]
+export const USAGE = `Usage: ng-native-desktop run [bundle path or URL] [--os macos|linux|windows] [--module <name>] [--port <port>]
                           [--url <link>] [--universal]
 
 Builds the desktop host if it needs building, then opens the app in it: from the dev server (start
 it with npm start) unless a bundle path or URL is given. The macOS host runs on a Mac, the Linux
-(GTK) host on Linux.
+(GTK) host on Linux, the Windows (WinUI 3, alpha) host on Windows.
 
-  --os <os>         the OS to run on: macos or linux (default: this machine's)
+  --os <os>         the OS to run on: macos, linux or windows (default: this machine's)
   --module <name>   the registered app to start (default: main)
   --port <port>     the dev server's port (default: 8081)
   --url <link>      a link to open the app on, as Linking's initial URL (myapp://settings)
   --universal       with --os macos, build for arm64 and x86_64 (default: this Mac's architecture)
 
-Usage: ng-native-desktop host [--os macos|linux]
+Usage: ng-native-desktop host [--os macos|linux|windows]
 
 Gets the debug host run uses, as run gets it, and prints its executable's path. A Linux host comes
 prebuilt on any machine, and builds only on Linux. The in-app test pool's Linux launcher runs it.
@@ -108,9 +109,9 @@ function parseHost(args, platform) {
  * @returns {DesktopOs}
  */
 function parseOs(value, platform) {
-  const os = value ?? (platform === 'linux' ? 'linux' : 'macos');
-  if (os !== 'macos' && os !== 'linux') {
-    throw new UsageError(`--os takes macos or linux, not "${os}".`);
+  const os = value ?? (platform === 'linux' ? 'linux' : platform === 'win32' ? 'windows' : 'macos');
+  if (os !== 'macos' && os !== 'linux' && os !== 'windows') {
+    throw new UsageError(`--os takes macos, linux or windows, not "${os}".`);
   }
   return os;
 }
@@ -132,6 +133,7 @@ export function hostExecutable({ os }, sys = system) {
  * @param {DesktopOs} os
  */
 function executableIn(buildDir, os) {
+  if (os === 'windows') return path.join(buildDir, 'winui', 'ngn-windows.exe');
   return os === 'linux'
     ? path.join(buildDir, 'gtk', 'ngn-linux')
     : path.join(buildDir, 'appkit', 'ngn-macos');
@@ -158,9 +160,10 @@ function parseRun(args, platform) {
     throw new UsageError('run takes at most one bundle path or URL.');
   }
   const os = parseOs(values.os, platform);
-  if (os === 'linux' && values.universal) {
+  if (os !== 'macos' && values.universal) {
+    const name = os === 'linux' ? 'Linux' : 'Windows';
     throw new UsageError(
-      '--universal is for --os macos only: a Linux host is built for this machine.',
+      `--universal is for --os macos only: a ${name} host is built for this machine.`,
     );
   }
   const port = Number(values.port);
@@ -184,6 +187,26 @@ export function isUrl(bundle) {
 }
 
 /**
+ * Why this machine cannot run the host for `os`, or undefined where it can, or where preparing the
+ * host says so (the macOS one).
+ *
+ * @param {DesktopOs} os
+ * @param {string} platform
+ */
+function notHere(os, platform) {
+  if (os === 'linux' && platform !== 'linux') {
+    return (
+      'The Linux desktop host runs on Linux only for now. Run npm run linux on a Linux machine ' +
+      'or VM; from this machine, npm run package -- --os linux makes the Linux packages.'
+    );
+  }
+  if (os === 'windows' && platform !== 'win32') {
+    return 'The Windows desktop host runs on Windows only. Run npm run windows on a Windows machine.';
+  }
+  return undefined;
+}
+
+/**
  * Builds the host (a no-op when nothing changed) and runs it on the bundle. Returns the host's
  * exit status.
  *
@@ -193,13 +216,9 @@ export function isUrl(bundle) {
  */
 export async function run(options, sys = system) {
   const os = options.os ?? 'macos';
-  if (os === 'linux' && sys.platform !== 'linux') {
-    // Before the host is fetched or built: it would have no display to draw on here.
-    throw new UsageError(
-      'The Linux desktop host runs on Linux only for now. Run npm run linux on a Linux machine ' +
-        'or VM; from this machine, npm run package -- --os linux makes the Linux packages.',
-    );
-  }
+  // Before the host is fetched or built: it would have no display to draw on here.
+  const elsewhere = notHere(os, sys.platform);
+  if (elsewhere) throw new UsageError(elsewhere);
   const { cwd, expo, config, buildDir } = prepareHost(sys, { ...options, os });
   const appId =
     os === 'linux'
@@ -238,7 +257,11 @@ function devIdentity(sys, { cwd, expo, config, appId, os, buildDir }) {
   const dev = path.join(cwd, '.expo', 'ng-native-desktop', 'dev');
   return {
     executable: os === 'macos' ? devApp(sys, dev, { config, appId, executable }) : executable,
-    icon: devIcon(sys, dev, os === 'linux' ? expo.icon : config.icon, { cwd, appId, os }),
+    // A Windows dev run's window takes its icon from the executable, until the host sets one.
+    icon:
+      os === 'windows'
+        ? null
+        : devIcon(sys, dev, os === 'linux' ? expo.icon : config.icon, { cwd, appId, os }),
   };
 }
 

@@ -3,7 +3,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 #include <folly/json.h>
 
 #include <filesystem>
@@ -28,16 +28,16 @@ struct TempDir {
 TEST_CASE("the key-value store persists to its file, and a new store reads it back") {
   TempDir dir;
   {
-    ngn::KeyValueStore store(dir.path.string());
+    ngn::KeyValueStore store(dir.path.generic_string());
     CHECK(store.set("db", {{"a", "1"}, {"b", "2"}}));
     CHECK(store.remove("db", {"b"}));
     CHECK(store.set("other", {{"x", "y"}}));
   }
-  ngn::KeyValueStore again(dir.path.string());
+  ngn::KeyValueStore again(dir.path.generic_string());
   CHECK(again.get("db", {"a", "b"}) == std::vector<std::optional<std::string>>{"1", std::nullopt});
   CHECK(again.keys("other") == std::vector<std::string>{"x"});
   CHECK(again.clear("db"));
-  CHECK(ngn::KeyValueStore(dir.path.string()).keys("db").empty());
+  CHECK(ngn::KeyValueStore(dir.path.generic_string()).keys("db").empty());
   // A database name cannot reach outside the directory.
   CHECK(again.set("../escape", {{"k", "v"}}));
   CHECK_FALSE(std::filesystem::exists(dir.path.parent_path() / "escape.json"));
@@ -47,12 +47,12 @@ TEST_CASE("the key-value store keeps databases whose names differ only in what a
   TempDir dir;
   const std::vector<std::string> names{"a/b", "a_b", "a:b", "A_B", "", ".", "_", "%"};
   {
-    ngn::KeyValueStore store(dir.path.string());
+    ngn::KeyValueStore store(dir.path.generic_string());
     for (const auto &name : names) {
       CHECK(store.set(name, {{"k", name}}));
     }
   }
-  ngn::KeyValueStore again(dir.path.string());
+  ngn::KeyValueStore again(dir.path.generic_string());
   for (const auto &name : names) {
     CAPTURE(name);
     CHECK(again.get(name, {"k"}) == std::vector<std::optional<std::string>>{name});
@@ -61,9 +61,21 @@ TEST_CASE("the key-value store keeps databases whose names differ only in what a
 
 TEST_CASE("the key-value store keeps what it had when a change cannot be written") {
   TempDir dir;
-  ngn::KeyValueStore store(dir.path.string());
+  ngn::KeyValueStore store(dir.path.generic_string());
   REQUIRE(store.set("db", {{"a", "1"}}));
+#ifdef _WIN32
+  // Windows has no folder permission fs::permissions can take away: a folder where the store's
+  // temporary file goes stops each write instead.
+  std::filesystem::path blocker;
+  for (const auto &entry : std::filesystem::directory_iterator(dir.path)) {
+    blocker = entry.path().string() + ".tmp";
+  }
+  REQUIRE(std::filesystem::create_directory(blocker));
+  auto restore = [&] { std::filesystem::remove(blocker); };
+#else
   std::filesystem::permissions(dir.path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+  auto restore = [&] { std::filesystem::permissions(dir.path, std::filesystem::perms::owner_all); };
+#endif
   try {
     CHECK_FALSE(store.set("db", {{"a", "2"}, {"b", "3"}}));
     CHECK_FALSE(store.merge("db", {{"a", "4"}}));
@@ -71,15 +83,15 @@ TEST_CASE("the key-value store keeps what it had when a change cannot be written
     CHECK_FALSE(store.clear("db"));
     CHECK(store.get("db", {"a", "b"}) == std::vector<std::optional<std::string>>{"1", std::nullopt});
   } catch (...) {
-    std::filesystem::permissions(dir.path, std::filesystem::perms::owner_all);
+    restore();
     throw;
   }
-  std::filesystem::permissions(dir.path, std::filesystem::perms::owner_all);
+  restore();
 }
 
 TEST_CASE("merge combines JSON objects recursively and replaces anything else") {
   TempDir dir;
-  ngn::KeyValueStore store(dir.path.string());
+  ngn::KeyValueStore store(dir.path.generic_string());
   store.set("db", {{"user", R"({"name":"Ada","prefs":{"theme":"dark","size":1}})"}, {"count", "1"}});
   store.merge("db", {{"user", R"({"prefs":{"size":2},"age":36})"}, {"count", "2"}, {"new", R"({"a":1})"}});
   auto values = store.get("db", {"user", "count", "new"});
@@ -92,7 +104,7 @@ TEST_CASE("merge combines JSON objects recursively and replaces anything else") 
 TEST_CASE("RNCAsyncStorage (2.x) and RNAsyncStorage's legacy calls (3.x) share one database") {
   TempDir dir;
   auto system = std::make_shared<ngn::testing::FakeSystem>();
-  ngn::CoreModuleServices services{.system = system, .storage = std::make_shared<ngn::KeyValueStore>(dir.path.string())};
+  ngn::CoreModuleServices services{.system = system, .storage = std::make_shared<ngn::KeyValueStore>(dir.path.generic_string())};
   auto v2 = ngn::makeLegacyAsyncStorage(services);
   dynamic answer;
   auto record = [&](dynamic a) { answer = a; };

@@ -24,20 +24,29 @@ else()
 if(NOT IS_DIRECTORY "${NGN_HERMES_BUILD}")
   message(FATAL_ERROR "NGN_HERMES_BUILD is not set to a directory; build through scripts/build.sh")
 endif()
-set(NGN_HERMESC ${NGN_HERMES_BUILD}/bin/hermesc)
+set(NGN_HERMESC ${NGN_HERMES_BUILD}/bin/hermesc${CMAKE_EXECUTABLE_SUFFIX})
 
 # --- Hermes, static ------------------------------------------------------------------------------
 # React Native's CMakeLists link hermes-engine::hermesvm (0.87 and later) or ::libhermes (before).
 # GLOBAL, since React Native's directories are siblings of this one.
 set(HERMES_SRC ${NGN_SOURCES}/hermes)
-set(_hermes_link ${NGN_HERMES_BUILD}/lib/libhermesvm_a.a)
 # Hermes's own Boost.Context (renamed hoost), which its stack executor runs on, is a library of
 # its own beside the archive.
-file(GLOB _hermes_context ${NGN_HERMES_BUILD}/external/boost/*/libs/context/libboost_context.a)
+if(WIN32)
+  set(_hermes_link ${NGN_HERMES_BUILD}/lib/hermesvm_a.lib)
+  file(GLOB _hermes_context ${NGN_HERMES_BUILD}/external/boost/*/libs/context/boost_context.lib)
+else()
+  set(_hermes_link ${NGN_HERMES_BUILD}/lib/libhermesvm_a.a)
+  file(GLOB _hermes_context ${NGN_HERMES_BUILD}/external/boost/*/libs/context/libboost_context.a)
+endif()
 list(APPEND _hermes_link ${_hermes_context})
 if(APPLE)
   # Intl is built over Foundation, as in React Native's Apple builds.
   list(APPEND _hermes_link "-framework Foundation")
+elseif(WIN32)
+  # Windows' own ICU (from Windows 10 1703), which Hermes takes in place of a static one
+  # (build-hermes.mjs, HERMES_ENABLE_WIN10_ICU_FALLBACK).
+  list(APPEND _hermes_link icuuc icuin)
 else()
   # Its Unicode layer over the ICU scripts/build-icu.sh built beside it, data and all.
   foreach(lib icui18n icuuc icudata)

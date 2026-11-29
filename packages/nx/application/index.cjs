@@ -198,6 +198,7 @@ function commands(name, lint, desktopOnly) {
         [`nx start ${name}`, 'Metro, the dev server the app loads from'],
         [`nx run ${name}:macos`, 'on a Mac: builds the desktop host and opens the app from Metro'],
         [`nx run ${name}:linux`, 'on Linux: the same, in GTK'],
+        [`nx run ${name}:windows`, 'on Windows: the same, in WinUI 3 (alpha)'],
       ]
     : [
         [
@@ -363,7 +364,7 @@ async function application(tree, options) {
   if (!options.skipFormat) await formatFiles(tree);
   logger.info(
     `Created ${directory}. nx start ${projectName} runs Metro; ` +
-      `nx run ${projectName}:${desktopOnly ? 'macos or nx run ' + projectName + ':linux' : 'run-ios'}, ` +
+      `nx run ${projectName}:${desktopOnly ? 'macos, nx run ' + projectName + ':linux or nx run ' + projectName + ':windows' : 'run-ios'}, ` +
       `nx test ${projectName}, nx typecheck ${projectName}, ` +
       (lint ? `nx lint ${projectName}, ` : '') +
       `nx export ${projectName}.`,

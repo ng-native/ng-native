@@ -7,7 +7,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -294,9 +294,9 @@ TEST_CASE("DocumentPicker opens files as expo-document-picker answers them, copi
   writeText(home.path / "notes.txt", "hello");
   writeText(home.path / "photo.PNG", "png bytes");
   auto dialogs = std::make_shared<ScriptedDialogs>();
-  auto module = ngn::makeDocumentPickerModule(dialogs, cache.path.string());
+  auto module = ngn::makeDocumentPickerModule(dialogs, cache.path.generic_string());
 
-  dialogs->picked = std::vector<std::string>{(home.path / "notes.txt").string(), (home.path / "photo.PNG").string()};
+  dialogs->picked = std::vector<std::string>{(home.path / "notes.txt").generic_string(), (home.path / "photo.PNG").generic_string()};
   auto picked = ask(*module, "getDocumentAsync", dynamic::array(dynamic::object("type", dynamic::array("text/plain", "image/*"))("multiple", true)));
   REQUIRE(picked.value);
   CHECK(dialogs->log == Lines{"open text/plain image/* multiple"});
@@ -309,13 +309,13 @@ TEST_CASE("DocumentPicker opens files as expo-document-picker answers them, copi
   CHECK(assets[1]["mimeType"] == "image/png");
   // A copy in the cache, so it can be read after the user moves the original.
   auto uri = assets[0]["uri"].asString();
-  CHECK(uri.rfind("file://" + cache.path.string(), 0) == 0);
-  CHECK(readText(uri.substr(7)) == "hello");
+  CHECK(uri.rfind(ngn::fileUri(cache.path.generic_string()), 0) == 0);
+  CHECK(readText(ngn::pathOfUri(uri).value()) == "hello");
 
   // Without the copy, the file where it is.
-  dialogs->picked = std::vector<std::string>{(home.path / "notes.txt").string()};
+  dialogs->picked = std::vector<std::string>{(home.path / "notes.txt").generic_string()};
   auto direct = ask(*module, "getDocumentAsync", dynamic::array(dynamic::object("copyToCacheDirectory", false)));
-  CHECK((*direct.value)["assets"][0]["uri"] == "file://" + (home.path / "notes.txt").string());
+  CHECK((*direct.value)["assets"][0]["uri"] == ngn::fileUri((home.path / "notes.txt").generic_string()));
 
   // Dismissed: canceled, no assets.
   dialogs->picked = std::nullopt;
@@ -327,25 +327,25 @@ TEST_CASE("DocumentPicker opens files as expo-document-picker answers them, copi
 TEST_CASE("DocumentPicker saves text or base64 bytes where the save panel says, and picks a folder") {
   TempDir home;
   auto dialogs = std::make_shared<ScriptedDialogs>();
-  auto module = ngn::makeDocumentPickerModule(dialogs, home.path.string());
+  auto module = ngn::makeDocumentPickerModule(dialogs, home.path.generic_string());
 
-  dialogs->savedAt = (home.path / "export.csv").string();
+  dialogs->savedAt = (home.path / "export.csv").generic_string();
   auto saved = ask(*module, "saveDocumentAsync", dynamic::array(dynamic::object("suggestedName", "export.csv")(
                                                      "contents", "a,b\n")("types", dynamic::array("text/csv"))));
   CHECK(dialogs->log == Lines{"save export.csv text/csv"});
-  CHECK(saved.value == dynamic("file://" + (home.path / "export.csv").string()));
+  CHECK(saved.value == dynamic(ngn::fileUri((home.path / "export.csv").generic_string())));
   CHECK(readText(home.path / "export.csv") == "a,b\n");
 
   // Bytes come as base64, which a TurboModule carries where a Uint8Array would not.
-  dialogs->savedAt = (home.path / "blob.bin").string();
+  dialogs->savedAt = (home.path / "blob.bin").generic_string();
   ask(*module, "saveDocumentAsync", dynamic::array(dynamic::object("suggestedName", "blob.bin")("contents", dynamic::object("base64", "AAEC"))));
   CHECK(readText(home.path / "blob.bin") == std::string("\x00\x01\x02", 3));
 
   dialogs->savedAt = std::nullopt;
   CHECK(ask(*module, "saveDocumentAsync", dynamic::array(dynamic::object("suggestedName", "x.txt")("contents", "x"))).value == dynamic(nullptr));
 
-  dialogs->folder = home.path.string();
-  CHECK(ask(*module, "pickDirectoryAsync", dynamic::array()).value == dynamic(dynamic::object("uri", "file://" + home.path.string())));
+  dialogs->folder = home.path.generic_string();
+  CHECK(ask(*module, "pickDirectoryAsync", dynamic::array()).value == dynamic(dynamic::object("uri", ngn::fileUri(home.path.generic_string()))));
   dialogs->folder = std::nullopt;
   CHECK(ask(*module, "pickDirectoryAsync", dynamic::array()).value == dynamic(nullptr));
 }
@@ -356,10 +356,10 @@ TEST_CASE("DocumentPicker lets FileSystem reach what the user picked, and gives 
   fs::create_directories(home.path / "Picked Folder");
   writeText(home.path / "My Notes.md", "notes");
   auto access = std::make_shared<ngn::FileAccess>(
-      ngn::FileAccess::Folders{.cache = (app.path / "cache").string(), .appData = (app.path / "data").string()}, dynamic::array());
+      ngn::FileAccess::Folders{.cache = (app.path / "cache").generic_string(), .appData = (app.path / "data").generic_string()}, dynamic::array());
   auto dialogs = std::make_shared<ScriptedDialogs>();
-  auto module = ngn::makeDocumentPickerModule(dialogs, (app.path / "cache").string(), access);
-  auto canonical = [](const fs::path &p) { return fs::canonical(p).string(); };
+  auto module = ngn::makeDocumentPickerModule(dialogs, (app.path / "cache").generic_string(), access);
+  auto canonical = [](const fs::path &p) { return fs::canonical(p).generic_string(); };
   CHECK(access->accessTo(canonical(home.path / "Picked Folder")) == ngn::FileAccess::Access::None);
 
   dialogs->folder = canonical(home.path / "Picked Folder");
@@ -459,7 +459,7 @@ TEST_CASE("A test launch's SecureStore keeps its items under its own prefix and 
 
 TEST_CASE("Dismissed panels answer at once as a person cancelling would") {
   TempDir cache;
-  auto module = ngn::makeDocumentPickerModule(ngn::makeDismissedFileDialogs(), cache.path.string());
+  auto module = ngn::makeDocumentPickerModule(ngn::makeDismissedFileDialogs(), cache.path.generic_string());
   auto picked = ask(*module, "getDocumentAsync", dynamic::array(dynamic::object()));
   REQUIRE(picked.value);
   CHECK((*picked.value)["canceled"] == true);

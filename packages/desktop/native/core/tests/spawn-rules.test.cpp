@@ -1,6 +1,8 @@
 // The core's copy of the spawn rules, held to the cases @ng-native/device's spawn-rules.test.ts
 // holds the TypeScript to: most of them attempts to get past the rules.
+#include "ngn/file-system.h"
 #include "ngn/host-os.h"
+#include "posix-test-compat.h"
 #include "ngn/spawn-rules.h"
 
 #include <cstdlib>
@@ -209,19 +211,27 @@ TEST_CASE("a ~/ program is pinned in the account's home folder alone") {
 }
 
 TEST_CASE("the account's home comes from the user database, not HOME") {
+#ifdef _WIN32
+  // Windows' own variable for it; the account's profile folder comes from its token.
+  const char *variable = "USERPROFILE";
+#else
+  const char *variable = "HOME";
+#endif
   auto before = ngn::accountHome();
-  const char *was = std::getenv("HOME");
+  const char *was = std::getenv(variable);
   std::optional<std::string> previous = was ? std::optional<std::string>(was) : std::nullopt;
-  setenv("HOME", "/tmp/not-the-account", 1);
+  setenv(variable, "/tmp/not-the-account", 1);
   auto home = ngn::accountHome();
   if (previous) {
-    setenv("HOME", previous->c_str(), 1);
+    setenv(variable, previous->c_str(), 1);
   } else {
-    unsetenv("HOME");
+    unsetenv(variable);
   }
   CHECK(home == before);
-  // Empty for an account with no entry in the user database; absolute otherwise.
+  // Empty for an account with no entry in the user database; absolute otherwise, with / between
+  // its parts as the core keeps paths.
   if (!home.empty()) {
-    CHECK(home[0] == '/');
+    CHECK(ngn::isAbsolutePath(home));
+    CHECK(home.find('\\') == std::string::npos);
   }
 }

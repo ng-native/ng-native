@@ -22,6 +22,7 @@ describe('the platform extensions', () => {
       android: ['android', 'native'],
       macos: ['macos', 'ios', 'native'],
       linux: ['linux', 'ios', 'native'],
+      windows: ['windows', 'ios', 'native'],
       web: ['web'],
     });
   });
@@ -41,11 +42,11 @@ describe('the platform extensions', () => {
 
 describe('an os the preset does not know', () => {
   it('fails the config, naming it, rather than testing as iOS', () => {
-    const plugin = ngNative({ os: 'windows' as never });
+    const plugin = ngNative({ os: 'freebsd' as never });
     const config = plugin.config as (config: object) => unknown;
     assert.throws(
       () => config({ root: tmpdir() }),
-      /os: 'windows'.*ios, android, macos, linux, web/,
+      /os: 'freebsd'.*ios, android, macos, linux, windows, web/,
     );
   });
 });
@@ -64,6 +65,8 @@ describe('the default OS', () => {
     assert.equal(withPlatforms(['macos']), 'macos');
     assert.equal(withPlatforms(['linux']), 'linux');
     assert.equal(withPlatforms(['macos', 'linux']), 'macos');
+    assert.equal(withPlatforms(['windows']), 'windows');
+    assert.equal(withPlatforms(['macos', 'linux', 'windows']), 'macos');
     assert.equal(withPlatforms(['android']), 'android');
     assert.equal(withPlatforms(['ios', 'android', 'macos']), 'ios');
     assert.equal(withPlatforms(undefined), 'ios');
@@ -84,6 +87,7 @@ describe('a Vitest run with an os', () => {
     writeFileSync(path.join(root, 'storage.ios.ts'), "export const from = 'ios';\n");
     writeFileSync(path.join(root, 'storage.macos.ts'), "export const from = 'macos';\n");
     writeFileSync(path.join(root, 'storage.linux.ts'), "export const from = 'linux';\n");
+    writeFileSync(path.join(root, 'storage.windows.ts'), "export const from = 'windows';\n");
   });
   after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -135,6 +139,16 @@ describe('a Vitest run with an os', () => {
       assert.equal(await run('ios', 'linux', { os: 'linux' }), 0);
     } finally {
       writeFileSync(path.join(root, 'storage.linux.ts'), "export const from = 'linux';\n");
+    }
+  });
+
+  it('resolves the .windows file, then the .ios one, and renders as Windows, on Windows', async () => {
+    assert.equal(await run('windows', 'windows', { os: 'windows' }), 0);
+    rmSync(path.join(root, 'storage.windows.ts'));
+    try {
+      assert.equal(await run('ios', 'windows', { os: 'windows' }), 0);
+    } finally {
+      writeFileSync(path.join(root, 'storage.windows.ts'), "export const from = 'windows';\n");
     }
   });
 

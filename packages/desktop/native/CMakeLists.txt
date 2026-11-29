@@ -15,11 +15,13 @@ project(ngn_desktop LANGUAGES C CXX)
 
 if(APPLE)
   set(_default_backend appkit)
+elseif(WIN32)
+  set(_default_backend winui)
 else()
   set(_default_backend none)
 endif()
-set(NGN_BACKEND ${_default_backend} CACHE STRING "appkit, gtk or none")
-set_property(CACHE NGN_BACKEND PROPERTY STRINGS appkit gtk none)
+set(NGN_BACKEND ${_default_backend} CACHE STRING "appkit, gtk, winui or none")
+set_property(CACHE NGN_BACKEND PROPERTY STRINGS appkit gtk winui none)
 option(NGN_TESTS "Build the core tests" ON)
 option(NGN_RUNTIME "With NGN_BACKEND=none, build the runtime half over Hermes too" OFF)
 
@@ -45,6 +47,43 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # Apple's runtime has those calls built in.
   link_libraries(atomic)
 endif()
+# The flags each target spells one way for clang and another for clang-cl, the Windows build's
+# compiler, which takes MSVC's options (its -Wall is -Weverything).
+if(MSVC)
+  set(NGN_WARNINGS /W4 /WX)
+  set(NGN_EXCEPTIONS /EHsc /GR)
+  set(NGN_INCLUDE_CSTDINT /FIcstdint)
+  # The Windows SDK's min and max macros and its rarely used headers stay out.
+  # Boost is headers only here: its MSVC auto-linking would ask for libraries never built.
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES BOOST_ALL_NO_LIB)
+  add_compile_options(/utf-8 /Zc:__cplusplus /bigobj)
+  # React Native's CMake (react-native-flags.cmake) passes clang's -fexceptions, -frtti and
+  # -std=c++20, which clang-cl ignores: CMake gives it /EHsc, /GR and /std:c++20 already.
+  add_compile_options(-Wno-unknown-argument)
+  # Header dependencies in clang's own depfiles, not MSVC's /showIncludes: Ninja writes those
+  # relative to the build folder, eight levels up and back down into a pnpm store, past Windows'
+  # 260 characters, so it cannot stat a header and rebuilds everything every time. A depfile
+  # keeps the absolute paths, which fit.
+  if(CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    foreach(lang C CXX)
+      set(CMAKE_${lang}_DEPFILE_FORMAT gcc)
+      set(CMAKE_DEPFILE_FLAGS_${lang} "/clang:-MD /clang:-MF /clang:<DEP_FILE>")
+    endforeach()
+  endif()
+  enable_language(RC)
+else()
+  set(NGN_WARNINGS -Wall -Wextra -Werror)
+  set(NGN_EXCEPTIONS -fexceptions -frtti)
+  set(NGN_INCLUDE_CSTDINT -include cstdint)
+endif()
+# Each executable on Windows embeds cmake/windows/utf8.manifest (a UTF-8 code page, so a narrow
+# path is UTF-8 as on macOS and Linux) in place of the linker's own manifest.
+function(ngn_executable target)
+  if(WIN32)
+    target_sources(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cmake/windows/utf8.rc)
+    target_link_options(${target} PRIVATE /MANIFEST:NO)
+  endif()
+endfunction()
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
@@ -53,12 +92,12 @@ if(APPLE)
   # The AppKit backend, and on macOS the core tests of its window-free parts.
   enable_language(OBJC OBJCXX)
 endif()
-if(NGN_BACKEND STREQUAL "appkit" OR NGN_BACKEND STREQUAL "gtk")
+if(NGN_BACKEND MATCHES "^(appkit|gtk|winui)$")
   set(NGN_WITH_RUNTIME ON)
 elseif(NGN_BACKEND STREQUAL "none")
   set(NGN_WITH_RUNTIME ${NGN_RUNTIME})
 else()
-  message(FATAL_ERROR "NGN_BACKEND must be appkit, gtk or none, not ${NGN_BACKEND}")
+  message(FATAL_ERROR "NGN_BACKEND must be appkit, gtk, winui or none, not ${NGN_BACKEND}")
 endif()
 
 # A dev build carries React Native's debugger: Hermes's CDP agents and the inspector targets that
@@ -91,6 +130,7 @@ add_library(ngn_core STATIC
     core/src/bytes.cpp
     core/src/control-sizes.cpp
     core/src/crash-report.cpp
+    $<$<PLATFORM_ID:Windows>:core/src/crash-report-windows.cpp>
     core/src/desktop-modal.cpp
     core/src/desktop-view-props.cpp
     core/src/dbus-menu.cpp
@@ -126,7 +166,7 @@ add_library(ngn_core STATIC
     core/src/undo-stacks.cpp
     core/src/safe-areas.cpp
     core/src/scrollers.cpp
-    core/src/posix-launcher.cpp
+    $<IF:$<PLATFORM_ID:Windows>,core/src/windows-launcher.cpp,core/src/posix-launcher.cpp>
     core/src/posix-locale.cpp
     core/src/processes.cpp
     core/src/screen-presentation.cpp
@@ -195,13 +235,22 @@ add_library(ngn_core STATIC
     core/src/modules/web-socket.cpp)
 target_include_directories(ngn_core PUBLIC core/include)
 # The system's sqlite3, behind NgNativeSqlite (libsqlite3-dev on Linux).
-find_package(SQLite3 REQUIRED)
+if(WIN32)
+  # Windows has no system sqlite3 to link: the amalgamation fetch.mjs pins, compiled in.
+  add_library(ngn_sqlite3 STATIC ${NGN_SOURCES}/sqlite/sqlite3.c)
+  target_include_directories(ngn_sqlite3 SYSTEM PUBLIC ${NGN_SOURCES}/sqlite)
+  target_compile_definitions(ngn_sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_ENABLE_FTS5 SQLITE_ENABLE_JSON1)
+  add_library(SQLite::SQLite3 ALIAS ngn_sqlite3)
+else()
+  find_package(SQLite3 REQUIRED)
+endif()
 target_link_libraries(ngn_core PUBLIC react_native SQLite::SQLite3)
-target_compile_options(ngn_core PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers)
+target_compile_options(ngn_core PRIVATE ${NGN_WARNINGS} -Wno-unused-parameter -Wno-missing-field-initializers)
 
 if(NGN_TESTS)
   file(GLOB core_test_SRC CONFIGURE_DEPENDS core/tests/*.cpp)
   add_executable(ngn_core_tests ${core_test_SRC} core/testing/fake-backend.cpp core/testing/fake-network.cpp core/testing/fake-system.cpp)
+  ngn_executable(ngn_core_tests)
   # shim/ for the SHA-256 shim's own test.
   target_include_directories(ngn_core_tests PRIVATE core/testing core/tests shim)
   target_link_libraries(ngn_core_tests PRIVATE ngn_core doctest)
@@ -293,7 +342,7 @@ endif()
 set(NGN_CURL AUTO CACHE STRING "Build the libcurl client (core/src/curl-network.cpp) and its tests: AUTO (on for gtk), ON or OFF")
 set_property(CACHE NGN_CURL PROPERTY STRINGS AUTO ON OFF)
 if(NGN_CURL STREQUAL "AUTO")
-  if(NGN_BACKEND STREQUAL "gtk")
+  if(NGN_BACKEND STREQUAL "gtk" OR NGN_BACKEND STREQUAL "winui")
     set(_ngn_curl ON)
   else()
     set(_ngn_curl OFF)
@@ -308,17 +357,30 @@ if(_ngn_curl)
   include(cmake/curl.cmake)
   add_library(ngn_curl STATIC core/src/curl-network.cpp)
   target_link_libraries(ngn_curl PUBLIC ngn_core PRIVATE ngn_libcurl)
-  target_compile_options(ngn_curl PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers)
+  target_compile_options(ngn_curl PRIVATE ${NGN_WARNINGS} -Wno-unused-parameter -Wno-missing-field-initializers)
   # The Expo Updates client's hash and signature check over the same system OpenSSL 3, for the
-  # backend with no OS crypto of its own.
+  # backend with no OS crypto of its own. Windows has no system OpenSSL: its check is BCrypt's.
+  if(NOT WIN32)
   add_library(ngn_openssl STATIC core/src/openssl-update-crypto.cpp)
   target_include_directories(ngn_openssl PRIVATE ${NGN_OPENSSL_INCLUDE_DIRS})
   target_link_libraries(ngn_openssl PUBLIC ngn_core ${NGN_OPENSSL_LINK_LIBRARIES})
-  target_compile_options(ngn_openssl PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers)
+  target_compile_options(ngn_openssl PRIVATE ${NGN_WARNINGS} -Wno-unused-parameter -Wno-missing-field-initializers)
   if(NGN_TESTS)
     target_sources(ngn_core_tests PRIVATE core/tests/openssl/update-crypto.test.cpp)
     target_link_libraries(ngn_core_tests PRIVATE ngn_openssl)
     set_source_files_properties(core/tests/openssl/update-crypto.test.cpp PROPERTIES COMPILE_OPTIONS "${NGN_DOCTEST_SOURCE_OPTIONS}")
+  endif()
+  else()
+  add_library(ngn_bcrypt STATIC core/src/bcrypt-update-crypto.cpp)
+  target_link_libraries(ngn_bcrypt PUBLIC ngn_core bcrypt crypt32)
+  target_compile_options(ngn_bcrypt PRIVATE ${NGN_WARNINGS} -Wno-unused-parameter -Wno-missing-field-initializers)
+  if(NGN_TESTS)
+    target_sources(ngn_core_tests PRIVATE core/tests/bcrypt/update-crypto.test.cpp)
+    target_link_libraries(ngn_core_tests PRIVATE ngn_bcrypt)
+    set_source_files_properties(core/tests/bcrypt/update-crypto.test.cpp PROPERTIES COMPILE_OPTIONS "${NGN_DOCTEST_SOURCE_OPTIONS}")
+  endif()
+  endif()
+  if(NGN_TESTS)
     # Against a local server, test-server.py, which needs python3.
     set(_curl_tests core/tests/curl/network.test.cpp)
     target_sources(ngn_core_tests PRIVATE ${_curl_tests})
@@ -337,7 +399,7 @@ if(NGN_WITH_RUNTIME)
       core/src/layout-animations.cpp
       core/src/runtime.cpp)
   target_link_libraries(ngn_core_runtime PUBLIC ngn_core hermes-engine::hermesvm)
-  target_compile_options(ngn_core_runtime PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers)
+  target_compile_options(ngn_core_runtime PRIVATE ${NGN_WARNINGS} -Wno-unused-parameter -Wno-missing-field-initializers)
   if(REACT_NATIVE_DEBUG_OPTIMIZED)
     target_compile_definitions(ngn_core_runtime PRIVATE NGN_INSPECTOR=1)
   endif()
@@ -355,6 +417,7 @@ if(NGN_WITH_RUNTIME)
   if(NGN_TESTS)
     file(GLOB runtime_test_SRC CONFIGURE_DEPENDS core/runtime-tests/*.cpp)
     add_executable(ngn_runtime_tests ${runtime_test_SRC})
+    ngn_executable(ngn_runtime_tests)
     target_link_libraries(ngn_runtime_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,ngn_core_runtime>" doctest)
     # doctest's warnings, as for the core tests above.
     if(NOT APPLE)
@@ -386,4 +449,6 @@ if(NGN_BACKEND STREQUAL "appkit")
   add_subdirectory(appkit)
 elseif(NGN_BACKEND STREQUAL "gtk")
   add_subdirectory(gtk)
+elseif(NGN_BACKEND STREQUAL "winui")
+  add_subdirectory(winui)
 endif()

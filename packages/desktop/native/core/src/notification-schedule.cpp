@@ -1,7 +1,9 @@
 #include "ngn/notification-schedule.h"
+#include "ngn/posix-compat.h"
 
 #include <folly/json.h>
 
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -238,7 +240,10 @@ struct NotificationSchedule::State : std::enable_shared_from_this<NotificationSc
         return false;
       }
     }
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
+    // std::filesystem::rename replaces the file on Windows too, where std::rename refuses to.
+    std::error_code renamed;
+    std::filesystem::rename(temp, path, renamed);
+    if (renamed) {
       std::remove(temp.c_str());
       return false;
     }

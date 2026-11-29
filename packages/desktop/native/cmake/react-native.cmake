@@ -99,7 +99,7 @@ add_library(react_codegen_rncore OBJECT ${codegen_SRC})
 target_include_directories(react_codegen_rncore SYSTEM PUBLIC ${CODEGEN_DIR}
     ${CODEGEN_DIR}/react/renderer/components/FBReactNativeSpec ${CODEGEN_DIR}/react/renderer/components)
 target_link_libraries(react_codegen_rncore jsi react_nativemodule_core rrc_view)
-target_compile_options(react_codegen_rncore PRIVATE -fexceptions -frtti)
+target_compile_options(react_codegen_rncore PRIVATE ${NGN_EXCEPTIONS})
 
 # TextInput from React Native's iOS variant: portable C++ (Android's needs fbjni).
 set(TI ${REACT_COMMON_DIR}/react/renderer/components/textinput)
@@ -110,7 +110,7 @@ target_link_libraries(rn_textinput glog folly_runtime jsi react_debug react_rend
     react_renderer_componentregistry react_renderer_core react_renderer_graphics
     react_renderer_imagemanager react_renderer_mounting react_renderer_textlayoutmanager
     react_renderer_uimanager react_utils rrc_image rrc_text rrc_view yoga)
-target_compile_options(rn_textinput PRIVATE -fexceptions -frtti -Wno-unknown-pragmas)
+target_compile_options(rn_textinput PRIVATE ${NGN_EXCEPTIONS} -Wno-unknown-pragmas)
 
 # jsi, which React Native's own CMakeLists makes a shared library (Android's layout). Here it is
 # an object library like the rest, so it links in statically.
@@ -184,13 +184,25 @@ endfunction()
 ngn_collect_targets(${CMAKE_CURRENT_SOURCE_DIR} _all_targets)
 set(RN_OBJECT_LIBRARIES)
 foreach(t ${_all_targets})
+  if(MSVC)
+    # React Native's flags (react-native-flags.cmake) are clang's: under clang-cl -Wall is
+    # -Weverything, which with -Werror and -Wpedantic fails every target that links them. Its
+    # targets build with warnings off, as below, and the core keeps its own NGN_WARNINGS.
+    foreach(_property COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
+      get_target_property(_options ${t} ${_property})
+      if(_options)
+        list(REMOVE_ITEM _options -Wall -Werror -Wpedantic -fexceptions -frtti -std=c++20)
+        set_target_properties(${t} PROPERTIES ${_property} "${_options}")
+      endif()
+    endforeach()
+  endif()
   get_target_property(type ${t} TYPE)
   if(type STREQUAL "OBJECT_LIBRARY")
     list(APPEND RN_OBJECT_LIBRARIES ${t})
-    target_compile_options(${t} PRIVATE -include cstdint -w)
+    target_compile_options(${t} PRIVATE ${NGN_INCLUDE_CSTDINT} -w)
   endif()
 endforeach()
-target_compile_options(yogacore PRIVATE -include cstdint -w)
+target_compile_options(yogacore PRIVATE ${NGN_INCLUDE_CSTDINT} -w)
 
 add_library(react_native STATIC)
 # Linked directly, an object library's objects go into the archive, and its include directories,
@@ -199,4 +211,4 @@ target_link_libraries(react_native PUBLIC ${RN_OBJECT_LIBRARIES})
 target_link_libraries(react_native PUBLIC yogacore folly_runtime glog fmt double-conversion boost fast_float)
 # The modal component is a static library upstream, not an object library.
 target_link_libraries(react_native PUBLIC rrc_modal)
-target_compile_options(rrc_modal PRIVATE -include cstdint -w)
+target_compile_options(rrc_modal PRIVATE ${NGN_INCLUDE_CSTDINT} -w)

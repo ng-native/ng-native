@@ -1,11 +1,16 @@
 #include "ngn/crash-report.h"
+#include "ngn/file-system.h"
 
+#ifdef _WIN32
+#include "ngn/spawn-rules.h"
+#else
 #include <execinfo.h>
 #include <fcntl.h>
 #include <pwd.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +18,9 @@
 
 namespace ngn {
 
+// The fatal signal handler is POSIX's; Windows' unhandled exception filter is in
+// crash-report-windows.cpp.
+#ifndef _WIN32
 namespace {
 
 // What the handler reads, set before it is installed: it may only make async-signal-safe calls.
@@ -138,12 +146,19 @@ void onFatalSignal(int signal) {
 
 } // namespace
 
+#endif
+
 std::optional<std::string> accountHomeDirectory() {
+#ifdef _WIN32
+  auto home = accountHome();
+  return home.empty() ? std::nullopt : std::optional<std::string>(home);
+#else
   const passwd *account = getpwuid(getuid());
   if (!account || !account->pw_dir || !*account->pw_dir) {
     return std::nullopt;
   }
   return std::string(account->pw_dir);
+#endif
 }
 
 std::string crashReportPath(
@@ -164,13 +179,14 @@ std::string crashReportPath(
     }
     if (!home || home->empty()) {
       std::error_code ignored;
-      home = std::filesystem::temp_directory_path(ignored).string();
+      home = pathText(std::filesystem::temp_directory_path(ignored));
     }
     state = *home + "/.local/state";
   }
   return state + "/" + appId + "/crash.txt";
 }
 
+#ifndef _WIN32
 void installCrashReport(const std::string &path, const std::string &program) {
   std::error_code ignored;
   std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ignored);
@@ -192,5 +208,6 @@ void installCrashReport(const std::string &path, const std::string &program) {
     sigaction(signal, &action, nullptr);
   }
 }
+#endif
 
 } // namespace ngn

@@ -4,7 +4,7 @@
     "slug": "canary",
     "scheme": "canary",
     "newArchEnabled": true,
-    "platforms": ["ios", "android", "macos", "linux"],
+    "platforms": ["ios", "android", "macos", "linux", "windows"],
     "experiments": {
       "outOfTreePlatforms": true
     },

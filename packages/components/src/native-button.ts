@@ -187,7 +187,8 @@ export class NativeButton extends ControlBase {
    * Where the host draws the button (AppKit, UIKit, GTK), it presses it: the responder would press
    * it twice.
    */
-  private readonly drawnByHost = isApplePlatform() || nativePlatform() === 'linux';
+  private readonly drawnByHost =
+    isApplePlatform() || nativePlatform() === 'linux' || nativePlatform() === 'windows';
   private stopPress: (() => void) | null = null;
 
   protected override roleByDefault(): 'button' {

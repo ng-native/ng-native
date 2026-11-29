@@ -363,4 +363,8 @@ std::shared_ptr<ProcessLauncher> makePosixLauncher() {
   return std::make_shared<PosixLauncher>();
 }
 
+std::shared_ptr<ProcessLauncher> makeSystemLauncher() {
+  return makePosixLauncher();
+}
+
 } // namespace ngn

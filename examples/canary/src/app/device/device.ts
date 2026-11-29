@@ -1,9 +1,10 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import {
   Accessibility,
   AppState,
   ColorScheme,
   DeepLinks,
+  Dialogs,
   Keyboard,
   SafeArea,
   Screen,
@@ -65,6 +66,18 @@ import { page } from '../screen-styles.ts';
 
         <text class="heading" role="heading" aria-level="2">Appearance and state</text>
         <text class="body">{{ colors.current() }} theme, app is {{ app.current() }}</text>
+        <pressable class="card" role="button" (press)="switchScheme()">
+          <text class="button-label">Switch to the {{ other() }} theme</text>
+        </pressable>
+        <pressable class="card" role="button" (press)="followSystem()">
+          <text class="button-label">Follow the system's theme</text>
+        </pressable>
+
+        <text class="heading" role="heading" aria-level="2">Dialogs</text>
+        <pressable class="card" role="button" (press)="askName()">
+          <text class="button-label">Ask for a name</text>
+        </pressable>
+        <text class="body">answer {{ answer() }}</text>
 
         <text class="heading" role="heading" aria-level="2">Accessibility</text>
         <text class="body">
@@ -113,6 +126,11 @@ export class DevicePage {
   protected readonly screen = inject(Screen);
   protected readonly insets = inject(SafeArea).insets;
   private readonly links = inject(DeepLinks);
+  private readonly dialogs = inject(Dialogs);
+
+  /** What the prompt answered: the name, `cancelled`, or nothing yet. */
+  protected readonly answer = signal('none');
+  protected readonly other = computed(() => (this.colors.current() === 'dark' ? 'light' : 'dark'));
 
   protected readonly page = page;
 
@@ -135,6 +153,22 @@ export class DevicePage {
 
   protected announceAgain(): void {
     this.accessibility.announce('Angular Native says hello again');
+  }
+
+  protected switchScheme(): void {
+    this.colors.set(this.other());
+  }
+
+  protected followSystem(): void {
+    this.colors.set(null);
+  }
+
+  protected async askName(): Promise<void> {
+    const name = await this.dialogs.ask('Your name', {
+      message: 'What should we call you?',
+      value: 'Ada',
+    });
+    this.answer.set(name ?? 'cancelled');
   }
 
   protected openSite(): void {

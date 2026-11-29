@@ -42,9 +42,9 @@ describe('the desktop schematic', () => {
     tree = await runner.runSchematic('desktop', { project: 'native', skipInstall: true }, tree);
   });
 
-  it('lists macos and linux with the out-of-tree platforms flag and the config plugin', () => {
+  it('lists the desktop OSes with the out-of-tree platforms flag and the config plugin', () => {
     const { expo } = json(tree, 'projects/native/app.json');
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     assert.equal(expo.experiments.outOfTreePlatforms, true);
     assert.deepEqual(expo.plugins, ['@ng-native/metro', '@ng-native/desktop']);
   });
@@ -53,9 +53,9 @@ describe('the desktop schematic', () => {
     assert.equal(json(tree, 'package.json').dependencies['@ng-native/desktop'], version);
   });
 
-  it('adds macos, linux and package targets on the expo builder', () => {
+  it('adds macos, linux, windows and package targets on the expo builder', () => {
     const { architect } = json(tree, 'angular.json').projects.native;
-    for (const os of ['macos', 'linux']) {
+    for (const os of ['macos', 'linux', 'windows']) {
       assert.deepEqual(architect[os], {
         builder: '@ng-native/schematics:expo',
         options: { command: os },
@@ -84,7 +84,7 @@ describe('the desktop schematic', () => {
         ported,
       );
       const { architect } = json(ported, 'angular.json').projects.native;
-      for (const os of ['macos', 'linux']) {
+      for (const os of ['macos', 'linux', 'windows']) {
         assert.deepEqual(architect[os].options, { command: os, port: 8082 });
       }
     }
@@ -97,7 +97,7 @@ describe('the desktop schematic', () => {
     assert.match(ignore, /^\/ios$/m);
   });
 
-  it('adds linux to a project that already runs on macOS, and keeps what it has', async () => {
+  it('adds linux and windows to a project that already runs on macOS, and keeps what it has', async () => {
     // What an earlier release of this schematic wrote: macos alone, and its ignore rule.
     const app = json(tree, 'projects/native/app.json');
     app.expo.platforms = ['ios', 'android', 'macos'];
@@ -105,6 +105,7 @@ describe('the desktop schematic', () => {
     const workspace = json(tree, 'angular.json');
     const { architect } = workspace.projects.native;
     delete architect.linux;
+    delete architect.windows;
     architect.macos.options = { command: 'macos', port: 9000 };
     tree.overwrite('angular.json', JSON.stringify(workspace, null, 2));
     tree.overwrite(
@@ -119,10 +120,11 @@ describe('the desktop schematic', () => {
     );
 
     const { expo } = json(again, 'projects/native/app.json');
-    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux']);
+    assert.deepEqual(expo.platforms, ['ios', 'android', 'macos', 'linux', 'windows']);
     const after = json(again, 'angular.json').projects.native.architect;
     assert.deepEqual(after.macos.options, { command: 'macos', port: 9000 });
     assert.deepEqual(after.linux.options, { command: 'linux' });
+    assert.deepEqual(after.windows.options, { command: 'windows' });
     assert.match(again.readContent('projects/native/.gitignore'), /^\/dist\/linux$/m);
   });
 

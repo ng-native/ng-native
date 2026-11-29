@@ -1,4 +1,5 @@
 #include "ngn/calendar.h"
+#include "ngn/posix-compat.h"
 
 #include <algorithm>
 #include <cmath>

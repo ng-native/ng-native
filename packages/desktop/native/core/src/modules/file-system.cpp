@@ -7,7 +7,13 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#include <io.h>
+#include <process.h>
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -25,10 +31,48 @@ namespace fs = std::filesystem;
 
 namespace ngn {
 
+bool isAbsolutePath(std::string_view path) {
+#ifdef _WIN32
+  auto slash = [](char c) { return c == '/' || c == '\\'; };
+  if (path.size() >= 3 && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':' && slash(path[2])) {
+    return true;
+  }
+  // A share (//server/...), or a path rooted at / on the current drive, which every call resolves
+  // to the same drive path before checking it against the file boundary.
+  return !path.empty() && slash(path[0]);
+#else
+  return path.starts_with('/');
+#endif
+}
+
+std::string pathText(const std::filesystem::path &path) {
+#ifdef _WIN32
+  return path.generic_string();
+#else
+  return path.string();
+#endif
+}
+
 std::string fileUri(const std::string &path) {
   static const char *hex = "0123456789ABCDEF";
   std::string out = "file://";
+#ifdef _WIN32
+  std::string generic = path;
+  std::replace(generic.begin(), generic.end(), '\\', '/');
+  size_t start = 0;
+  if (generic.size() >= 2 && std::isalpha(static_cast<unsigned char>(generic[0])) && generic[1] == ':') {
+    // file:///C:/..., the drive's colon as it is.
+    out += '/';
+    out += generic.substr(0, 2);
+    start = 2;
+  } else if (generic.starts_with("//")) {
+    // A share, file://server/share/...: the server is the uri's host.
+    start = 2;
+  }
+  for (unsigned char c : std::string_view(generic).substr(start)) {
+#else
   for (unsigned char c : path) {
+#endif
     if (std::isalnum(c) || c == '/' || c == '-' || c == '.' || c == '_' || c == '~') {
       out += static_cast<char>(c);
     } else {
@@ -42,17 +86,33 @@ std::string fileUri(const std::string &path) {
 
 bool replaceFile(const std::string &path, const std::string &bytes) {
   static std::atomic<unsigned> written{0};
-  auto partial = path + ".part-" + std::to_string(::getpid()) + "-" + std::to_string(++written);
+  auto partial = path + ".part-" + std::to_string(
+#ifdef _WIN32
+      ::_getpid()
+#else
+      ::getpid()
+#endif
+      ) + "-" + std::to_string(++written);
   std::error_code ignored;
   // Created here or not at all: an entry already at the name, a link to another file included,
   // is never opened, so nothing is written through it and the failure removes nothing.
+#ifdef _WIN32
+  // Windows has no links to write through by accident here, but _O_EXCL still refuses a name
+  // already taken. The host's UTF-8 code page makes the narrow path UTF-8.
+  int fd = ::_open(partial.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+#else
   int fd = ::open(partial.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+#endif
   if (fd < 0) {
     return false;
   }
   bool whole = true;
   for (size_t offset = 0; offset < bytes.size();) {
+#ifdef _WIN32
+    auto n = ::_write(fd, bytes.data() + offset, static_cast<unsigned>(std::min<size_t>(bytes.size() - offset, 1u << 30)));
+#else
     auto n = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+#endif
     if (n < 0 && errno == EINTR) {
       continue;
     }
@@ -62,7 +122,11 @@ bool replaceFile(const std::string &path, const std::string &bytes) {
     }
     offset += static_cast<size_t>(n);
   }
+#ifdef _WIN32
+  if (::_close(fd) != 0) {
+#else
   if (::close(fd) != 0) {
+#endif
     whole = false;
   }
   if (!whole) {
@@ -71,6 +135,23 @@ bool replaceFile(const std::string &path, const std::string &bytes) {
   }
   std::error_code error;
   fs::rename(partial, path, error);
+#ifdef _WIN32
+  // Windows refuses to rename over a read-only file, which POSIX replaces whenever its folder can be
+  // written; the file's own flag guards its bytes, not its name. Cleared for the rename, and put
+  // back if the rename still fails.
+  if (error) {
+    auto target = fs::path(path);
+    DWORD attributes = ::GetFileAttributesW(target.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) &&
+        !(attributes & FILE_ATTRIBUTE_DIRECTORY) && ::SetFileAttributesW(target.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY)) {
+      error.clear();
+      fs::rename(partial, path, error);
+      if (error) {
+        ::SetFileAttributesW(target.c_str(), attributes);
+      }
+    }
+  }
+#endif
   if (error) {
     fs::remove(partial, ignored);
     return false;
@@ -80,12 +161,29 @@ bool replaceFile(const std::string &path, const std::string &bytes) {
 
 std::optional<std::string> pathOfUri(const std::string &uri) {
   constexpr std::string_view scheme = "file://";
-  if (uri.starts_with('/')) {
+  if (isAbsolutePath(uri)) {
+#ifdef _WIN32
+    std::string generic = uri;
+    std::replace(generic.begin(), generic.end(), '\\', '/');
+    return generic;
+#else
     return uri;
+#endif
   }
+#ifdef _WIN32
+  // Also file://C:/..., as `"file://" + path` writes a drive path: a drive is never a host.
+  auto drive = [&](size_t at) {
+    return uri.size() > at + 2 && std::isalpha(static_cast<unsigned char>(uri[at])) && uri[at + 1] == ':' &&
+        (uri[at + 2] == '/' || uri[at + 2] == '\\');
+  };
+  if (!uri.starts_with(scheme) || uri.size() == scheme.size() || (uri[scheme.size()] != '/' && !drive(scheme.size()))) {
+    return std::nullopt;
+  }
+#else
   if (!uri.starts_with(scheme) || uri.size() == scheme.size() || uri[scheme.size()] != '/') {
     return std::nullopt;
   }
+#endif
   std::string out;
   for (size_t i = scheme.size(); i < uri.size(); i++) {
     if (uri[i] == '%' && i + 2 < uri.size() && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) &&
@@ -96,16 +194,38 @@ std::optional<std::string> pathOfUri(const std::string &uri) {
       out += uri[i];
     }
   }
+#ifdef _WIN32
+  // file:///C:/... names C:/...; file:///a names /a, on the current drive.
+  if (out.size() >= 3 && out[0] == '/' && std::isalpha(static_cast<unsigned char>(out[1])) && out[2] == ':') {
+    out.erase(0, 1);
+  }
+  std::replace(out.begin(), out.end(), '\\', '/');
+  if (!isAbsolutePath(out)) {
+    return std::nullopt;
+  }
+#endif
   return out;
 }
 
 namespace {
 
+// fs::weakly_canonical, except that on Windows a path rooted at / without a drive is made a drive
+// path first: the STL leaves /a as it is when nothing after the root exists, but makes /b C:/b when
+// b does, so one folder could otherwise be two strings and a root would not hold what is inside it.
+fs::path weaklyCanonical(const fs::path &path, std::error_code &error) {
+#ifdef _WIN32
+  auto absolute = fs::absolute(path, error);
+  return error ? fs::path() : fs::weakly_canonical(absolute, error);
+#else
+  return fs::weakly_canonical(path, error);
+#endif
+}
+
 // The path with every symbolic link in the part that exists followed, and `.` and `..` gone.
 std::string resolved(const std::string &path) {
   std::error_code error;
-  auto out = fs::weakly_canonical(fs::path(path), error);
-  return error ? fs::path(path).lexically_normal().string() : out.string();
+  auto out = weaklyCanonical(fs::path(path), error);
+  return error ? pathText(fs::path(path).lexically_normal()) : pathText(out);
 }
 
 // The directory entry a path names: its folder with every link followed, and its last part as it
@@ -116,7 +236,7 @@ std::string entryOf(const std::string &path) {
   if (last.empty() || last == "." || last == "..") {
     return resolved(path);
   }
-  return (fs::path(resolved(p.parent_path().string())) / last).string();
+  return pathText(fs::path(resolved(pathText(p.parent_path()))) / last);
 }
 
 bool inside(const std::string &path, const std::string &root) {
@@ -140,7 +260,7 @@ FileAccess::FileAccess(Folders folders, const folly::dynamic &declared) : folder
     if (path == "~" || path.starts_with("~/")) {
       path = folders_.home + path.substr(1);
     }
-    if (!path.starts_with('/')) {
+    if (!isAbsolutePath(path)) {
       continue;
     }
     bool write = entry.count("access") && entry["access"] == "readwrite";
@@ -182,7 +302,7 @@ FileAccess::Use FileAccess::use(const std::string &path) const {
     std::lock_guard lock(mutex_);
     picks = picks_;
   }
-  if (!picks || !path.starts_with('/')) {
+  if (!picks || !isAbsolutePath(path)) {
     return {};
   }
   auto bookmark = picks->bookmarkFor(resolved(path));
@@ -200,7 +320,7 @@ FileRefused::FileRefused(const std::string &path, bool write)
                          "its capabilities declare and its bundle's assets") {}
 
 std::shared_ptr<FileAccess::Use> FileAccess::readFor(const std::string &path) const {
-  if (!path.starts_with('/')) {
+  if (!isAbsolutePath(path)) {
     throw FileRefused(path);
   }
   if (accessTo(path) < Access::Read) {
@@ -212,7 +332,7 @@ std::shared_ptr<FileAccess::Use> FileAccess::readFor(const std::string &path) co
 }
 
 std::shared_ptr<FileAccess::Use> FileAccess::writeFor(const std::string &path) const {
-  if (!path.starts_with('/') || accessTo(path) < Access::ReadWrite) {
+  if (!isAbsolutePath(path) || accessTo(path) < Access::ReadWrite) {
     throw FileRefused(path, true);
   }
   return std::make_shared<Use>(use(path));
@@ -225,7 +345,7 @@ bool isFileScheme(const std::string &uri) {
 
 ReadableSource readableSource(const FileAccess *access, const std::string &uri) {
   bool scheme = isFileScheme(uri);
-  if (!scheme && !uri.starts_with('/')) {
+  if (!scheme && !isAbsolutePath(uri)) {
     return {.uri = uri, .use = nullptr};
   }
   // A uri's query and fragment are not part of the file it names.
@@ -385,7 +505,7 @@ void PickStore::save() {
 }
 
 FileAccess::Access FileAccess::accessTo(const std::string &path) const {
-  if (!path.starts_with('/')) {
+  if (!isAbsolutePath(path)) {
     return Access::None;
   }
   auto target = resolved(path);
@@ -414,7 +534,7 @@ bool FileChanges::list(std::set<std::string> &into) const {
   std::error_code error;
   fs::directory_iterator it(watched_, error);
   for (; !error && it != fs::directory_iterator(); it.increment(error)) {
-    into.insert(it->path().string());
+    into.insert(pathText(it->path()));
   }
   return !error;
 }
@@ -559,6 +679,31 @@ bool flagOption(const folly::dynamic &args, size_t index, const char *key) {
   return value.isBool() && value.asBool();
 }
 
+#ifdef _WIN32
+// A FILETIME (100 ns since 1601) as milliseconds since 1970.
+int64_t millisSince1970(const FILETIME &time) {
+  auto ticks = (static_cast<int64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+  return (ticks - 116444736000000000LL) / 10000;
+}
+
+folly::dynamic statOf(const std::string &uri, const std::string &path) {
+  // Followed through a link as stat follows one: the attributes of what the path names. Windows
+  // keeps a creation time, as macOS does.
+  WIN32_FILE_ATTRIBUTE_DATA info{};
+  if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &info)) {
+    return nullptr;
+  }
+  std::error_code error;
+  auto target = fs::status(path, error);
+  if (error || !fs::exists(target)) {
+    return nullptr;
+  }
+  bool directory = fs::is_directory(target);
+  int64_t size = directory ? 0 : static_cast<int64_t>(fs::file_size(path, error));
+  return folly::dynamic::object("uri", uri)("directory", directory)("size", error ? int64_t{0} : size)(
+      "modified", millisSince1970(info.ftLastWriteTime))("created", millisSince1970(info.ftCreationTime));
+}
+#else
 int64_t millisSince1970(const struct timespec &time) {
   return static_cast<int64_t>(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
 }
@@ -579,6 +724,7 @@ folly::dynamic statOf(const std::string &uri, const std::string &path) {
   return folly::dynamic::object("uri", uri)("directory", directory)(
       "size", directory ? int64_t{0} : static_cast<int64_t>(info.st_size))("modified", modified)("created", created);
 }
+#endif
 
 std::string readAll(const std::string &path) {
   std::ifstream in(path, std::ios::binary);
@@ -596,8 +742,8 @@ std::string readAll(const std::string &path) {
 void copyEntry(const FileAccess &access, const fs::path &from, const fs::path &to, bool top) {
   auto status = top ? fs::status(from) : fs::symlink_status(from);
   auto writable = [&](const fs::path &path) {
-    if (access.accessTo(path.string()) < FileAccess::Access::ReadWrite) {
-      throw FileError(path.string() + " is outside the folders the app can write");
+    if (access.accessTo(pathText(path)) < FileAccess::Access::ReadWrite) {
+      throw FileError(pathText(path) + " is outside the folders the app can write");
     }
   };
   if (fs::is_symlink(status)) {
@@ -627,8 +773,14 @@ void copyWithin(const FileAccess &access, const std::string &from, const std::st
   }
   // A folder copied into itself would list each copy it makes, nesting until a path is too long.
   if (fs::is_directory(from)) {
+#ifdef _WIN32
+    // Drive paths both, as resolved() makes them, so /a and C:/a compare as one folder.
+    auto source = fs::weakly_canonical(fs::absolute(from));
+    auto destination = fs::weakly_canonical(fs::absolute(target));
+#else
     auto source = fs::weakly_canonical(from);
     auto destination = fs::weakly_canonical(target);
+#endif
     if (std::mismatch(source.begin(), source.end(), destination.begin(), destination.end()).first == source.end()) {
       throw FileError(from + " cannot be copied into itself");
     }
@@ -667,7 +819,7 @@ std::shared_ptr<NativeModule> makeFileSystemModule(std::shared_ptr<FileAccess> a
         // No trailing slash, so a folder's path compares equal however its uri was written. The
         // path checked is the one handed on: `..` after a symbolic link names another file once
         // it is taken away, so the check never sees a path the call does not use.
-        auto normal = fs::path(*path).lexically_normal().string();
+        auto normal = pathText(fs::path(*path).lexically_normal());
         if (normal.size() > 1 && normal.ends_with('/')) {
           normal.pop_back();
         }
@@ -739,7 +891,7 @@ std::shared_ptr<NativeModule> makeFileSystemModule(std::shared_ptr<FileAccess> a
         std::sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) { return a.path().filename() < b.path().filename(); });
         folly::dynamic out = folly::dynamic::array();
         for (const auto &entry : entries) {
-          out.push_back(folly::dynamic::object("name", entry.path().filename().string())("uri", fileUri(entry.path().string()))(
+          out.push_back(folly::dynamic::object("name", entry.path().filename().string())("uri", fileUri(pathText(entry.path())))(
               "directory", entry.is_directory()));
         }
         return out;
@@ -824,7 +976,7 @@ std::shared_ptr<NativeModule> makeFileSystemModule(std::shared_ptr<FileAccess> a
         if (!fs::is_directory(folder)) {
           throw FileError("Not a folder: " + folder);
         }
-        auto path = (fs::path(folder) / name).string();
+        auto path = pathText(fs::path(folder) / name);
         // "x" fails when the file is there, rather than emptying it.
         FILE *file = std::fopen(path.c_str(), "wx");
         if (!file) {

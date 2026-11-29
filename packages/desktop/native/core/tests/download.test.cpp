@@ -3,7 +3,7 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -55,20 +55,23 @@ std::string download(const std::string &target, const std::string &body) {
 TEST_CASE("a download replaces the file at its target only once the whole body is saved") {
   Folder folder;
   auto target = folder.path / "font.ttf";
-  CHECK(download(target.string(), "new") == "");
+  CHECK(download(target.generic_string(), "new") == "");
   CHECK(contents(target) == "new");
 
   // A read-only file in a folder the host can write: replaced, never deleted.
   write(target, "old");
   fs::permissions(target, fs::perms::owner_read);
-  CHECK(download(target.string(), "newer") == "");
+  CHECK(download(target.generic_string(), "newer") == "");
   CHECK(contents(target) == "newer");
 
-  // A save that fails leaves the file that was there.
+#ifndef _WIN32
+  // A save that fails leaves the file that was there. (Windows has no folder permission that
+  // fs::permissions can take away: a folder's read-only flag does not stop new files in it.)
   fs::permissions(folder.path, fs::perms::owner_read | fs::perms::owner_exec);
-  CHECK(download(target.string(), "lost") == "could not be saved to " + target.string());
+  CHECK(download(target.generic_string(), "lost") == "could not be saved to " + target.generic_string());
   CHECK(contents(target) == "newer");
   fs::permissions(folder.path, fs::perms::owner_all);
+#endif
   // And nothing half-written beside it.
   CHECK(std::distance(fs::directory_iterator(folder.path), fs::directory_iterator()) == 1);
 }

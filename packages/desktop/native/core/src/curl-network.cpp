@@ -1,4 +1,5 @@
 #include "ngn/curl-network.h"
+#include "ngn/file-system.h"
 
 #include "ngn/bytes.h"
 
@@ -6,7 +7,9 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -175,6 +178,12 @@ std::string webSocketUrl(const std::string &url) {
 // Whether a `file:` url names a regular file. Anything else (a FIFO with no writer, a device)
 // can block the open that curl makes on the thread every request shares, so it is refused first.
 bool regularFile(const std::string &url) {
+#ifdef _WIN32
+  // file:///C:/... is the path C:/..., which the core's own reading gives.
+  auto path = pathOfUri(url.substr(0, url.find_first_of("?#")));
+  std::error_code error;
+  return path && std::filesystem::is_regular_file(std::filesystem::path(*path), error);
+#else
   CURLU *u = curl_url();
   char *path = nullptr;
   bool ok = curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK &&
@@ -184,6 +193,7 @@ bool regularFile(const std::string &url) {
   curl_free(path);
   curl_url_cleanup(u);
   return ok;
+#endif
 }
 
 // At most `limit` bytes of UTF-8 `text`, cut before a character rather than inside one.
@@ -784,6 +794,13 @@ class Engine : public std::enable_shared_from_this<Engine> {
     std::error_code error;
     std::filesystem::path file(options_.cookieFile);
     std::filesystem::create_directories(file.parent_path(), error);
+#ifdef _WIN32
+    std::string out = "# Netscape HTTP Cookie File\n" + text;
+    // Windows keeps the file to its owner by the folder's ACL, which the app's data folder has.
+    if (replaceFile(options_.cookieFile, out)) {
+      saved_ = std::move(text);
+    }
+#else
     auto partial = options_.cookieFile + ".partial";
     int fd = open(partial.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) {
@@ -797,6 +814,7 @@ class Engine : public std::enable_shared_from_this<Engine> {
     } else {
       unlink(partial.c_str());
     }
+#endif
   }
 
   // Sends a close frame after what is already queued, and waits kCloseWait for the handshake.
@@ -1541,6 +1559,14 @@ CaCertificates findCaCertificates(const CaProbe &probe) {
 }
 
 CaCertificates findCaCertificates() {
+#ifdef _WIN32
+  // Schannel checks a server against the system's certificate store: no bundle to find, unless
+  // SSL_CERT_FILE names one.
+  if (const char *file = std::getenv("SSL_CERT_FILE"); file && *file) {
+    return {.file = file};
+  }
+  return {};
+#else
   return findCaCertificates({
       .env = [](const char *name) -> std::optional<std::string> {
         const char *value = std::getenv(name);
@@ -1557,6 +1583,7 @@ CaCertificates findCaCertificates() {
             return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
           },
   });
+#endif
 }
 
 } // namespace ngn

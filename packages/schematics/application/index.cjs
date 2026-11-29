@@ -102,6 +102,7 @@ function commands(name, lint, desktopOnly) {
         [`ng serve ${name}`, 'Metro, the dev server the app loads from'],
         [`ng run ${name}:macos`, 'on a Mac: builds the desktop host and opens the app from Metro'],
         [`ng run ${name}:linux`, 'on Linux: the same, in GTK'],
+        [`ng run ${name}:windows`, 'on Windows: the same, in WinUI 3 (alpha)'],
       ]
     : [
         [
@@ -228,7 +229,7 @@ function application(options) {
 function created(root, name, lint, desktopOnly) {
   return (
     `Created ${root}. Run it with: ng serve ${name} (Metro), ` +
-    `ng run ${name}:${desktopOnly ? 'macos or ng run ' + name + ':linux' : 'run-ios'}, ` +
+    `ng run ${name}:${desktopOnly ? 'macos, ng run ' + name + ':linux or ng run ' + name + ':windows' : 'run-ios'}, ` +
     `ng test ${name}, ng run ${name}:typecheck, ` +
     (lint ? `ng lint ${name}, ` : '') +
     `ng build ${name}.`

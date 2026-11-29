@@ -180,7 +180,7 @@ export function unmergedGroups(
  * key window unless the app gives a `print` item a handler. On Linux: linuxMenuBar's.
  */
 export function defaultMenuBar(appName: string, os: OsName = 'macos'): MenuGroupModel[] {
-  if (os === 'linux') return linuxMenuBar(appName);
+  if (os === 'linux' || os === 'windows') return linuxMenuBar(appName);
   return [
     {
       label: appName,

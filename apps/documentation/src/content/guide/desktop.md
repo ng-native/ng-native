@@ -40,6 +40,12 @@ has the setup and packaging. The floor is GTK 4.10 and libadwaita 1.4 with glibc
 made for Debian 13 and Ubuntu 24.04 or later, an `rpm` for Fedora and the RHEL family 9 or later,
 and a Flatpak brings its own runtime.
 
+## Windows
+
+A Windows host, with WinUI 3 views, is in alpha: it draws a first screen and does not yet have
+menus, more than one window, packaging or most modules. [Build for Windows](/guide/desktop-windows)
+says what it does and how to build it.
+
 ## What a Mac app has
 
 - **Windows.** The root component renders in the main window, and `AppWindows` opens more: a
@@ -74,9 +80,10 @@ fakes of the windows, menus, Dock and tray. See
 [Testing on another OS](/packages/testing/testing-other-os).
 
 An app from the desktop template, or from the generators' desktop-only option, has a Vitest
-project for each OS in Node and one for each inside the app. `node-macos` and `node-linux` run in
-Node, and are what `npm test` (`vitest run --project node-macos --project node-linux`) and the
-app's `test` target run. `macos` runs `src/**/*.device.ts`, such as `src/app/app.device.ts`,
+project for each OS in Node, and one for macOS and one for Linux inside the app. `node-macos`,
+`node-linux` and `node-windows` run in Node, and are what `npm test`
+(`vitest run --project node-macos --project node-linux --project node-windows`) and the app's `test`
+target run. `macos` runs `src/**/*.device.ts`, such as `src/app/app.device.ts`,
 inside the app on real AppKit views, and starts Metro and opens the app itself; `linux` does the
 same in GTK (see [Test Linux from a Mac](/guide/desktop-linux#test-linux-from-a-mac)):
 

@@ -159,8 +159,11 @@ function bundleIdentifier(name, scope) {
   return ['com', ...(valid(org) ? [org] : []), valid(app) ? app : `app${app}`].join('.');
 }
 
-/** The OSes a desktop app runs on, in the order its `platforms` lists them. */
-const DESKTOP_OSES = ['macos', 'linux'];
+/**
+ * The OSes a desktop app runs on, in the order its `platforms` lists them. The Windows host is in
+ * alpha.
+ */
+const DESKTOP_OSES = ['macos', 'linux', 'windows'];
 
 /** The package that builds and packages the desktop app, and its config plugin's name. */
 const DESKTOP_PACKAGE = '@ng-native/desktop';
@@ -198,28 +201,33 @@ const mobileDependencies = Object.fromEntries(
 );
 
 /**
- * The scripts a desktop app adds: `npm run macos` and `npm run linux` build the host and open the
- * app from the dev server `npm start` runs, and `npm run package` makes the `.app`, `.dmg` or Mac
- * App Store package, or on Linux the `app`, `deb`, `rpm` or `flatpak` one. The Expo CLI has no
- * `run:macos` or `run:linux`: its `run` commands are a fixed list.
+ * The scripts a desktop app adds: `npm run macos`, `npm run linux` and `npm run windows` build the
+ * host and open the app from the dev server `npm start` runs, and `npm run package` makes the
+ * `.app`, `.dmg` or Mac App Store package, or on Linux the `app`, `deb`, `rpm` or `flatpak` one. The
+ * Expo CLI has no `run:macos`, `run:linux` or `run:windows`: its `run` commands are a fixed list.
  */
 const DESKTOP_SCRIPTS = {
   macos: 'ng-native-desktop run',
   linux: 'ng-native-desktop run --os linux',
+  windows: 'ng-native-desktop run --os windows',
   package: 'ng-native-desktop package',
 };
 
-/** What `ng-native-desktop package` writes into the app's directory, for its `.gitignore`. */
+/**
+ * What `ng-native-desktop package` writes into the app's directory, for its `.gitignore`. It makes no
+ * Windows packages yet.
+ */
 const DESKTOP_GITIGNORE = [
   '# Built by ng-native-desktop package',
-  ...DESKTOP_OSES.map((os) => `/dist/${os}`),
+  '/dist/macos',
+  '/dist/linux',
   '',
 ].join('\n');
 
 /**
  * An Expo config with desktop OSes added: each of `oses` in `platforms` (with iOS and Android when
  * the config named none, which is Expo's default), Expo's `experiments.outOfTreePlatforms`, without
- * which Expo drops `macos` and `linux` from every bundle and export without a word, and the desktop
+ * which Expo drops the desktop OSes from every bundle and export without a word, and the desktop
  * config plugin. Adding twice changes nothing.
  *
  * @param {Record<string, any>} expo
@@ -272,8 +280,8 @@ function withMobile(expo) {
  * @param {string} name the project name, which is also the Expo slug once any scope is removed
  * @param {string} [id] the iOS bundle identifier and Android package, by default one from `name`
  * @param {readonly string[]} [platforms] the OSes the app runs on, iOS and Android by default. With
- *   a desktop OS, Expo's `experiments.outOfTreePlatforms` is set too: without it Expo drops `macos`
- *   and `linux` from every bundle and export without a word. Only desktop OSes make the desktop
+ *   a desktop OS, Expo's `experiments.outOfTreePlatforms` is set too: without it Expo drops the
+ *   desktop OSes from every bundle and export without a word. Only desktop OSes make the desktop
  *   template's app, with no phone settings.
  */
 function appJson(name, id, platforms = ['ios', 'android']) {

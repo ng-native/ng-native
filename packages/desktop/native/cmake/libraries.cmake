@@ -63,7 +63,7 @@ foreach(dir ${NGN_LIBRARIES})
   add_library(ngn_library_${_name} OBJECT ${_srcs})
   target_include_directories(ngn_library_${_name} SYSTEM PUBLIC ${_include_dirs})
   target_link_libraries(ngn_library_${_name} PUBLIC react_native)
-  target_compile_options(ngn_library_${_name} PRIVATE -fexceptions -frtti -include cstdint -w)
+  target_compile_options(ngn_library_${_name} PRIVATE ${NGN_EXCEPTIONS} ${NGN_INCLUDE_CSTDINT} -w)
   list(APPEND _lib_targets ngn_library_${_name})
 endforeach()
 
@@ -106,4 +106,4 @@ std::vector<ComponentDescriptorProvider> libraryComponents() {
 
 add_library(ngn_libraries STATIC ${CMAKE_BINARY_DIR}/generated/library-components.cpp ${_lib_glue})
 target_link_libraries(ngn_libraries PUBLIC ngn_core ${_lib_targets})
-target_compile_options(ngn_libraries PRIVATE -fexceptions -frtti -include cstdint -w)
+target_compile_options(ngn_libraries PRIVATE ${NGN_EXCEPTIONS} ${NGN_INCLUDE_CSTDINT} -w)

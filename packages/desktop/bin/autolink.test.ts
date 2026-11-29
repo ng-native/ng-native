@@ -480,8 +480,54 @@ describe('desktopLinks on Linux', () => {
   it('refuses an OS it does not link for', () => {
     assert.throws(
       () => desktopLinks(app({ 'package.json': {} }), { os: 'ios' as never }),
-      /Autolinking is for macos and linux, not 'ios'/,
+      /Autolinking is for macos, linux and windows, not 'ios'/,
     );
+  });
+});
+
+describe('desktopLinks on Windows', () => {
+  const windowsConfig = (windows: object = { cmakeTarget: 'haptics_windows' }) => ({
+    platforms: ['apple', 'android', 'windows'],
+    windows,
+  });
+
+  it('links a library that lists windows and the app’s modules/<name>/windows, not other OSes’', () => {
+    const root = app({
+      'package.json': { dependencies: { 'rn-haptics': '1.0.0', 'linux-only': '1.0.0' } },
+      ...pkg('rn-haptics', {
+        'expo-module.config.json': windowsConfig(),
+        'desktop/CMakeLists.txt': '',
+      }),
+      ...pkg('linux-only', {
+        'expo-module.config.json': linuxConfig(),
+        'desktop/CMakeLists.txt': '',
+      }),
+      'modules/clock/windows/clock.cpp': '',
+      'modules/mac-only/macos/mac.mm': '',
+    });
+    const links = desktopLinks(root, { os: 'windows' });
+    assert.equal(links.os, 'windows');
+    assert.deepEqual(
+      links.libraries.map(({ name, cmakeTarget }) => [name, cmakeTarget]),
+      [['rn-haptics', 'haptics_windows']],
+    );
+    assert.deepEqual(
+      links.appModules.map(({ name }) => name),
+      ['clock'],
+    );
+    assert.deepEqual(links.withoutDesktop, ['linux-only']);
+  });
+
+  it('says Windows where the links are for it', () => {
+    const [line] = linkWarnings({
+      os: 'windows',
+      libraries: [],
+      appModules: [],
+      hostLibraries: [],
+      withoutDesktop: ['a'],
+      problems: [],
+    });
+    assert.match(line!, /^No desktop code in a: their native modules are absent on Windows\./);
   });
 });
 

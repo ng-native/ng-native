@@ -5,7 +5,7 @@
 #include <doctest/doctest.h>
 #include <react/renderer/core/PropsParserContext.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <filesystem>
 #include <fstream>
@@ -153,7 +153,7 @@ TEST_CASE("NgNativeCamera takes a picture from a running view by its tag, into t
   Folder folder;
   auto hardware = std::make_shared<FakeHardware>();
   auto views = std::make_shared<ngn::CameraViews>();
-  auto module = ngn::makeCameraModule(hardware, views, folder.path.string(), false);
+  auto module = ngn::makeCameraModule(hardware, views, folder.path.generic_string(), false);
   // Denied, nothing is taken, even from a running view.
   auto capture = std::make_shared<FakeCapture>();
   views->attach(7, capture);
@@ -164,7 +164,7 @@ TEST_CASE("NgNativeCamera takes a picture from a running view by its tag, into t
   auto picture = call(*module, "takePicture", dynamic::array(7, dynamic::object("quality", 0.5)("base64", true)));
   REQUIRE(picture.value);
   auto uri = (*picture.value)["uri"].asString();
-  CHECK(uri.rfind("file://" + folder.path.string() + "/", 0) == 0);
+  CHECK(uri.rfind(ngn::fileUri(folder.path.generic_string() + "/"), 0) == 0);
   CHECK((*picture.value)["width"] == 1280);
   CHECK((*picture.value)["height"] == 720);
   CHECK((*picture.value)["format"] == "jpg");
@@ -185,7 +185,7 @@ TEST_CASE("NgNativeCamera takes a picture as a PNG or a JPEG, as expo-camera's i
   auto hardware = std::make_shared<FakeHardware>();
   hardware->state = Access::Granted;
   auto views = std::make_shared<ngn::CameraViews>();
-  auto module = ngn::makeCameraModule(hardware, views, folder.path.string(), false);
+  auto module = ngn::makeCameraModule(hardware, views, folder.path.generic_string(), false);
   auto capture = std::make_shared<FakeCapture>();
   views->attach(7, capture);
 
@@ -217,7 +217,7 @@ TEST_CASE("NgNativeCamera records a movie from a running view until it is stoppe
   auto hardware = std::make_shared<FakeHardware>();
   hardware->state = Access::Granted;
   auto views = std::make_shared<ngn::CameraViews>();
-  auto module = ngn::makeCameraModule(hardware, views, folder.path.string(), false);
+  auto module = ngn::makeCameraModule(hardware, views, folder.path.generic_string(), false);
   auto capture = std::make_shared<FakeCapture>();
   views->attach(7, capture);
 
@@ -233,7 +233,7 @@ TEST_CASE("NgNativeCamera records a movie from a running view until it is stoppe
   CHECK(capture->asked->maxFileSize == 5000000);
   CHECK(capture->asked->codec == "hvc1");
   CHECK(capture->asked->sound);
-  CHECK(capture->asked->path.rfind(folder.path.string() + "/", 0) == 0);
+  CHECK(capture->asked->path.rfind(folder.path.generic_string() + "/", 0) == 0);
   CHECK(capture->asked->path.ends_with(".mov"));
   // One at a time.
   CHECK(call(*module, "record", dynamic::array(7, dynamic::object())).error == "Camera.record: a recording is already in progress");
@@ -252,7 +252,7 @@ TEST_CASE("NgNativeCamera records without sound when the view has mute or withou
   auto hardware = std::make_shared<FakeHardware>();
   hardware->state = Access::Granted;
   auto views = std::make_shared<ngn::CameraViews>();
-  auto module = ngn::makeCameraModule(hardware, views, folder.path.string(), false);
+  auto module = ngn::makeCameraModule(hardware, views, folder.path.generic_string(), false);
   auto capture = std::make_shared<FakeCapture>();
   views->attach(7, capture);
   auto start = [&](dynamic options) {
@@ -296,7 +296,7 @@ TEST_CASE("NgNativeCamera keeps the mute of the view it found, when the view det
   auto hardware = std::make_shared<FakeHardware>();
   hardware->state = Access::Granted;
   auto views = std::make_shared<ngn::CameraViews>();
-  auto module = ngn::makeCameraModule(hardware, views, folder.path.string(), false);
+  auto module = ngn::makeCameraModule(hardware, views, folder.path.generic_string(), false);
   auto capture = std::make_shared<FakeCapture>();
   views->attach(7, capture);
   views->mute(7, true);
@@ -349,7 +349,7 @@ TEST_CASE("NgNativeCamera refuses a recording without the camera, from a view no
   Folder folder;
   auto hardware = std::make_shared<FakeHardware>();
   auto views = std::make_shared<ngn::CameraViews>();
-  auto module = ngn::makeCameraModule(hardware, views, folder.path.string(), false);
+  auto module = ngn::makeCameraModule(hardware, views, folder.path.generic_string(), false);
   auto capture = std::make_shared<FakeCapture>();
   views->attach(7, capture);
   for (auto access : {Access::NotDetermined, Access::Denied, Access::Restricted}) {

@@ -103,6 +103,7 @@ export const GUIDE: NavSection = {
       title: 'Build for the Mac',
       children: [
         { path: 'guide/desktop-linux', title: 'Build for Linux' },
+        { path: 'guide/desktop-windows', title: 'Build for Windows' },
         { path: 'guide/desktop-differences', title: 'What differs' },
         { path: 'guide/desktop-sizing', title: 'Sizing for the Mac' },
         { path: 'guide/desktop-imports', title: 'Where APIs come from' },

@@ -116,7 +116,7 @@ function osOptions(
   conditions: Conditions | undefined,
 ): { providers: Provider[]; conditions: Conditions | undefined } {
   const providers: Provider[] = [];
-  const desktop = os === 'macos' || os === 'linux';
+  const desktop = os === 'macos' || os === 'linux' || os === 'windows';
   if (desktop) providers.push(...provideDesktopFakes({ windows: fakeWindows() }));
   if (os) providers.push({ provide: OS, useValue: os });
   if (os || osVersion !== undefined) {

@@ -25,6 +25,7 @@ import {
   LINUX_FIRST_BUILD_NOTE,
   LINUX_LIBRARIES,
   LINUX_TOOLS,
+  WINDOWS_FIRST_BUILD_NOTE,
 } from './toolchain.mjs';
 
 const packageDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -45,6 +46,19 @@ describe('cacheDir', () => {
     assert.equal(
       cacheDir('0.88.0', { env: {}, platform: 'linux', home: '/home/me' }),
       '/home/me/.cache/ng-native/desktop/rn-0.88.0',
+    );
+  });
+
+  it('is under LOCALAPPDATA on Windows, and falls back to AppData\\Local', () => {
+    const local = path.join('C:', 'local');
+    assert.equal(
+      cacheDir('0.88.0', { env: { LOCALAPPDATA: local }, platform: 'win32', home: '/home/me' }),
+      path.join(local, 'ng-native', 'desktop', 'rn-0.88.0'),
+    );
+    // XDG_CACHE_HOME, which a Git Bash can set, is not read there.
+    assert.equal(
+      cacheDir('0.88.0', { env: { XDG_CACHE_HOME: '/xdg' }, platform: 'win32', home: '/home/me' }),
+      path.join('/home/me', 'AppData', 'Local', 'ng-native', 'desktop', 'rn-0.88.0'),
     );
   });
 
@@ -125,10 +139,24 @@ describe('parseCommand', () => {
     assert.equal((parseCommand(['run'], 'darwin') as { os: string }).os, 'macos');
     assert.equal((parseCommand(['run', '--os', 'linux'], 'darwin') as { os: string }).os, 'linux');
     assert.equal((parseCommand(['run', '--os', 'macos'], 'linux') as { os: string }).os, 'macos');
-    assert.throws(() => parseCommand(['run', '--os', 'windows']), /--os takes macos or linux/);
+    assert.equal((parseCommand(['run'], 'win32') as { os: string }).os, 'windows');
+    assert.equal(
+      (parseCommand(['run', '--os', 'windows'], 'darwin') as { os: string }).os,
+      'windows',
+    );
+    assert.throws(() => parseCommand(['run', '--os', 'ios']), /--os takes macos, linux or windows/);
     assert.throws(
       () => parseCommand(['run', '--os', 'linux', '--universal']),
-      /--universal is for --os macos only/,
+      /--universal is for --os macos only: a Linux host/,
+    );
+    assert.throws(
+      () => parseCommand(['run', '--universal'], 'win32'),
+      /--universal is for --os macos only: a Windows host/,
+    );
+    assert.equal((parseCommand(['host'], 'win32') as { os: string }).os, 'windows');
+    assert.equal(
+      (parseCommand(['host', '--os', 'windows'], 'linux') as { os: string }).os,
+      'windows',
     );
   });
 });
@@ -383,6 +411,139 @@ describe('run --os linux', () => {
         /npm run package -- --os linux/.test(error.message),
     );
     assert.deepEqual(calls, []);
+  });
+});
+
+describe('run --os windows', () => {
+  const listsWindows = () => ({
+    name: 'Demo',
+    slug: 'demo',
+    platforms: ['macos', 'windows'],
+    experiments: { outOfTreePlatforms: true },
+    ios: { bundleIdentifier: 'com.example.demo' },
+    icon: './assets/icon.png',
+  });
+  const buildScript = path.join(packageDir, 'native', 'scripts', 'build.mjs');
+  /** A Windows machine whose build of the WinUI host lands in `/b`. */
+  const windowsBuild = (overrides: Partial<typeof system> = {}) => {
+    const calls: { command: string; args: string[]; env?: Record<string, string> }[] = [];
+    const fake = fakeSystem({
+      platform: 'win32',
+      arch: 'x64',
+      expoConfig: listsWindows,
+      run(command, args, options) {
+        calls.push({ command, args, ...(options?.env && { env: options.env }) });
+        return args[0] === buildScript
+          ? { status: 0, stdout: 'configure noise\n/b\n' }
+          : { status: 0, stdout: '' };
+      },
+      ...overrides,
+    });
+    return { ...fake, windowsCalls: calls };
+  };
+
+  it('builds through build.mjs with Node, and opens the dev server’s Windows bundle in ngn-windows.exe', async () => {
+    const { sys, windowsCalls, symlinks } = windowsBuild();
+    const status = await run({ os: 'windows', module: 'main', port: 8082, universal: false }, sys);
+    assert.equal(status, 0);
+    assert.deepEqual(windowsCalls, [
+      {
+        command: process.execPath,
+        args: [
+          buildScript,
+          '/apps/demo/node_modules/react-native',
+          '--backend',
+          'winui',
+          '--arch',
+          'x64',
+          '--no-tests',
+        ],
+        env: {
+          NGN_DESKTOP_LINK: linkFile('/apps/demo'),
+          NGN_FIRST_BUILD_NOTE: WINDOWS_FIRST_BUILD_NOTE,
+        },
+      },
+      {
+        command: path.join('/b', 'winui', 'ngn-windows.exe'),
+        args: [
+          'http://localhost:8082/.expo/.virtual-metro-entry.bundle?platform=windows&dev=true',
+          '--module',
+          'main',
+          '--title',
+          'Demo',
+          '--app-id',
+          'com.example.demo',
+        ],
+      },
+    ]);
+    // The host takes no icon yet: none is linked, and no NGN_DESKTOP_ICON is set (no env above).
+    assert.deepEqual(symlinks, {});
+  });
+
+  it('builds for arm64 on an arm64 machine', async () => {
+    const { sys, windowsCalls } = windowsBuild({ arch: 'arm64' });
+    await run({ os: 'windows', module: 'main', universal: false }, sys);
+    const args = windowsCalls[0]!.args;
+    assert.equal(args[args.indexOf('--arch') + 1], 'arm64');
+  });
+
+  it('cross-builds the architecture asked for, not this machine’s', () => {
+    const { sys, windowsCalls } = windowsBuild({ arch: 'x64' });
+    prepareHost(sys, { os: 'windows', arch: 'arm64', release: true, universal: false });
+    const args = windowsCalls[0]!.args;
+    assert.equal(args[args.indexOf('--arch') + 1], 'arm64');
+  });
+
+  it('says how long a build takes on Windows, not on a Mac, when no prebuilt host fits', async () => {
+    const manifest = JSON.stringify({
+      version: 1,
+      hosts: [
+        {
+          reactNative: '0.88.0',
+          flavour: 'debug',
+          url: 'https://e.com/m.tar.gz',
+          sha256: 'c'.repeat(64),
+          libraries: {},
+        },
+      ],
+    });
+    const { sys, warnings } = windowsBuild({
+      env: { NGN_DESKTOP_CACHE: '/cache' },
+      readFile: (file) =>
+        file === path.join(packageDir, 'prebuilt.json')
+          ? manifest
+          : file.endsWith('package.json')
+            ? '{"version":"0.88.0"}'
+            : '',
+    });
+    await run({ os: 'windows', module: 'main', universal: false }, sys);
+    assert.match(warnings.join('\n'), /builds from source: many minutes the first time/);
+    assert.doesNotMatch(warnings.join('\n'), /Apple silicon/);
+  });
+
+  it('refuses to run the Windows host off Windows before fetching or building anything', async () => {
+    const { sys, calls } = fakeSystem({ expoConfig: listsWindows });
+    await assert.rejects(
+      run({ os: 'windows', module: 'main', universal: false }, sys),
+      (error: unknown) =>
+        error instanceof UsageError &&
+        /runs on Windows only\. Run npm run windows on a Windows machine/.test(error.message),
+    );
+    assert.deepEqual(calls, []);
+  });
+
+  it('prints ngn-windows.exe with host on Windows, and builds it nowhere else', () => {
+    assert.equal(
+      hostExecutable({ os: 'windows' }, windowsBuild().sys),
+      path.join('/b', 'winui', 'ngn-windows.exe'),
+    );
+    const mac = fakeSystem({ expoConfig: listsWindows });
+    assert.throws(
+      () => hostExecutable({ os: 'windows' }, mac.sys),
+      (error: unknown) =>
+        error instanceof UsageError && /builds and runs on Windows only/.test(error.message),
+    );
+    assert.deepEqual(mac.calls, []);
   });
 });
 

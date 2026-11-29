@@ -30,6 +30,7 @@ const OS_LABELS: Record<OsName, string> = {
   android: 'Android',
   macos: 'macOS',
   linux: 'Linux',
+  windows: 'Windows',
   web: 'the web host',
 };
 
@@ -43,6 +44,8 @@ const MENU_NOTES: Record<OsName, string> = {
     'The menu bar has a Canary menu while this screen is open, and its shortcuts work from the keyboard.',
   linux:
     "The Canary menu is a menu bar under the header bar on KDE Plasma and in the header bar's main menu elsewhere while this screen is open, and its shortcuts work with Ctrl.",
+  windows:
+    "The window's menu bar has a Canary menu while this screen is open, and its shortcuts work with Ctrl.",
   ios: 'On an iPad the menu bar has a Canary menu while this screen is open, and its shortcuts work from a hardware keyboard on an iPad or an iPhone.',
   android:
     "No menu bar is drawn, and the Canary menu's shortcuts work from a hardware keyboard with Ctrl, Alt, Shift or Meta held.",

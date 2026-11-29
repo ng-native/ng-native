@@ -58,14 +58,15 @@ std::shared_ptr<NativeModule> makeDesktopImagePicker(const DesktopModuleSources 
 DesktopModules addDesktopModules(ModuleRegistry &registry, const DesktopModuleSources &s) {
   // One launcher for the process: a reload gets a new module over it.
   DesktopModules made{
-      .launcher = makePosixLauncher(),
+      .launcher = makeSystemLauncher(),
       .notificationEvents = std::make_shared<NotificationEvents>(s.os.id),
       // The fonts loaded stay registered for the process, so their names outlast a reload too.
       .fonts = std::make_shared<FontLibrary>(),
       .cameraViews = std::make_shared<CameraViews>(),
       .mapViews = std::make_shared<MapViews>(),
   };
-  auto notifications = s.notifications(made.notificationEvents);
+  // None from a backend without notifications yet, as any other source it did not give.
+  auto notifications = s.notifications ? s.notifications(made.notificationEvents) : nullptr;
   made.push = std::make_shared<PushTokens>(s.push, made.notificationEvents);
 
   // A module whose source the backend did not give is not registered. NgNativeHost names it, so

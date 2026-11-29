@@ -1,5 +1,5 @@
 import { computed, signal, untracked, type Signal } from '@angular/core';
-import type { OsName } from '@ng-native/device';
+import { isDesktopOs, type OsName } from '@ng-native/device';
 
 /**
  * Reaching an Expo module without importing one.
@@ -44,12 +44,12 @@ export type ModulePlatform = OsName;
 export const isApple = (platform: ModulePlatform | null): boolean =>
   platform === 'ios' || platform === 'macos';
 
-/** The OSes whose modules are the desktop host's TurboModules, never an Expo module. */
-const DESKTOP_PLATFORMS: ReadonlySet<ModulePlatform> = new Set(['macos', 'linux']);
-
-/** Whether `platform` is a desktop OS, where the desktop host's modules stand in for Expo's. */
-export const isDesktopPlatform = (platform: ModulePlatform | null): boolean =>
-  platform !== null && DESKTOP_PLATFORMS.has(platform);
+/**
+ * Whether `platform` is a desktop OS (`OS_NAMES`' desktop ones), where the desktop host's modules
+ * stand in for Expo's: its modules are the host's TurboModules, never an Expo module.
+ */
+export const isDesktopPlatform = (platform: ModulePlatform | null): platform is ModulePlatform =>
+  platform !== null && isDesktopOs(platform);
 
 /**
  * The Expo modules whose services have a desktop source in v1, and the desktop host's TurboModule
@@ -135,7 +135,7 @@ export class MissingModuleError extends Error {
       message ??
         (platform === 'web'
           ? `${module} is not installed. Install it with "npx expo install ${module}", then restart the dev server.`
-          : DESKTOP_PLATFORMS.has(platform)
+          : isDesktopPlatform(platform)
             ? `${module} has no module in this build of the desktop host. Rebuild it with "npm run ${platform}": ` +
               `the desktop host contains only the native modules it was built with.`
             : `${module} is not in this build of the app. Install it with "npx expo install ${module}", ` +
@@ -256,7 +256,7 @@ export function expoModule<T>(
   const { platforms = ['ios', 'android'], desktop } = Array.isArray(options)
     ? { platforms: options as readonly ModulePlatform[] }
     : (options as Exclude<ModuleOptions, readonly ModulePlatform[]>);
-  if (platform !== null && DESKTOP_PLATFORMS.has(platform)) {
+  if (isDesktopPlatform(platform)) {
     return desktopModule<T>(module, platform, desktop ?? DESKTOP_MODULES[module]);
   }
   let failure: unknown;

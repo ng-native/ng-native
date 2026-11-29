@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <csignal>
+#include "ngn/posix-compat.h"
 
 namespace ngn {
 

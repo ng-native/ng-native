@@ -108,7 +108,7 @@ export class Printing {
     if (!this.native) return;
     const { printer, window, ...rest } = options;
     if (window) {
-      if (this.os !== 'macos' && this.os !== 'linux') return;
+      if (this.os !== 'macos' && this.os !== 'linux' && this.os !== 'windows') return;
       await this.native.printAsync?.({ ...rest, window: window.surface });
       return;
     }

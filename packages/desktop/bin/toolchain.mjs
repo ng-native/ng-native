@@ -45,6 +45,11 @@ export const LINUX_FIRST_BUILD_NOTE =
   'Building the desktop host from source for the first time for this React Native version: React ' +
   'Native, Hermes, ICU and libcurl compile, which takes many minutes. Later runs reuse it.';
 
+/** The same note for the WinUI host, which takes Windows' own ICU. */
+export const WINDOWS_FIRST_BUILD_NOTE =
+  'Building the desktop host from source for the first time for this React Native version: React ' +
+  'Native, Hermes and libcurl compile, which takes many minutes. Later runs reuse it.';
+
 /**
  * @typedef {{ run(command: string, args: string[], options?: { capture?: boolean, quiet?: boolean }): { status: number, stdout: string }, readFile?(file: string): string }} ToolRunner
  */
@@ -219,11 +224,13 @@ function linuxInstaller(found) {
  * fixes it. Empty when the build can start.
  *
  * @param {ToolRunner} sys
- * @param {'macos' | 'linux'} [os]
+ * @param {'macos' | 'linux' | 'windows'} [os]
  * @returns {string[]}
  */
 export function toolchainProblems(sys, os = 'macos') {
   if (os === 'linux') return linuxProblems(sys);
+  // build.mjs finds Visual Studio and clang-cl itself, and names what is missing.
+  if (os === 'windows') return [];
   const developer = developerToolsProblem(sys);
   return [
     ...(developer === null ? [] : [developer]),
@@ -415,7 +422,7 @@ function buildToolProblem(sys, tool, name, installer, pkg) {
  * Stops with every problem `toolchainProblems` finds, before anything builds.
  *
  * @param {ToolRunner} sys
- * @param {'macos' | 'linux'} [os]
+ * @param {'macos' | 'linux' | 'windows'} [os]
  */
 export function checkToolchain(sys, os = 'macos') {
   const problems = toolchainProblems(sys, os);

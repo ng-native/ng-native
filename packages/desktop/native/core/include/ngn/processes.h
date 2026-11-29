@@ -7,7 +7,7 @@
 // clear error; this is the boundary. In a sandboxed (Mac App Store) build nothing may be spawned.
 //
 // The OS is reached through narrow interfaces: ProcessLauncher (posix_spawn with pipes, in
-// makePosixLauncher) and ShellOpener (NSWorkspace on macOS).
+// makePosixLauncher, or CreateProcessW on Windows) and ShellOpener (NSWorkspace on macOS).
 #pragma once
 
 #include "ngn/file-system.h"
@@ -61,6 +61,13 @@ class ProcessLauncher {
   virtual int lastHandle() const = 0;
 };
 
+// This OS's launcher: makePosixLauncher's, or on Windows CreateProcessW's (windows-launcher.cpp).
+std::shared_ptr<ProcessLauncher> makeSystemLauncher();
+
+#ifdef _WIN32
+// One argument quoted for a Windows command line, as CommandLineToArgvW reads it back.
+std::wstring quoteWindowsArgument(const std::wstring &arg);
+#else
 // posix_spawn with a pipe for each standard stream, read on threads of their own.
 std::shared_ptr<ProcessLauncher> makePosixLauncher();
 
@@ -68,6 +75,7 @@ std::shared_ptr<ProcessLauncher> makePosixLauncher();
 // handed to another process yet), then reaps it and answers its waitpid status. A launcher forgets
 // a program in `forget`, so a kill that finds it never signals a stranger that reused the pid.
 int reapAfter(int pid, const std::function<void()> &forget);
+#endif
 
 struct ProcessesSetup {
   DeclaredCapabilities capabilities;

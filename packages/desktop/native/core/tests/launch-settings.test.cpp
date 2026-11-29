@@ -3,7 +3,7 @@
 #include <doctest/doctest.h>
 #include <folly/json.h>
 
-#include <unistd.h>
+#include "posix-test-compat.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -280,7 +280,7 @@ TEST_CASE("A Linux package's metadata.json makes it a packaged app, as a macOS a
     "NGNUpdatesURL": "https://updates.example/manifest",
     "NGNRuntimeVersion": "1"
   })");
-  auto metadata = ngn::packagedMetadata(folder.path.string());
+  auto metadata = ngn::packagedMetadata(folder.path.generic_string());
   REQUIRE(std::holds_alternative<ngn::LaunchSources::Lookup>(metadata));
   auto lookup = std::get<ngn::LaunchSources::Lookup>(metadata);
   REQUIRE(lookup);
@@ -289,12 +289,12 @@ TEST_CASE("A Linux package's metadata.json makes it a packaged app, as a macOS a
 
   // argv and the environment are ignored, as for a macOS app.
   auto result = ngn::launchSettings(
-      {.args = {"/tmp/evil.js", "--capabilities", "{}"}, .env = from(kUpdatesEnv), .plist = lookup, .resourcePath = folder.path.string()},
+      {.args = {"/tmp/evil.js", "--capabilities", "{}"}, .env = from(kUpdatesEnv), .plist = lookup, .resourcePath = folder.path.generic_string()},
       ngn::linuxOs());
   REQUIRE(std::holds_alternative<ngn::LaunchSettings>(result));
   auto settings = std::get<ngn::LaunchSettings>(result);
   CHECK(settings.packaged);
-  CHECK(settings.bundle == (folder.path / "main.hbc").string());
+  CHECK(settings.bundle == (folder.path / "main.hbc").generic_string());
   CHECK(settings.module == "main");
   CHECK(settings.title == "Notes");
   CHECK(settings.appId == "com.example.notes");
@@ -306,7 +306,7 @@ TEST_CASE("A Linux package's metadata.json makes it a packaged app, as a macOS a
 
 TEST_CASE("A host with no metadata.json beside it is a dev run, and a broken one does not start") {
   Folder folder;
-  auto none = ngn::packagedMetadata(folder.path.string());
+  auto none = ngn::packagedMetadata(folder.path.generic_string());
   REQUIRE(std::holds_alternative<ngn::LaunchSources::Lookup>(none));
   CHECK_FALSE(std::get<ngn::LaunchSources::Lookup>(none));
   auto dev = ngn::launchSettings(
@@ -317,14 +317,14 @@ TEST_CASE("A host with no metadata.json beside it is a dev run, and a broken one
   for (const char *text : {"{\"NGNBundleFile\": ", "[\"main.hbc\"]", "{}", "{\"NGNBundleFile\": null}", "{\"NGNBundleFile\": \"\"}"}) {
     CAPTURE(text);
     folder.write(text);
-    CHECK(std::holds_alternative<std::string>(ngn::packagedMetadata(folder.path.string())));
+    CHECK(std::holds_alternative<std::string>(ngn::packagedMetadata(folder.path.generic_string())));
   }
 
   // One that is there but cannot be opened (a link to itself, which root cannot open either) does
   // not start, rather than run as a dev build from argv.
   std::filesystem::remove(folder.path / "metadata.json");
   std::filesystem::create_symlink("metadata.json", folder.path / "metadata.json");
-  auto unreadable = ngn::packagedMetadata(folder.path.string());
+  auto unreadable = ngn::packagedMetadata(folder.path.generic_string());
   REQUIRE(std::holds_alternative<std::string>(unreadable));
   CHECK(std::get<std::string>(unreadable).find("cannot be read") != std::string::npos);
 }
