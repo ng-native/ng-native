@@ -7,6 +7,7 @@ import {
   inject,
   input,
   output,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { isApplePlatform } from '@ng-native/fabric';
@@ -372,14 +373,17 @@ export class SectionList<T, S extends SectionListSection<T> = SectionListSection
     viewOffset?: number;
     animated?: boolean;
   }): void {
-    const sections = this.sections();
-    let index = options.itemIndex;
-    for (let i = 0; i < options.sectionIndex; i++) index += sections[i]!.data.length + 2;
-    let viewOffset = options.viewOffset ?? 0;
-    const section = sections[options.sectionIndex];
-    if (options.itemIndex > 0 && this.sticky() && section) {
-      viewOffset += measure(this.sectionHeaderHeight(), section);
-    }
-    this.list().scrollToIndex({ index, viewOffset, animated: options.animated });
+    // Untracked, as the list's own scrolls are.
+    untracked(() => {
+      const sections = this.sections();
+      let index = options.itemIndex;
+      for (let i = 0; i < options.sectionIndex; i++) index += sections[i]!.data.length + 2;
+      let viewOffset = options.viewOffset ?? 0;
+      const section = sections[options.sectionIndex];
+      if (options.itemIndex > 0 && this.sticky() && section) {
+        viewOffset += measure(this.sectionHeaderHeight(), section);
+      }
+      this.list().scrollToIndex({ index, viewOffset, animated: options.animated });
+    });
   }
 }

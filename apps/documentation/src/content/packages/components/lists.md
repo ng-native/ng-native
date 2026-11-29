@@ -31,6 +31,40 @@ first scroll event after a `scrollToIndex`, `scrollToOffset` or `scrollToEnd` ca
 toward the speed. Later events do, including those of an animated scroll. A `velocityLead` of 0
 turns it off. `<section-list>` takes the same input.
 
+`scrollToIndex`, `scrollToOffset`, `scrollToEnd` and a section list's `scrollToLocation` can be
+called from an effect. The effect does not depend on what they read, so one that scrolls when the
+items change reads the items itself:
+
+```ts
+import { afterRenderEffect, Component, signal, viewChild } from '@angular/core';
+import { Text, VirtualList, VirtualListRow } from '@ng-native/components';
+
+@Component({
+  selector: 'app-transcript',
+  imports: [Text, VirtualList, VirtualListRow],
+  template: `
+    <virtual-list #list [items]="messages()" [itemHeight]="44" style="flex: 1">
+      @for (row of list.window(); track row.slot) {
+        <text [virtualListRow]="row">{{ row.item }}</text>
+      }
+    </virtual-list>
+  `,
+})
+export class Transcript {
+  protected readonly messages = signal<string[]>([]);
+  private readonly list = viewChild.required(VirtualList);
+
+  constructor() {
+    afterRenderEffect({
+      write: () => {
+        this.messages();
+        this.list().scrollToEnd();
+      },
+    });
+  }
+}
+```
+
 The list reads scroll events outside Angular's listeners, so its own listener marks no view for
 checking. A scroll event that moves no row in or out of the window checks only what reads the
 signals it changes, such as a pinned sticky row, and the views of any `(scroll)` handler the app

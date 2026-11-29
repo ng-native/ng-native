@@ -1404,32 +1404,43 @@ export class VirtualList<T> extends ScrollViewProps {
    * there at once, and the row is held there while the rows around it are measured.
    */
   scrollToIndex(options: { index: number; animated?: boolean; viewOffset?: number }): void {
-    const items = this.items();
-    if (!items.length) return;
-    const index = Math.max(0, Math.min(options.index, items.length - 1));
-    const within = -(options.viewOffset ?? 0);
-    const offset = this.topOf(index) + within;
-    this.lastOffset = offset;
-    this.anchor = { key: this.keyAt(index), within, items, index };
-    this.jumpTo(index);
-    // The start of its line, which is what a scroll event there gives, so the fill keeps its way.
-    this.moveTo(this.lineStart(this.lineOf(index)));
-    this.scrollToOffset({ offset: this.headerHeight() + offset, animated: options.animated });
+    // Untracked, as are the other scrolls: they read the list's state and write what it depends on,
+    // so an effect that called one would depend on that too, and run again without end.
+    untracked(() => {
+      const items = this.items();
+      if (!items.length) return;
+      const index = Math.max(0, Math.min(options.index, items.length - 1));
+      const within = -(options.viewOffset ?? 0);
+      const offset = this.topOf(index) + within;
+      this.lastOffset = offset;
+      this.anchor = { key: this.keyAt(index), within, items, index };
+      this.jumpTo(index);
+      // The start of its line, which is what a scroll event there gives, so the fill keeps its way.
+      this.moveTo(this.lineStart(this.lineOf(index)));
+      this.scrollToOffset({ offset: this.headerHeight() + offset, animated: options.animated });
+    });
   }
 
   /** Scroll to an offset along the list's own axis: x when it is horizontal, y otherwise. */
   scrollToOffset(options: { offset: number; animated?: boolean }): void {
     const { offset, animated = true } = options;
-    this.jumpTo(this.indexAt(offset - this.headerHeight()));
-    const [x, y] = this.horizontal() ? [offset, 0] : [0, offset];
-    this.sticky.jumping(this.reachable(offset), animated);
-    this.engine.dispatchCommand(this.node, 'scrollTo', [x, y, animated]);
+    untracked(() => {
+      this.jumpTo(this.indexAt(offset - this.headerHeight()));
+      const [x, y] = this.horizontal() ? [offset, 0] : [0, offset];
+      this.sticky.jumping(this.reachable(offset), animated);
+      // In place of a correction queued in this render, which would undo it once that is done.
+      this.pendingScroll = null;
+      this.engine.dispatchCommand(this.node, 'scrollTo', [x, y, animated]);
+    });
   }
 
   scrollToEnd(options: { animated?: boolean } = {}): void {
-    this.sticky.jumping(this.reachable(Infinity), options.animated ?? true);
-    this.jumpTo(this.items().length - 1);
-    this.engine.dispatchCommand(this.node, 'scrollToEnd', [options.animated ?? true]);
+    untracked(() => {
+      this.sticky.jumping(this.reachable(Infinity), options.animated ?? true);
+      this.jumpTo(this.items().length - 1);
+      this.pendingScroll = null;
+      this.engine.dispatchCommand(this.node, 'scrollToEnd', [options.animated ?? true]);
+    });
   }
 
   private slotStyle(index: number): Record<string, unknown> {
