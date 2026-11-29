@@ -3331,16 +3331,19 @@ const ASKED_AS_NUMBER: ReadonlySet<string> = new Set([...LAID_OUT_HERE, 'flex', 
  * in one is placed against (see `Engine.masked`).
  */
 const holdsMask = new WeakSet<EngineNode>();
+/** Nodes whose background image a drawer draws, positioned to hold it as one with a mask is. */
+const holdsBackground = new WeakSet<EngineNode>();
 
 /**
  * Whether a box is what an absolute box in it is placed against: one that is not static, one CSS
  * makes a containing block however it is positioned (see `containsAbsolutes`), or one holding a
- * drawn mask.
+ * drawn mask or background image.
  */
 function placesItself(node: EngineNode): boolean {
   return (
     readStyle(node, 'position') !== 'static' ||
     holdsMask.has(node) ||
+    holdsBackground.has(node) ||
     containsAbsolutes((key) => readStyle(node, key))
   );
 }
@@ -7256,9 +7259,15 @@ const NAMES_NO_PAINT: readonly string[] = ['vectorEffect'];
  */
 const BOX = /^(experimental_)?background|^(border|padding|margin|outline)|^boxShadow$/;
 
-/** Take the box off a shape's style: see `BOX`. Not off the drawing, nor its HTML in it. */
+/** Whether a drawing's view is a shape: not the drawing, nor its HTML in it. */
+const isShape = (viewName: string): boolean =>
+  viewName.startsWith('RNSVG') &&
+  !viewName.startsWith('RNSVGSvgView') &&
+  viewName !== 'RNSVGForeignObject';
+
+/** Take the box off a shape's style: see `BOX`. */
 function noBoxOnShape(viewName: string, props: Record<string, unknown>): void {
-  if (viewName.startsWith('RNSVGSvgView') || viewName === 'RNSVGForeignObject') return;
+  if (!isShape(viewName)) return;
   for (const key of Object.keys(props)) if (BOX.test(key)) delete props[key];
 }
 
@@ -7861,6 +7870,46 @@ function maskOf(style: Record<string, unknown>): MaskStyle | null | undefined {
     height: (style['maskHeight'] ?? 'auto') as MaskAxis,
     position: (style['maskPosition'] ?? MASK_ORIGIN) as MaskStyle['position'],
     colour: style['backgroundColor'] ?? null,
+  };
+}
+
+/**
+ * A box's background image, `background: url('/wallpaper.jpg') center / cover`, settled against
+ * the node: what `Engine.setBackgroundDrawer` is told. Its size, position and repeat are the
+ * first layer's, as React Native names a gradient's.
+ */
+export interface BackgroundStyle {
+  /** The image, `url("/wallpaper.jpg")`, as written. */
+  readonly image: string;
+  /** `cover`, `contain` or `{ x, y }` of points, percentages and `auto`. */
+  readonly size: unknown;
+  readonly position: unknown;
+  readonly repeat: unknown;
+}
+
+export type BackgroundDrawer = (node: EngineNode, background: BackgroundStyle | null) => void;
+
+/**
+ * Whether an element sets an image of its own, `none` or a gradient, over a stylesheet's `url()`
+ * not marked `!important`: as native names it, as a script's `style.backgroundImage` does, or
+ * bound from a token.
+ */
+const setsOwnImage = (node: EngineNode, inline: Readonly<Record<string, unknown>>): boolean =>
+  (inline['experimental_backgroundImage'] != null ||
+    inline['backgroundImage'] != null ||
+    node.boundByProp?.has('backgroundImage') === true) &&
+  !node.styleCache?.important?.has('backgroundUrl');
+
+/** A style's background image, settled: none where it has no `url()`. */
+function backgroundOf(style: Record<string, unknown>): BackgroundStyle | null {
+  const image = style['backgroundUrl'];
+  if (typeof image !== 'string' || !/^url\(/i.test(image.trim())) return null;
+  const first = (key: string) => (style[key] as unknown[] | undefined)?.[0] ?? null;
+  return {
+    image: image.trim(),
+    size: first('experimental_backgroundSize') ?? 'auto',
+    position: first('experimental_backgroundPosition') ?? MASK_ORIGIN,
+    repeat: first('experimental_backgroundRepeat') ?? { x: 'repeat', y: 'repeat' },
   };
 }
 
@@ -13568,6 +13617,11 @@ export class Engine implements HostEngine {
     ) {
       this.masked(node, style);
     }
+    // After the mask, which no background image is drawn under, and the override, whose position
+    // is the box's.
+    if (style['backgroundUrl'] !== undefined || this.backdropsTold?.has(node)) {
+      this.backdropped(node, viewName, style, inline);
+    }
     this.fontFaces.apply(style);
     holdLoadingFamily(node, style);
     monospaceGeneric(style);
@@ -17949,6 +18003,48 @@ export class Engine implements HostEngine {
     );
   }
 
+  /** What draws a box's background image, told of each one: see `setBackgroundDrawer`. */
+  private backgroundDrawer: BackgroundDrawer | null = null;
+  /** The background each node was last told it has, as text, to tell it again only of a change. */
+  private backdropsTold: WeakMap<EngineNode, string> | null = null;
+
+  /**
+   * Say what draws a box's background image, a `url()` in a sheet read as a browser reads it,
+   * which native paints none of, or nothing to leave them undrawn. It is told the background a
+   * node has each time that changes, and `null` once it has none, while a commit is under way,
+   * so it changes the tree after it. A node not positioned is, to hold what is drawn.
+   */
+  setBackgroundDrawer(draw: BackgroundDrawer | null): void {
+    this.backgroundDrawer = draw;
+    this.backdropsTold = draw ? new WeakMap() : null;
+  }
+
+  /** A node's background image taken out of what it commits, and told to what draws it. */
+  private backdropped(
+    node: EngineNode,
+    viewName: string,
+    style: Record<string, unknown>,
+    inline: Readonly<Record<string, unknown>>,
+  ): void {
+    const background = this.unmaskedBackground(node, viewName, style, inline);
+    delete style['backgroundUrl'];
+    holdsBackground.delete(node);
+    if (!this.backgroundDrawer || !this.backdropsTold) return;
+    const text = background ? JSON.stringify(background) : '';
+    if ((this.backdropsTold.get(node) ?? '') !== text) {
+      if (background) this.backdropsTold.set(node, text);
+      else this.backdropsTold.delete(node);
+      // Drawn in the child that paints its background, where one does: see `paintOn`.
+      this.backgroundDrawer(node.paintsOn ?? node, background);
+    }
+    if (!background) return;
+    holdsBackground.add(node);
+    if (style['position'] !== 'static') return;
+    style['position'] = 'relative';
+    // Still static to what places it: an inset moves no static box.
+    for (const key of INSET_SIDES) if (style[key] !== undefined) delete style[key];
+  }
+
   /**
    * Give an element a browser's own styles for HTML's blocks, `BROWSER_STYLES`: a paragraph's and
    * a list's margins, a heading's size and weight. Under every rule a stylesheet writes. For a
@@ -17971,7 +18067,30 @@ export class Engine implements HostEngine {
   private unpainted(style: Record<string, unknown>): void {
     const under = style['experimental_backgroundImage'];
     for (const key of PAINT_KEYS) delete style[key];
-    if (!Array.isArray(under) || under.length === 0 || this.maskedBackgroundSaid) return;
+    if (Array.isArray(under) && under.length > 0) this.sayMaskedBackground();
+  }
+
+  /**
+   * A node's background image: none on a shape in a drawing, which has no background, nor under
+   * an image the element sets itself, nor under a mask, which is drawn in its colour alone.
+   */
+  private unmaskedBackground(
+    node: EngineNode,
+    viewName: string,
+    style: Record<string, unknown>,
+    inline: Readonly<Record<string, unknown>>,
+  ): BackgroundStyle | null {
+    if (node.namespace !== undefined && isShape(viewName)) return null;
+    if (setsOwnImage(node, inline)) return null;
+    const background = backgroundOf(style);
+    if (!background || !holdsMask.has(node)) return background;
+    this.sayMaskedBackground();
+    return null;
+  }
+
+  /** A background image under a mask, not drawn: said once. */
+  private sayMaskedBackground(): void {
+    if (this.maskedBackgroundSaid) return;
     this.maskedBackgroundSaid = true;
     console.warn(
       '[angular-native] mask-image: a mask is drawn in the background colour alone, so a' +

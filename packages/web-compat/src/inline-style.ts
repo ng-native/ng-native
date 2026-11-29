@@ -231,14 +231,19 @@ const OWN: Readonly<Record<string, (value: unknown) => Record<string, unknown>>>
 
 /**
  * A `background` written whole: the gradients it holds over the colour under them, or the colour
- * it is. A view has the two apart, and each is taken away where the new value has none of it.
+ * it is. A view has the two apart, and each is taken away where the new value has none of it. A
+ * stylesheet's `url()` under it is none of it either: see `background-image.ts`.
  */
 function backgroundOf(value: unknown): Record<string, unknown> {
   const layers = typeof value === 'string' ? backgroundLayers(value) : undefined;
   if (layers) {
     return { experimental_backgroundImage: layers.images, backgroundColor: layers.color ?? null };
   }
-  return { experimental_backgroundImage: null, backgroundColor: value ?? null };
+  return {
+    experimental_backgroundImage: null,
+    backgroundColor: value ?? null,
+    backgroundUrl: value == null ? null : 'none',
+  };
 }
 
 /** A length in a shadow: pixels, a bare zero or root ems. */
