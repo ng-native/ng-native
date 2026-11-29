@@ -720,8 +720,9 @@ TEST_CASE("the paths a bundle registers its assets at are where React Native's r
         std::map<std::string, std::string>{{"h", "_x.png"}});
   CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/",scales:[1],name:"manifest",type:"json",fileHashes:["h"]}))").empty());
   CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/a",scales:[1],name:".",type:"",fileHashes:["h"]}))").empty());
-  // A drive, which on Windows roots the path wherever it is joined.
+  // A drive or a backslash, which on Windows lead out of the folder, on every OS alike.
   CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/C:",scales:[1],name:"x",type:"png",fileHashes:["h"]}))").empty());
+  CHECK(ngn::assetPathsInBundle(R"(registerAsset({httpServerLocation:"/a\\..\\..",scales:[1],name:"x",type:"png",fileHashes:["h"]}))").empty());
 }
 
 TEST_CASE("a fetch downloads the update's other assets, checks each hash, and lays them out beside its bundle") {

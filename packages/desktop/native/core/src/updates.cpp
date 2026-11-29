@@ -328,8 +328,11 @@ std::map<std::string, std::string> assetPathsInBundle(const std::string &bundle)
         path.erase(0, 1);
       }
       auto parts = fs::path(path);
-      // And no root left: on Windows a \ or a drive (C:) would lead out of the update folder.
-      bool safe = !path.empty() && !parts.has_root_path() && !kept.contains(parts.begin()->string());
+      // And no root left. A \ or a drive (C:) would lead out of the update folder on Windows, so
+      // neither is taken on any OS: an update is the same files everywhere, and the resolver never
+      // writes either.
+      bool safe = !path.empty() && !parts.has_root_path() && path.find_first_of("\\:") == std::string::npos &&
+          !kept.contains(parts.begin()->string());
       for (const auto &part : parts) {
         safe = safe && part != "." && part != "..";
       }
