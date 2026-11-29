@@ -244,22 +244,23 @@ describe('the transformer on macOS', () => {
   });
 
   it('names Hermes as the engine of a desktop file, which no desktop request names', () => {
+    type Params = {
+      options: { platform: string; customTransformOptions?: Record<string, unknown> };
+    };
     for (const platform of ['macos', 'linux']) {
+      const bare: Params = { options: { platform } };
       const asked = { options: { platform, customTransformOptions: { dom: 'no' } } };
       assert.deepEqual(withMacosPlugins(asked).options?.customTransformOptions, {
         dom: 'no',
         engine: 'hermes',
       });
-      assert.equal(
-        withMacosPlugins({ options: { platform } }).options?.customTransformOptions?.['engine'],
-        'hermes',
-      );
+      assert.equal(withMacosPlugins(bare).options.customTransformOptions?.['engine'], 'hermes');
     }
     // An engine the request names is kept, and no other platform is given one.
     const named = { options: { platform: 'macos', customTransformOptions: { engine: 'jsc' } } };
     assert.equal(withMacosPlugins(named).options, named.options);
-    const ios = { options: { platform: 'ios' } };
-    assert.equal(withMacosPlugins(ios).options?.customTransformOptions, undefined);
+    const ios: Params = { options: { platform: 'ios' } };
+    assert.equal(withMacosPlugins(ios).options.customTransformOptions, undefined);
   });
 
   it('keeps a named capture group for that engine, where the preset numbers it for any other', () => {
