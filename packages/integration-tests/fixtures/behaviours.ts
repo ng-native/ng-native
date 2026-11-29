@@ -200,6 +200,7 @@ export class Avoiding {}
       [itemHeight]="10"
       [overscan]="0"
       (endReached)="ends.push($event.distanceFromEnd)"
+      (contentSizeChange)="sizes.push($event)"
     >
       <text listHeader>header</text>
       @for (row of list.window(); track row.index) {
@@ -214,6 +215,7 @@ export class Avoiding {}
 export class Listing {
   readonly items = signal(Array.from({ length: 100 }, (_, i) => `row ${i}`));
   readonly ends: number[] = [];
+  readonly sizes: { width: number; height: number }[] = [];
   readonly list = viewChild.required(VirtualList);
 }
 
