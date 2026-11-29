@@ -65,6 +65,12 @@ export class Transcript {
 }
 ```
 
+A handler can also shorten the items and then scroll. The list gets its new items at the next
+render, after native has started the scroll. If the new items end before where the list was or
+where the scroll was going, the list calls `scrollToOffset` or `scrollToEnd` again after that
+render, unless a jump (`animated: false`) to an offset already left it within them. An animated
+scroll starts from the new end when the list was past it.
+
 The list reads scroll events outside Angular's listeners, so its own listener marks no view for
 checking. A scroll event that moves no row in or out of the window checks only what reads the
 signals it changes, such as a pinned sticky row, and the views of any `(scroll)` handler the app
@@ -126,6 +132,9 @@ read. It takes React Native's shape. Rows before `minIndexForVisible` never anch
 and within `autoscrollToTopThreshold` points of the start the list scrolls to what arrived instead,
 which is what a feed at its top and a chat at its newest message want. Without it an insert above
 the viewport moves the content, as `UITableView` and `FlatList` do.
+
+`scrollToOffset` or `scrollToEnd` called in the handler that changes the rows takes the place of
+holding the position. An animated one starts from the held position.
 
 ### Identity, recycling and row state
 
