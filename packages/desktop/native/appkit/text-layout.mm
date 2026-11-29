@@ -1,5 +1,7 @@
 #include "text-layout.h"
 
+#import "monospaced-font.h"
+
 #import <AppKit/AppKit.h>
 #include <cctype>
 #include <cmath>
@@ -54,7 +56,7 @@ CTFontRef makeFont(const TextAttributes &a) {
   if (family.empty() || family == "System" || family == "system-ui" || family == "sans-serif") {
     font = [NSFont systemFontOfSize:size weight:weight];
   } else if (family == "monospace" || family == "ui-monospace") {
-    font = [NSFont monospacedSystemFontOfSize:size weight:weight];
+    font = appkit::monospacedSystemFont(size, weight);
   } else {
     // A name a font was loaded under stands for that font's family, as expo-font's alias does on
     // iOS, so the weight is picked among the faces loaded in it.

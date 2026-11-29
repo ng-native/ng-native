@@ -48,6 +48,7 @@ add_library(ngn_appkit OBJECT
     location.mm
     geocoder.mm
     address-search.mm
+    monospaced-font.mm
     symbol-drawing.mm
     symbol-view.mm
     red-box.mm

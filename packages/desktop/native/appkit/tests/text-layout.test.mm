@@ -6,6 +6,8 @@
 
 #import <AppKit/AppKit.h>
 
+#include <atomic>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -114,6 +116,34 @@ TEST_CASE("ui-monospace and monospace are the system's monospaced face, as Safar
   // Menlo is a family of its own, drawn as Chrome draws it, not the system's monospaced face.
   CHECK(drawnIn("Menlo") == std::make_pair(std::string("Menlo"), true));
   CHECK(system.first != "Menlo");
+}
+
+TEST_CASE("ui-monospace has a font from every thread at once: AppKit's own answers nil when two ask together") {
+  // Text is measured on the JS thread while the main thread draws; a nil font there threw from
+  // CFAttributedStringSetAttribute. Sizes not asked for before, so each is made, not found.
+  constexpr int kThreads = 6;
+  constexpr int kEach = 4000;
+  auto fixed = std::make_shared<std::atomic<int>>(0);
+  dispatch_group_t group = dispatch_group_create();
+  for (int thread = 0; thread < kThreads; thread++) {
+    dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      for (int i = 0; i < kEach; i++) {
+        @autoreleasepool {
+          auto f = fragment("x");
+          f.textAttributes.fontFamily = "ui-monospace";
+          f.textAttributes.fontSize = 9 + (thread * kEach + i) * 0.001;
+          CFAttributedStringRef string = ngn::makeAttributedString(stringOf({f}));
+          auto font = (CTFontRef)CFAttributedStringGetAttribute(string, 0, kCTFontAttributeName, nullptr);
+          if (font != nullptr && (CTFontGetSymbolicTraits(font) & kCTFontTraitMonoSpace) != 0) {
+            (*fixed)++;
+          }
+          CFRelease(string);
+        }
+      }
+    });
+  }
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  CHECK(fixed->load() == kThreads * kEach);
 }
 
 TEST_CASE("A fixed line height scales by the font size multiplier, capped as the font size is") {
