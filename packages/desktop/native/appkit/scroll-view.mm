@@ -172,6 +172,11 @@ std::function<void(NSInteger, CGPoint)> gOffsetChanged;
   NSControlSize size = thin ? NSControlSizeSmall : NSControlSizeRegular;
   _scrollView.verticalScroller.controlSize = size;
   _scrollView.horizontalScroller.controlSize = size;
+  // `scrollbar-color: transparent transparent`: the scrollers stay, with a legacy one's strip,
+  // undrawn.
+  CGFloat alpha = desktop.scrollbarsHidden ? 0 : 1;
+  _scrollView.verticalScroller.alphaValue = alpha;
+  _scrollView.horizontalScroller.alphaValue = alpha;
   auto gutter = ngn::scrollerGutter(NGNPreferredScrollerStyle(), NGNLegacyScrollerWidth(thin), visibility);
   // Recorded only once there is a state to update, so a gutter is never recorded that no layout
   // has asked for.

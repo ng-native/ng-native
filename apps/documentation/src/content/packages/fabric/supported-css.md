@@ -552,7 +552,10 @@ Scroll bars are the system's. `scrollbar-width: none` hides a scroll view's indi
 OS, and on macOS `thin` draws the small scroll bar and `scrollbar-gutter: stable` keeps room for
 one when nothing overflows. On Linux `thin` narrows a classic scroll bar and the room it takes, and
 a scroll view follows the desktop switching between overlay and classic scroll bars while the app
-runs. `::-webkit-scrollbar` is dropped with a warning.
+runs. On both, `scrollbar-color: transparent transparent` hides the scroll bars and keeps their room,
+and `auto` draws them again, so a `:hover` rule shows a scroll bar without moving the content; any
+other colour is dropped with a warning, since the system colours a scroll bar.
+`::-webkit-scrollbar` is dropped with a warning.
 
 `pointer-events` is inherited, as on the web, and `none` is about the element alone: it and whatever
 inherits the value take no touches, and a descendant that sets `pointer-events: auto` takes them

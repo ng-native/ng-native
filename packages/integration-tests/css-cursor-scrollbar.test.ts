@@ -5,7 +5,8 @@
  * pointer. Every other CSS cursor reaches the host as `desktopCursor`, the keyword as written,
  * beside the nearest of those two in `cursor`. `scrollbar-width` and `scrollbar-gutter` reach it
  * as `scrollbarWidth` and `scrollbarGutter`, and `scrollbar-width: none` hides the indicators of a
- * scroll view on iOS and Android too.
+ * scroll view on iOS and Android too. `scrollbar-color: transparent transparent` reaches it as
+ * `scrollbarsHidden`.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -101,6 +102,18 @@ describe('scroll bars', () => {
     assert.deepEqual(compiled('.a { scrollbar-gutter: auto }').declarations, {
       scrollbarGutter: 'auto',
     });
+  });
+
+  it('hides a scroll bar in place for scrollbar-color: transparent transparent, and takes no other colour', () => {
+    assert.deepEqual(compiled('.a { scrollbar-color: transparent transparent }').declarations, {
+      scrollbarsHidden: true,
+    });
+    assert.deepEqual(compiled('.a { scrollbar-color: auto }').declarations, {
+      scrollbarsHidden: false,
+    });
+    const { declarations, warnings } = compiled('.a { scrollbar-color: transparent red }');
+    assert.equal(declarations, undefined);
+    assert.match(warnings[0]!, /transparent transparent/);
   });
 
   it('drops ::-webkit-scrollbar, naming scrollbar-width', () => {

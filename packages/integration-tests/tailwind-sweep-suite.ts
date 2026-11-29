@@ -765,6 +765,7 @@ const COMPONENT_PROPS = new Set([
   'desktopCursor',
   'scrollbarWidth',
   'scrollbarGutter',
+  'scrollbarsHidden',
 ]);
 
 /**
