@@ -9,7 +9,7 @@
 import { Component, signal, ViewContainerRef, viewChild } from '@angular/core';
 import { Text, View } from '@ng-native/components';
 import { getFabricUIManager } from '@ng-native/fabric';
-import { mount, type MountResult } from '@ng-native/platform';
+import { mount, watchSurface, type MountResult } from '@ng-native/platform';
 import { record } from './recorder.ts';
 import { setHarness } from './harness.ts';
 import { hashes, modules } from './loader.ts';
@@ -80,10 +80,12 @@ export function startDeviceTests(options: DeviceTestsOptions = {}): void {
   let latest: number | string;
   AppRegistry.registerRunnable('main', ({ rootTag }) => {
     latest = rootTag;
+    const surface = watchSurface(Number(rootTag));
     const start = (failure: Error | null) => {
-      // A later surface replaced this one while beforeMount was pending, as when Android recreates
-      // the activity. This one has stopped or is about to, which an app mounted now may never hear.
-      if (rootTag !== latest) return;
+      // While beforeMount was pending, this surface stopped, which an app mounted now would never
+      // hear, or a later one started: Android starts a recreated activity's before it stops this
+      // one, and only one host can serve Vitest.
+      if (surface.stopped || rootTag !== latest) return;
       if (failure) console.error(failure);
       const recorder = record(getFabricUIManager());
       const app = mount(

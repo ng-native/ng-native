@@ -39,11 +39,23 @@ A face is declared in CSS, collected at build time, and registered before the ap
 ```
 
 ```ts
+import { AppRegistry } from 'react-native';
 import { loadFonts } from '@ng-native/expo/fonts';
+import { getFabricUIManager, styleSheetOf } from '@ng-native/fabric';
+import { mount, watchSurface } from '@ng-native/platform';
+import { App } from './app/app.ts';
+import { GlobalStyles } from './app/global-styles.ts';
 
-await loadFonts(styleSheetOf(GlobalStyles));
-mount(rootTag, App, getFabricUIManager(), { globalStyles: styleSheetOf(GlobalStyles) });
+AppRegistry.registerRunnable('main', async ({ rootTag }) => {
+  const surface = watchSurface(Number(rootTag));
+  await loadFonts(styleSheetOf(GlobalStyles));
+  if (surface.stopped) return;
+  mount(Number(rootTag), App, getFabricUIManager(), { globalStyles: styleSheetOf(GlobalStyles) });
+});
 ```
+
+`watchSurface()` is for the wait: see
+[Waiting before `mount()`](/packages/platform/bootstrapping#waiting-before-mount).
 
 `font-family: Inter` then means what it says: the `url()` becomes a `require` at build time, so
 the bundler ships the file - a plain path would be a font that is simply missing on the device,
@@ -212,12 +224,18 @@ app that should still start mounts after the promise settles either way and draw
 the fallback face:
 
 ```ts
-AppRegistry.registerRunnable('main', ({ rootTag }) => {
-  void loadFonts(styleSheetOf(GlobalStyles))
-    .catch((error: unknown) => console.error(error))
-    .then(() =>
-      mount(rootTag, App, getFabricUIManager(), { globalStyles: styleSheetOf(GlobalStyles) }),
-    );
+import { AppRegistry } from 'react-native';
+import { loadFonts } from '@ng-native/expo/fonts';
+import { getFabricUIManager, styleSheetOf } from '@ng-native/fabric';
+import { mount, watchSurface } from '@ng-native/platform';
+import { App } from './app/app.ts';
+import { GlobalStyles } from './app/global-styles.ts';
+
+AppRegistry.registerRunnable('main', async ({ rootTag }) => {
+  const surface = watchSurface(Number(rootTag));
+  await loadFonts(styleSheetOf(GlobalStyles)).catch((error: unknown) => console.error(error));
+  if (surface.stopped) return;
+  mount(Number(rootTag), App, getFabricUIManager(), { globalStyles: styleSheetOf(GlobalStyles) });
 });
 ```
 

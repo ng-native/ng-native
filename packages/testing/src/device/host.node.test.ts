@@ -13,7 +13,7 @@ interface Poll {
 }
 
 const globals = globalThis as unknown as Record<string, unknown>;
-const saved = ['require', 'fetch', 'nativeFabricUIManager', '__r'] as const;
+const saved = ['require', 'fetch', 'nativeFabricUIManager', '__r', 'RN$stopSurface'] as const;
 const consoleError = console.error;
 let restore: Record<string, unknown> = {};
 let runnable: Runnable | undefined;
@@ -194,6 +194,39 @@ describe('the device test host', () => {
       assert.ok(roots.length > 0 && roots.every((root) => root === 11), `drew on ${roots}`);
       const host = mounted[0]?.applicationRef.components[0]?.instance as { status(): string };
       assert.equal(host.status(), 'Waiting for Vitest');
+    });
+  }
+
+  for (const ends of ['resolves', 'rejects'] as const) {
+    it(`does not mount on a surface that stopped, with none after it, when beforeMount ${ends}`, async () => {
+      const logged: unknown[] = [];
+      console.error = (...args: unknown[]) => logged.push(...args);
+      const stopped: number[] = [];
+      globals['RN$stopSurface'] = (id: number) => stopped.push(id);
+      const pending: { resolve(): void; reject(error: Error): void }[] = [];
+      startDeviceTests({
+        url: 'http://pool.test',
+        beforeMount: () =>
+          new Promise<void>((resolve, reject) => pending.push({ resolve, reject })),
+        onMount: (app) => mounted.push(app),
+      });
+      runnable?.({ rootTag: 1 });
+      await until(() => pending.length === 1);
+      (globals['RN$stopSurface'] as (id: number) => void)(1);
+      if (ends === 'resolves') pending[0]?.resolve();
+      else pending[0]?.reject(new Error('too late'));
+      await new Promise((done) => setTimeout(done, 50));
+      assert.equal(mounted.length, 0, 'mounted on the stopped surface');
+      assert.equal(polls.length, 0, 'polled for the stopped surface');
+      assert.deepEqual(logged, []);
+      assert.deepEqual(stopped, [1]);
+
+      // Started again with the same root tag, it mounts for that start alone.
+      runnable?.({ rootTag: 1 });
+      await until(() => pending.length === 2);
+      pending[1]?.resolve();
+      await until(() => polls.length > 0);
+      assert.equal(mounted.length, 1);
     });
   }
 
