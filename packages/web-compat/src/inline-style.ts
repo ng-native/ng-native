@@ -28,6 +28,10 @@ const PAIRS: Record<string, readonly [string, string]> = {
   insetBlock: ['insetBlockStart', 'insetBlockEnd'],
 };
 
+/** The props a property is bound as, each as its whole value: an inset's, or the one of its name. */
+export const boundProps = (key: string): readonly string[] =>
+  (PAIRS[key] ?? [key]).map((name) => SIDES[name]?.[0] ?? name);
+
 /** `calc(30% + 4px)`, the one sum of a percentage and a length a layout here can be given. */
 const PERCENT_AND_LENGTH = /^calc\(\s*(-?[\d.]+%)\s*([+-])\s*(-?[\d.]+)px\s*\)$/;
 
