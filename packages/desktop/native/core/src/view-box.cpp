@@ -731,6 +731,8 @@ ViewBox viewBox(const ViewProps &props, const LayoutMetrics &layout) {
       metrics.borderStyles.left == BorderStyle::Solid && circular &&
       (widths.left == 0 || clips || (borderColor && (*borderColor >> 24) == 0));
   box.cornerRadius = circular ? radii.topLeft.x : 0;
+  box.continuousCorners = box.cornerRadius > 0 && metrics.borderCurves.isUniform() &&
+      metrics.borderCurves.topLeft == BorderCurve::Continuous;
   if (box.layerDrawn) {
     box.background = argbOf(props.backgroundColor);
     box.borderWidth = widths.left;

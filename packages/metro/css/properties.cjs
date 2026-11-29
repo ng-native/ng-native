@@ -2112,6 +2112,7 @@ const TRANSLATORS = new Map([
   ['cursor', cursor],
   ['scrollbar-width', scrollbarWidth],
   ['scrollbar-gutter', scrollbarGutter],
+  ['corner-shape', cornerShape],
   ['font-weight', fontWeight],
 ]);
 
@@ -2195,6 +2196,20 @@ function scrollbarWidth(property, value, out) {
   out.scrollbarWidth = word;
   out.showsVerticalScrollIndicator = word !== 'none';
   out.showsHorizontalScrollIndicator = word !== 'none';
+}
+
+/**
+ * `corner-shape`, as React Native's `borderCurve`: `squircle` is the continuous corner Apple's
+ * systems draw, `round` the circular one. Nothing draws the other shapes, a bevel or a notch.
+ */
+function cornerShape(property, value, out) {
+  const word = typeof value === 'string' ? value : keyword(value, property);
+  if (word !== 'round' && word !== 'squircle') {
+    throw new CssUnsupported(
+      `${property}: ${word} is not supported. Native has round and squircle.`,
+    );
+  }
+  out.borderCurve = word === 'squircle' ? 'continuous' : 'circular';
 }
 
 /** `scrollbar-gutter`, for a desktop host, which keeps the room for a scroll bar with `stable`. */

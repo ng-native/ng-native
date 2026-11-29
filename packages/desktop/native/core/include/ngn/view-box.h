@@ -146,6 +146,9 @@ struct ViewBox {
   // The layer's cornerRadius, which also clips a view that clips its overflow, when every corner
   // has the same radius; 0 when they differ.
   double cornerRadius{0};
+  // `corner-shape: squircle` (`borderCurve: continuous`) on such a radius: the layer's corners take
+  // the system's continuous curve where it has one. What drawViewBox draws stays circular.
+  bool continuousCorners{false};
   // Whether drawViewBox draws anything: the background and border when the layer does not, and
   // background images.
   bool drawn{false};

@@ -770,6 +770,7 @@ static BOOL focusFromKeyboard() {
   auto box = ngn::viewBox(*viewProps, _layout);
   layer.backgroundColor = box.background ? cgColor(*box.background) : nil;
   layer.cornerRadius = box.cornerRadius;
+  layer.cornerCurve = box.continuousCorners ? kCACornerCurveContinuous : kCACornerCurveCircular;
   layer.borderWidth = box.borderWidth;
   layer.borderColor = box.borderColor ? cgColor(*box.borderColor) : nil;
   layer.masksToBounds = viewProps->yogaStyle.overflow() != facebook::yoga::Overflow::Visible;
