@@ -656,6 +656,10 @@ void WinuiBackend::makeControl(ViewData &d) {
       toggle.OnContent(nullptr);
       toggle.OffContent(nullptr);
       toggle.MinWidth(0);
+      // Nor the space the template leaves above and below the track, which is all the control
+      // measurer counts: with it the track would be pushed down and cut off.
+      toggle.Resources().Insert(winrt::box_value(L"ToggleSwitchPreContentMargin"), winrt::box_value(0.0));
+      toggle.Resources().Insert(winrt::box_value(L"ToggleSwitchPostContentMargin"), winrt::box_value(0.0));
       toggle.Toggled([this, tag, send](auto &&, auto &&) {
         auto *v = data(tag);
         if (v && v->control) {
