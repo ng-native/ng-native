@@ -108,6 +108,35 @@ describe('codegen-library.sh', () => {
     }
   });
 
+  it("runs again when a local library's spec changes under the same version, and not for an installed one", () => {
+    const cache = path.join(root, 'cache-specs');
+    const addProp = (lib: string) => {
+      const spec = path.join(lib, 'src', 'FakeDetectorNativeComponent.ts');
+      writeFileSync(
+        spec,
+        readFileSync(spec, 'utf8').replace(
+          'extends ViewProps {}',
+          'extends ViewProps { label?: string }',
+        ),
+      );
+    };
+    for (const args of [[], ['--modules']]) {
+      const local = library('local-lib', ['common/cpp']);
+      const first = codegen(cache, local, ...args);
+      assert.equal(codegen(cache, local, ...args), first, args.join(' '));
+      addProp(local);
+      const second = codegen(cache, local, ...args);
+      assert.notEqual(second, first, args.join(' '));
+      const props = path.join(second, 'codegen/react/renderer/components/fakelib/Props.h');
+      assert.match(readFileSync(props, 'utf8'), /label/);
+
+      const installed = library('node_modules/installed-lib', ['common/cpp']);
+      const kept = codegen(cache, installed, ...args);
+      addProp(installed);
+      assert.equal(codegen(cache, installed, ...args), kept, args.join(' '));
+    }
+  });
+
   it('does the same for a library built by a recipe of its own', () => {
     const cache = path.join(root, 'cache-recipe');
     const recipe = (version: string) => {
