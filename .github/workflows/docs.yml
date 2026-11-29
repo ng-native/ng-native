@@ -2,10 +2,11 @@ name: Docs
 
 # The documentation site on Cloudflare Pages. Production is what was last released: release.yml
 # calls this with the release tag, so the site never documents code that is not on npm yet.
-# A pull request that changes the site, an example or the workspace's setup gets a preview linked
-# from an updated comment. One that changes packages alone gets one with the `docs-preview` label,
-# as it is added and on each push after that. ci.yml builds the site on main, there rather than here
-# so that a push never cancels a deployment. Run it by hand on main to deploy a documentation fix
+# A ready pull request that changes the site, an example or the workspace's setup gets a preview
+# linked from an updated comment. One that changes packages alone gets one with the `docs-preview`
+# label, as it is added and on each push after that. Either way, a pull request from a fork or from
+# Dependabot only has its site built (see the deploy step). ci.yml builds the site on main, there
+# rather than here so that a push never cancels a deployment. Run it by hand on main to deploy a documentation fix
 # before the next release, or supply a tag to redeploy a released version.
 on:
   pull_request:
