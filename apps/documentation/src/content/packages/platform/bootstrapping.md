@@ -86,6 +86,33 @@ text keeps the size it was first measured at, and its glyphs are clipped once th
 the template does: Android destroys the app when it recreates the activity, after mounting a new
 one, and the old app's watch would otherwise keep running.
 
+## Waiting before `mount()`
+
+`mount()` destroys the app when Fabric stops the surface it is mounted on, as it does with the old
+surface when Android recreates the activity. A surface that stops before `mount()` is called is not
+noticed, so an app mounted on it afterwards keeps running with nothing on screen. A runnable that
+waits for something first, such as [`loadFonts()`](/packages/expo/fonts), watches the surface with
+`watchSurface()` before it waits, and does not mount when the surface has stopped:
+
+```ts
+import { mount, watchSurface } from '@ng-native/platform';
+
+AppRegistry.registerRunnable('main', async ({ rootTag }) => {
+  const surface = watchSurface(Number(rootTag));
+  await loadFonts(styleSheetOf(GlobalStyles));
+  if (surface.stopped) return;
+  mount(Number(rootTag), App, getFabricUIManager(), { globalStyles: styleSheetOf(GlobalStyles) });
+});
+```
+
+Call it in each run of the runnable, not once for the app: React Native can start a stopped surface
+again with the same root tag, and `stopped` is about the start it was called in. A runnable that
+calls `mount()` at once does not need it.
+
+React Native's renderer replaces the function Fabric calls when a surface stops. When it is first
+loaded during the wait, a stop after that is not seen until something calls `watchSurface()` or
+`mount()` again. A surface `mount()` was called on has the same limit.
+
 ## What is in the injector
 
 `mount` builds an `EnvironmentInjector` parented to the platform injector (via Angular's

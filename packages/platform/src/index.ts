@@ -10,3 +10,4 @@ export {
   type RendererExtension,
 } from './adapter.ts';
 export { PLATFORM_NATIVE_ID, isPlatformNative } from './platform-id.ts';
+export { watchSurface, type WatchedSurface } from './surface-stop.ts';

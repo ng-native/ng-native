@@ -30,12 +30,36 @@ export function onSurfaceStop(rootTag: number, stop: () => void): () => void {
   return () => void callbacks.delete(stop);
 }
 
+/** One start of a surface, as `watchSurface()` follows it. */
+export interface WatchedSurface {
+  /** Whether the surface has stopped since it was watched. */
+  readonly stopped: boolean;
+}
+
+/**
+ * Watch the surface a runnable was started on, for a runnable that waits for something before it
+ * calls `mount()`. Call it before the wait, and do not mount when `stopped` is true after it:
+ * Fabric has stopped the surface already, so an app mounted on it would not hear of that stop.
+ *
+ * It follows this start alone. React Native can start a stopped surface again with the same root
+ * tag, which runs the runnable again, and that run watches for itself.
+ */
+export function watchSurface(rootTag: number): WatchedSurface {
+  let stopped = false;
+  onSurfaceStop(rootTag, () => (stopped = true));
+  return {
+    get stopped() {
+      return stopped;
+    },
+  };
+}
+
 function installSurfaceStop(): void {
   if (installed && scope.RN$stopSurface === installed) return;
   const next = scope.RN$stopSurface;
   installed = (surfaceId) => {
     const callbacks = stops.get(surfaceId);
-    // A stopped surface is not started again: its id is not reused.
+    // React Native can start the surface again, with the same id: what is on it then adds its own.
     stops.delete(surfaceId);
     // Every app on the surface goes, and the wrapped function runs, whatever one of them throws;
     // the first thing thrown is thrown after, as it would have been from the function alone.
