@@ -8,6 +8,7 @@
 #include "app-windows.h"
 #include "media.h"
 #include "printing.h"
+#include "edit-commands.h"
 #include "menus.h"
 #include "services.h"
 #include "control-measurer.h"
@@ -51,7 +52,6 @@
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.h>
@@ -634,26 +634,6 @@ void logStartup(const std::string &line) {
   }
 }
 
-// Edit's command for the text box that has the focus in `window`, if one has. Whether it took it.
-bool editText(ngn::MenuCommand command, const xaml::Window &window) {
-  auto content = window.Content();
-  auto root = content ? content.XamlRoot() : nullptr;
-  auto box = root ? xaml::Input::FocusManager::GetFocusedElement(root).try_as<controls::TextBox>() : nullptr;
-  if (!box) {
-    return false;
-  }
-  switch (command) {
-    case ngn::MenuCommand::Undo: box.Undo(); return true;
-    case ngn::MenuCommand::Redo: box.Redo(); return true;
-    case ngn::MenuCommand::Cut: box.CutSelectionToClipboard(); return true;
-    case ngn::MenuCommand::Copy: box.CopySelectionToClipboard(); return true;
-    case ngn::MenuCommand::Paste: box.PasteFromClipboard(); return true;
-    case ngn::MenuCommand::SelectAll: box.SelectAll(); return true;
-    case ngn::MenuCommand::Delete: box.SelectedText(L""); return true;
-    default: return false;
-  }
-}
-
 // A menu item chosen in a window: the OS's own commands here, the rest the app's (MenuHost::choose),
 // as the GTK host's runMenuItem does.
 void runMenuItem(const ngn::MenuItem &item, SurfaceId surface) {
@@ -684,7 +664,7 @@ void runMenuItem(const ngn::MenuItem &item, SurfaceId surface) {
       return;
     default: break;
   }
-  if (window && editText(item.command, window)) {
+  if (window && window.Content() && ngn::winui::editText(item.command, window.Content().XamlRoot())) {
     return;
   }
   // Undo and Redo are a focused text box's own, else the app's, as on macOS.
@@ -750,6 +730,7 @@ struct App : xaml::ApplicationT<App, xaml::Markup::IXamlMetadataProvider> {
 
   void launch() {
     Resources().MergedDictionaries().Append(controls::XamlControlsResources());
+    ngn::winui::watchEditing();
     gUiSettings = winrt::Windows::UI::ViewManagement::UISettings();
     // A change of the text size comes on a thread of its own: the surface lays out again on the UI
     // thread at the new scale.

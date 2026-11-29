@@ -27,6 +27,7 @@ add_library(ngn_winui OBJECT
     notifications.cpp
     tray-icons.cpp
     undo-manager.cpp
+    edit-commands.cpp
     drawn-icon.cpp
     taskbar-badge.cpp
     window-frames.cpp

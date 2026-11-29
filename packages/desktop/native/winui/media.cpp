@@ -6,9 +6,10 @@
 #include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.System.Threading.h>
 
-#include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -16,7 +17,6 @@
 namespace ngn::winui {
 
 namespace {
-
 
 namespace playback = winrt::Windows::Media::Playback;
 using winrt::Windows::System::Threading::ThreadPoolTimer;
@@ -31,8 +31,9 @@ winrt::Windows::Foundation::TimeSpan spanOf(double seconds) {
 
 // One MediaPlayer and its source, for a track or a video player. Its events come on Windows'
 // threads; each load's handlers carry that load's generation, and do nothing once another load or
-// the session's end has passed it.
-class Session {
+// the session's end has passed it. Taking a handler off does not wait for one already running, so
+// each holds the session while it runs, and its owner ends it with close().
+class Session : public std::enable_shared_from_this<Session> {
  public:
   enum class Change { State, Time, Ended };
   using Changed = std::function<void(Change)>;
@@ -42,11 +43,12 @@ class Session {
     player_.CommandManager().IsEnabled(false);
   }
 
-  ~Session() {
+  void close() {
     {
       std::lock_guard lock(mutex_);
       ++generation_;
       changed_ = nullptr;
+      seeks_.clear();
       stopTicks();
     }
     // Outside the lock: the player may raise its events on this thread as it goes.
@@ -65,6 +67,7 @@ class Session {
   // `ticks`: what the interval timer sends while the position moves.
   void load(const std::optional<std::string> &uri, Changed changed, Change ticks) {
     uint64_t generation = 0;
+    std::vector<std::function<void()>> seeks;
     {
       std::lock_guard lock(mutex_);
       generation = ++generation_;
@@ -72,7 +75,15 @@ class Session {
       changed_ = std::move(changed);
       ticks_ = ticks;
       state_ = {};
-      seeks_.clear();
+      seeks.swap(seeks_);
+    }
+    // The old source's seeks are over, so whoever waits for one hears so, off this thread as send does.
+    if (!seeks.empty()) {
+      winrt::Windows::System::Threading::ThreadPool::RunAsync([seeks = std::move(seeks)](auto &&) {
+        for (const auto &done : seeks) {
+          done();
+        }
+      });
     }
     // Outside the lock: setting the source raises the player's events, on this thread too.
     unhook();
@@ -164,7 +175,11 @@ class Session {
   }
 
   void hook(uint64_t generation) {
-    opened_ = player_.MediaOpened([this, generation](auto &&, auto &&) {
+    opened_ = player_.MediaOpened([this, weak = weak_from_this(), generation](auto &&, auto &&) {
+      auto self = weak.lock();
+      if (!self) {
+        return;
+      }
       {
         std::lock_guard lock(mutex_);
         if (generation != generation_) {
@@ -174,7 +189,11 @@ class Session {
       }
       send(generation, Change::State);
     });
-    failed_ = player_.MediaFailed([this, generation](auto &&, const playback::MediaPlayerFailedEventArgs &args) {
+    failed_ = player_.MediaFailed([this, weak = weak_from_this(), generation](auto &&, const playback::MediaPlayerFailedEventArgs &args) {
+      auto self = weak.lock();
+      if (!self) {
+        return;
+      }
       {
         std::lock_guard lock(mutex_);
         if (generation != generation_) {
@@ -188,9 +207,17 @@ class Session {
       }
       send(generation, Change::State);
     });
-    ended_ = player_.MediaEnded([this, generation](auto &&, auto &&) { send(generation, Change::Ended); });
+    ended_ = player_.MediaEnded([weak = weak_from_this(), generation](auto &&, auto &&) {
+      if (auto self = weak.lock()) {
+        self->send(generation, Change::Ended);
+      }
+    });
     auto session = player_.PlaybackSession();
-    stateChanged_ = session.PlaybackStateChanged([this, generation](const playback::MediaPlaybackSession &s, auto &&) {
+    stateChanged_ = session.PlaybackStateChanged([this, weak = weak_from_this(), generation](const playback::MediaPlaybackSession &s, auto &&) {
+      auto self = weak.lock();
+      if (!self) {
+        return;
+      }
       {
         std::lock_guard lock(mutex_);
         if (generation != generation_) {
@@ -206,7 +233,11 @@ class Session {
       }
       send(generation, Change::State);
     });
-    seeked_ = session.SeekCompleted([this, generation](auto &&, auto &&) {
+    seeked_ = session.SeekCompleted([this, weak = weak_from_this(), generation](auto &&, auto &&) {
+      auto self = weak.lock();
+      if (!self) {
+        return;
+      }
       std::vector<std::function<void()>> done;
       {
         std::lock_guard lock(mutex_);
@@ -239,7 +270,13 @@ class Session {
       return;
     }
     Change ticks = ticks_;
-    timer_ = ThreadPoolTimer::CreatePeriodicTimer([this, generation, ticks](auto &&) { send(generation, ticks); }, spanOf(interval_));
+    timer_ = ThreadPoolTimer::CreatePeriodicTimer(
+        [weak = weak_from_this(), generation, ticks](auto &&) {
+          if (auto self = weak.lock()) {
+            self->send(generation, ticks);
+          }
+        },
+        spanOf(interval_));
   }
 
   void stopTicks() {
@@ -264,14 +301,17 @@ class Session {
 class WindowsTrack final : public AudioTrack {
  public:
   WindowsTrack(const std::string &uri, double interval, std::function<void(AudioOutput::Change)> changed) {
-    session_.setInterval(interval > 0 ? interval : 0.5);
-    session_.load(uri, [changed = std::move(changed)](Session::Change change) {
+    session_->setInterval(interval > 0 ? interval : 0.5);
+    session_->load(uri, [changed = std::move(changed)](Session::Change change) {
       changed(change == Session::Change::Ended ? AudioOutput::Change::Ended : AudioOutput::Change::State);
     }, Session::Change::State);
   }
+  ~WindowsTrack() override {
+    session_->close();
+  }
 
   TrackState state() override {
-    auto video = session_.state();
+    auto video = session_->state();
     TrackState state;
     state.load = video.load == VideoState::Load::Ready    ? TrackState::Load::Ready
                  : video.load == VideoState::Load::Failed ? TrackState::Load::Failed
@@ -284,23 +324,23 @@ class WindowsTrack final : public AudioTrack {
     return state;
   }
   void play(double rate) override {
-    session_.play(rate);
+    session_->play(rate);
   }
   void pause() override {
-    session_.pause();
+    session_->pause();
   }
   void seek(double seconds, std::function<void()> done) override {
-    session_.seek(seconds, std::move(done));
+    session_->seek(seconds, std::move(done));
   }
   void setRate(double rate) override {
-    session_.setRate(rate);
+    session_->setRate(rate);
   }
   void setVolume(double volume) override {
-    session_.setVolume(volume);
+    session_->setVolume(volume);
   }
 
  private:
-  Session session_;
+  std::shared_ptr<Session> session_ = std::make_shared<Session>();
 };
 
 class WindowsAudioOutput final : public AudioOutput {
@@ -318,47 +358,50 @@ class WindowsVideo final : public VideoPlayback {
  public:
   explicit WindowsVideo(int id) : id_(id) {
     std::lock_guard lock(gPlayersMutex);
-    gPlayers.insert_or_assign(id_, session_.player());
+    gPlayers.insert_or_assign(id_, session_->player());
   }
   ~WindowsVideo() override {
-    std::lock_guard lock(gPlayersMutex);
-    gPlayers.erase(id_);
+    {
+      std::lock_guard lock(gPlayersMutex);
+      gPlayers.erase(id_);
+    }
+    session_->close();
   }
 
   void load(const std::optional<std::string> &uri, std::function<void(Change)> changed) override {
-    session_.load(uri, [changed = std::move(changed)](Session::Change change) {
+    session_->load(uri, [changed = std::move(changed)](Session::Change change) {
       changed(change == Session::Change::Ended ? Change::Ended : change == Session::Change::Time ? Change::Time : Change::State);
     }, Session::Change::Time);
   }
   VideoState state() override {
-    return session_.state();
+    return session_->state();
   }
   void play(double rate) override {
-    session_.play(rate);
+    session_->play(rate);
   }
   void pause() override {
-    session_.pause();
+    session_->pause();
   }
   void seek(double seconds, std::function<void()> done) override {
-    session_.seek(seconds, std::move(done));
+    session_->seek(seconds, std::move(done));
   }
   void setRate(double rate) override {
-    session_.setRate(rate);
+    session_->setRate(rate);
   }
   void setVolume(double volume) override {
-    session_.setVolume(volume);
+    session_->setVolume(volume);
   }
   void setMuted(bool muted) override {
-    session_.setMuted(muted);
+    session_->setMuted(muted);
   }
   void setPreservesPitch(bool) override {}
   void setTimeUpdates(double interval) override {
-    session_.setInterval(interval);
+    session_->setInterval(interval);
   }
 
  private:
   int id_;
-  Session session_;
+  std::shared_ptr<Session> session_ = std::make_shared<Session>();
 };
 
 class WindowsVideoOutput final : public VideoOutput {

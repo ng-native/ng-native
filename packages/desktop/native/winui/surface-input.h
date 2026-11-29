@@ -42,6 +42,8 @@ class SurfaceInput {
   // A drag from another app over the surface, or dropped on it: its items read once, as it enters,
   // then each step asks the core whether a view under it takes them.
   winrt::fire_and_forget dragged(winrt::Microsoft::UI::Xaml::DragEventArgs args, bool dropping);
+  // The drag left or was dropped: its items, and any read of them, are forgotten.
+  void endDrag();
   void answerDrag(const winrt::Microsoft::UI::Xaml::DragEventArgs &args, bool dropping);
   PointerInput dragInput(const winrt::Microsoft::UI::Xaml::DragEventArgs &args) const;
 
@@ -57,6 +59,8 @@ class SurfaceInput {
   // The drag's items once read, and whether they are being read.
   std::optional<DragItems> dragItems_;
   bool readingDrag_{false};
+  // Counts the drags that ended, so a read begun in one is not taken for the next.
+  uint64_t drag_{0};
   winrt::event_token dragEnter_{}, dragOver_{}, dragLeave_{}, drop_{};
   // Cleared as the input goes, which a read of a drag's items checks as it comes back.
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

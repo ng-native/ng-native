@@ -328,9 +328,12 @@ std::optional<Tag> SplitViews::splitOf(Tag pane) const {
 void SplitViews::setSourceLists(Tag parent, const std::vector<SourceList> &lists) {
   auto &l = lists_[parent];
   l.lists = lists;
+  // The folds once, over every list the parent has: a list on its own would forget the others'.
+  SourceList all;
   for (const auto &list : lists) {
-    l.folds.setList(list);
+    all.groups.insert(all.groups.end(), list.groups.begin(), list.groups.end());
   }
+  l.folds.setList(all);
   build(parent, l);
   if (lists.empty()) {
     lists_.erase(parent);
@@ -362,7 +365,8 @@ void SplitViews::build(Tag parent, Lists &l) {
   for (const auto &list : l.lists) {
     controls::StackPanel panel;
     for (const auto &group : list.groups) {
-      bool folded = l.folds.folded(group.tag);
+      // Only a titled one folds: an untitled section has no title row to open it again from.
+      bool folded = group.collapsible && !group.title.empty() && l.folds.folded(group.tag);
       if (!group.title.empty()) {
         panel.Children().Append(titleRow(parent, group, folded));
       }
@@ -474,12 +478,15 @@ xaml::FrameworkElement SplitViews::row(Tag parent, Lists &l, const SidebarRow &r
     }
   }
   auto hover = brush(dark ? 0x0affffff : 0x06000000);
-  cell.PointerEntered([cell, hover, selected = r.selected](auto &&, auto &&) {
+  // Through the sender: a handler holding its own row would keep it from ever being freed.
+  cell.PointerEntered([hover, selected = r.selected](const winrt::Windows::Foundation::IInspectable &sender, auto &&) {
     if (!selected) {
-      cell.Background(hover);
+      sender.as<controls::Grid>().Background(hover);
     }
   });
-  cell.PointerExited([cell, resting](auto &&, auto &&) { cell.Background(resting); });
+  cell.PointerExited([resting](const winrt::Windows::Foundation::IInspectable &sender, auto &&) {
+    sender.as<controls::Grid>().Background(resting);
+  });
   Tag tag = r.tag;
   cell.Tapped([this, tag](auto &&, const xaml::Input::TappedRoutedEventArgs &args) {
     if (!args.Handled()) {

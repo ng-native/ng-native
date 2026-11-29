@@ -185,7 +185,7 @@ SurfaceInput::SurfaceInput(
   dragEnter_ = surface_.DragEnter([this](auto &&, const xaml::DragEventArgs &args) { dragged(args, false); });
   dragOver_ = surface_.DragOver([this](auto &&, const xaml::DragEventArgs &args) { dragged(args, false); });
   dragLeave_ = surface_.DragLeave([this](auto &&, auto &&) {
-    dragItems_.reset();
+    endDrag();
     sink_->dragExit(container_);
   });
   drop_ = surface_.Drop([this](auto &&, const xaml::DragEventArgs &args) { dragged(args, true); });
@@ -212,11 +212,15 @@ winrt::fire_and_forget SurfaceInput::dragged(xaml::DragEventArgs args, bool drop
     co_return;
   }
   if (readingDrag_) {
-    // Its items are still being read: nothing is taken yet.
+    // Its items are still being read: nothing is taken yet, and a drop now ends the drag untaken.
     args.AcceptedOperation(transfer::DataPackageOperation::None);
+    if (dropping) {
+      endDrag();
+    }
     co_return;
   }
   readingDrag_ = true;
+  uint64_t drag = drag_;
   auto alive = alive_;
   auto deferral = args.GetDeferral();
   std::vector<std::string> urls;
@@ -239,12 +243,21 @@ winrt::fire_and_forget SurfaceInput::dragged(xaml::DragEventArgs args, bool drop
   } catch (const winrt::hresult_error &) {
     // What could not be read is left out.
   }
-  if (*alive) {
+  // Unless the drag left, or the surface went, while its items were read: they are not the next one's.
+  if (*alive && drag == drag_) {
     readingDrag_ = false;
     dragItems_ = dragItems(urls, text);
     answerDrag(args, dropping);
+  } else {
+    args.AcceptedOperation(transfer::DataPackageOperation::None);
   }
   deferral.Complete();
+}
+
+void SurfaceInput::endDrag() {
+  ++drag_;
+  readingDrag_ = false;
+  dragItems_.reset();
 }
 
 void SurfaceInput::answerDrag(const xaml::DragEventArgs &args, bool dropping) {
@@ -253,7 +266,7 @@ void SurfaceInput::answerDrag(const xaml::DragEventArgs &args, bool dropping) {
   bool taken = dropping ? sink_->drop(in, *dragItems_) : sink_->dragOver(in, *dragItems_);
   args.AcceptedOperation(taken ? transfer::DataPackageOperation::Copy : transfer::DataPackageOperation::None);
   if (dropping) {
-    dragItems_.reset();
+    endDrag();
   }
 }
 
