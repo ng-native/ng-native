@@ -757,8 +757,10 @@ void applyControlProps(ViewData &view) {
   const std::string *label = p->accessibilityLabel.empty() && c->kind == ControlKind::Button && !p->svgIcon.empty()
       ? &p->title
       : &p->accessibilityLabel;
+  // Its hint, else the view's tooltip, as a plain view is described (gtk-backend.cpp describe).
+  const std::string *description = p->accessibilityHint.empty() ? &view.desktop.tooltip : &p->accessibilityHint;
   for (auto [property, text] : {std::pair{GTK_ACCESSIBLE_PROPERTY_LABEL, label},
-                                std::pair{GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, &p->accessibilityHint}}) {
+                                std::pair{GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, description}}) {
     if (!text->empty()) {
       gtk_accessible_update_property(GTK_ACCESSIBLE(w), property, text->c_str(), -1);
     } else {

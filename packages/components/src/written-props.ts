@@ -197,6 +197,7 @@ export const WRITTEN_PROPS: readonly string[] = [
   'title',
   'titleColor',
   'toggleButton',
+  'tooltip',
   'trackColorForFalse',
   'trackColorForTrue',
   'trackTintColor',

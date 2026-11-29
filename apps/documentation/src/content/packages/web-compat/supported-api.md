@@ -52,6 +52,10 @@ last app has gone, as Angular never gives one back.
   `type`, the ARIA properties and the rest. `isContentEditable` is read from `contenteditable` on
   the element or the nearest element above it with a value other than `inherit` or one HTML does
   not define, and a text field answers `false`.
+- A `<progress>` is filled to its value: the bar a stylesheet styles as `::-webkit-progress-value`
+  or `::-moz-progress-bar` is a box in the element, as wide a share of it as `value` is of `max`,
+  and with no value the element is `:indeterminate`. `value`, `max` and `position` read and write
+  as a browser's do.
 - A table's rows and cells, laid out in columns: a cell is as wide as the columns it is across
   (`colspan`), one down several rows (`rowspan`) is drawn over them, and the columns share the
   table's width by what their cells hold or by the widths the cells say. `table-layout: fixed`
@@ -59,6 +63,17 @@ last app has gone, as Angular never gives one back.
 - The element interfaces, `HTMLInputElement` and the rest, for `instanceof`.
 - The HTML elements a library writes that the engine has no view for, a `<button>` or a
   `<table>`, are views. A `<button>` and an `<a>` have their roles.
+- Words and the inline boxes beside them, a link with an icon in a sentence, are one paragraph
+  that wraps as a browser's does: the boxes sit on its lines among the words, on their baseline,
+  and a text element with no padding, border, margin or size is a span of it. That is so in a
+  `<p>`, for words beside a box among a block's other blocks, and for words written straight
+  into a `<pre>` or a block in one. In any other block that holds only words and boxes, each
+  word is a paragraph of its own in a line that wraps. A box with a margin is not
+  among the words: the block is a line of boxes that wraps, with each run of words beside the box
+  a paragraph of its own. A span that is an inline-block clipping what it holds, a line cut short
+  with an ellipsis, is a box among the words. A component with no selector in a directory given
+  as `sources` is hosted by `ng-browser-component`, which is inline as a browser has
+  `ng-component`. One with no selector anywhere else keeps the `ng-component` of a native view.
 
 Gaps: the element interfaces answer `instanceof` only. They have no prototype a member can be
 added to, and no `new`. A comment before or after an HTML document's `<html>` is left out.
@@ -158,7 +173,10 @@ Gaps:
 - Stand-ins for what a library asks of the window: `localStorage` and `sessionStorage` held in
   memory for as long as the app is up and empty at the start of the next, `getSelection()` on the
   window and the document with nothing selected, `open()` returning `null`, and a `ShadowRoot`
-  that nothing is an instance of. A global the runtime already has is left alone.
+  that nothing is an instance of. `Intl.NumberFormat`'s `formatToParts`, for a number mask that
+  reads where a locale groups digits: added where the runtime has none, as Hermes on iOS has
+  none, and wrapped where the runtime's own refuses a `BigInt`, as Hermes's on Android does, to
+  format it as a number. Any other global the runtime already has is left alone.
 
 Gaps: `ResizeObserver` has no `device-pixel-content-box`, `matchMedia` does not read
 `resolution` or `-webkit-device-pixel-ratio`, and `scrollIntoView` reads no `scroll-margin` or
@@ -167,7 +185,8 @@ with no margins and no heading sizes. A table's columns are worked out again whe
 cell is put in or taken out or a span changes, and not when what a cell holds changes;
 `border-collapse`, `border-spacing` and `caption-side` are not read. The window does not
 scroll. Nothing kept in `localStorage` outlives the app, and nothing can be selected.
-An inline element over two lines is one box around both, where a browser has two.
+An inline element over two lines is one box around both, where a browser has two, and a box
+among a paragraph's words stays whole on one line: its own words do not wrap with the paragraph's.
 A table's `clientTop` and `clientLeft` are its border's width with `border-collapse: collapse`
 too, where Chrome answers half of it. A table whose overflow is `scroll` or `auto` scrolls, where
 Chrome draws it as `visible`; an `IntersectionObserver` sees it as Chrome does.
@@ -266,7 +285,9 @@ sight as a drag does, shows the move late. One in a line of inline boxes moves a
   `input` or `change`. Of two options of one value, the one chosen by place, by a press or by
   `selected` is the one it keeps.
 - `checked` is the state a click, a script or a binding sets, and a radio checked unchecks the rest
-  of its group.
+  of its group. A library's stylesheet matches `:checked` by that state and `:indeterminate` by
+  the `indeterminate` a script sets, each as it changes. A form reset puts `checked` back to the
+  `checked` attribute and clears `indeterminate`.
 - A control has `validity`, `willValidate`, `validationMessage`, `checkValidity()`,
   `reportValidity()` and `setCustomValidity()`, and `:valid`, `:invalid`, `:in-range`,
   `:out-of-range`, `:placeholder-shown`, `:checked`, `:indeterminate` and `:default` match.
@@ -320,15 +341,41 @@ a page written right to left too, and a date's or a time's `valueAsNumber` is `N
   touch events and not for a touch a listener cancels, as a phone's browser sends the mouse events
   of a tap: a chart shows a series' tooltip. The mouse stays there as the finger lifts, and goes
   `mouseout` and `mouseleave` when a finger comes down on another shape or anywhere else.
+- A box with a `mask-image` of one SVG in a library's stylesheet, as Taiga UI and Iconify write
+  an icon, is drawn as that SVG in the colour the box would paint: every paint of the drawing is
+  that colour at the paint's own alpha, which is what a browser shows of a mask over a box of one
+  colour, and the box paints no background of its own. A `url()` to a `data:` URL is read where
+  it is, and any other is fetched against the page's address, once for all the boxes that name
+  it, and again for a box named later where that fetch failed. The drawing is under what the box
+  holds, cut to the box, and is no child of it to a script. It is sized and placed as
+  the mask's first layer is (see [Supported CSS](/packages/fabric/supported-css)), and follows the
+  colour, the size and the image changing. A line width in `vw` or `vh` is of the mask's size,
+  and one with `vector-effect: non-scaling-stroke` is drawn that wide whatever the drawing is
+  scaled to. A box whose mask image cannot be fetched paints no background of its own.
 
-Gaps: without react-native-svg's native views a drawing shows nothing, as an icon does. A
-stylesheet's attribute selector does not match a drawing's attributes: `svg[width="16"]` matches
-nothing. A marker is drawn from the `marker-start`, `marker-mid` and `marker-end` attributes, not
-from a style. A filter draws its drop shadow and its blur; each other step passes on what it
-is given. A paint written as `var()` is not followed to its token. `getBBox` does not follow a
-rotation or a skew, and a curve's box includes its handles. A path native finds no touch on is
-not found by its box, and the mouse a touch is goes over a drawing's shapes only, not over other
-elements.
+- A box with a background of one `url()` in a library's stylesheet, `background:
+url('/wallpaper.jpg') center / cover`, is drawn as the platform's image under what the box
+  holds, its address resolved against the page's as an `<img>`'s is. It fills the box as
+  `cover`, `contain` or a size of `100% 100%` says, repeats an image of its own size, or shows one
+  of its own size alone in the middle with `no-repeat`, scaled down to fit where it is larger than
+  the box. It follows the image changing, and goes with the background, a later
+  `background-image: none` included.
+
+Gaps: without react-native-svg's native views a drawing shows nothing, as an icon does. A background
+image is not placed by `background-position`, sized in points, repeated on one axis alone or
+where it is `contain`ed, or fitted or spaced by `round` and `space`, which repeat it as `repeat`
+does, each said with a warning in development, its corners are not cut
+to the box's, and a `url()` among other background layers is dropped with a warning. A mask is drawn
+in one colour: a gradient under it, or one a shape of the SVG fills with, is drawn as the box's
+colour or the gradient's own, a background image under it is not drawn, which is said once, and a
+mask of a gradient is not drawn. Where a box's size is not in points, the mask's size its lines are
+worked out from is the box's last layout. A stylesheet's attribute selector does not match a
+drawing's attributes: `svg[width="16"]` matches nothing. A marker is drawn from the `marker-start`,
+`marker-mid` and `marker-end` attributes, not from a style. A filter draws its drop shadow and its
+blur; each other step passes on what it is given. A paint written as `var()` is not followed to its
+token. `getBBox` does not follow a rotation or a skew, and a curve's box includes its handles. A
+path native finds no touch on is not found by its box, and the mouse a touch is goes over a
+drawing's shapes only, not over other elements.
 
 ## Images
 

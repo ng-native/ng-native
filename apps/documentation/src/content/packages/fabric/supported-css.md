@@ -78,7 +78,8 @@ included.
 pseudo-classes are unsupported too: a native control keeps that state in its component's inputs,
 where no selector can see it. Bind an attribute from the same signal (`[attr.data-checked]`) and
 select on that. A [sheet read as a browser reads it](#a-sheet-read-as-a-browser-reads-it) reads
-`:checked`, `:indeterminate` and `:enabled` from the element's own props.
+`:checked`, `:indeterminate` and `:enabled` from the element's own props, and `:checked`,
+`:indeterminate` and `:placeholder-shown` from a control's state instead where a package keeps one.
 
 `:has()` styles a node by what is beneath it, or after it. Its argument is any relative
 selector: a descendant (`.card:has(.action)`), a child (`.card:has(> img)`), a longer selector
@@ -131,7 +132,9 @@ color optional. A radial gradient with tokens in its stops takes its shape, size
 keywords and positions (`circle closest-side at 50% 18%`), not an explicit radius; a position
 can be a token too (`at var(--x) 30%`), with a fallback after its name. `background-image` takes
 gradients only - a `url()` in `background-image` is dropped, because there is no image loader
-behind that prop; put an image in an `<image>` element instead. `background-image: var(--g)` draws
+behind that prop; put an image in an `<image>` element instead. In a library's stylesheet read by
+[`@ng-native/web-compat`](/packages/web-compat), a background of one `url()` is kept for that
+package, which draws it as an image under what the box holds. `background-image: var(--g)` draws
 the gradients its token holds, in a stylesheet's token, one set on an element or a fallback. A
 token of `none`, one with a color in it, `linear-gradient(...), red`, or one that holds no image
 leaves no image, as in a browser, where such a value is invalid.
@@ -688,11 +691,18 @@ clamped into it, and a `font-weight` outside 1 to 1000 is dropped.
 
 `calc()` may add one viewport or font-relative length to absolute ones
 (`calc(1.375rem + 1.5vw)`), which is settled on device. `min()`, `max()` and `clamp()` fold when
-every argument is absolute. A `calc()` may have any number of tokens in it, with numbers and
-absolute lengths, `+ - * /` and brackets: `calc((var(--end) - var(--start)) * 1px)` is worked
-out on device, where a token that is a length counts in points and a bare number multiplies. A
-percentage, an em or a viewport unit beside a token is dropped, since it needs layout the device
-does not do there, except a percentage added to a token for the properties below.
+every argument is absolute. A `calc()`, `min()`, `max()` or `clamp()` may have any number of
+tokens in it, with numbers and absolute lengths, `+ - * /` and brackets:
+`calc((var(--end) - var(--start)) * 1px)` is worked out on device, where a token that is a length
+counts in points and a bare number multiplies, and so is a custom property that holds one,
+`--zoom: clamp(0, var(--scale), 1)`. A token holding a length in em or a viewport unit counts as
+that unit, worked out where the sum is used: `calc((var(--height) - var(--line)) / 2)` with
+`--line: 1.4em` is half of the height less 1.4 times the font size there. One such unit can be in
+a sum, multiplied or divided by a number, and not compared in `min()` or `max()`; a sum with two,
+an em and a vw, is dropped, with a warning at build time where both are written in it. An em or a
+viewport unit written beside a token counts the same way. A percentage written beside a token is
+dropped, since it needs layout the device does not do there, except a percentage added to a token
+for the properties below.
 
 `calc()` may also add a length to a percentage, `calc(100% - 2rem)`, for a box's `width` and
 `height`, their minimums and maximums, its insets, its margins and its padding: Tailwind's
@@ -773,6 +783,23 @@ write another way:
   native view is sent it, and without that package nothing is drawn of it. A band with an edge
   that is a length or a token, and any other polygon, is dropped with a warning.
 - Any other clip is dropped with a warning, as everywhere.
+- `mask-image` of one `url()`, or a token holding one, and the first layer of `mask-size` and
+  `mask-position`, or the `mask` shorthand, are kept for
+  [`@ng-native/web-compat`](/packages/web-compat), which draws the SVG in the box's background
+  colour: an icon written as a mask, as Taiga UI and Iconify write theirs. While it draws one the
+  box paints no background of its own, a background image under the mask is dropped with a
+  warning, and a `position: static` box is the one an absolute box
+  inside it is placed against. No native view is sent them, and without that package the box is
+  drawn unmasked. A size is a length, a percentage, `min()` of a length and a percentage, either
+  with a length or a token added in `calc()`, `auto`, `contain` or `cover`. A gradient or a second
+  layer is dropped with a warning, and so is a token anywhere but the image and the size.
+  `mask-repeat` other than `no-repeat`, `mask-composite` other than `add` and a `luminance`
+  `mask-mode` are said with a warning, and the one layer is drawn once, by its alpha.
+  The mask is placed in and cut to the box inside its border: `mask-clip` and `mask-origin` of
+  `border-box` or `padding-box` are read, and any other is said with a warning. A token holding
+  several layers is said with a warning, and the box is drawn unmasked. In an app's own sheet, a
+  mask is dropped with a warning that says to draw an icon with `<svg>` or
+  [`@ng-native/icons`](/packages/icons).
 - `will-change`, `contain`, `perspective` and `backdrop-filter` make a `position: static` box the
   one an absolute box inside it is placed against, as in a browser: a `will-change` naming
   `transform`, `translate`, `rotate`, `scale`, `perspective`, `filter`, `backdrop-filter`,
@@ -786,7 +813,12 @@ write another way:
   box scrolls only where the element is a `<scroll-view>`, and a plain view does not. Any other
   value on one axis is no clip.
 - `:checked` and `:indeterminate` match an element whose prop of that name is set, and `:enabled`
-  one with no `disabled` prop.
+  one with no `disabled` prop. Where a package keeps a control's state apart from its props, as
+  `@ng-native/web-compat` does for a checkbox or a radio that a tap, a script or a form checks,
+  they match that state instead, and `[checked]` written as an attribute selector still reads the
+  attribute. `:placeholder-shown` matches a field whose state a package keeps, as
+  `@ng-native/web-compat` does, while it has a placeholder and no text, and elsewhere only an
+  element whose `placeholder-shown` prop is set.
 
 ## What has nothing to map onto
 

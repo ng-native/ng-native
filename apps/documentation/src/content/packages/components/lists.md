@@ -31,6 +31,46 @@ first scroll event after a `scrollToIndex`, `scrollToOffset` or `scrollToEnd` ca
 toward the speed. Later events do, including those of an animated scroll. A `velocityLead` of 0
 turns it off. `<section-list>` takes the same input.
 
+`scrollToIndex`, `scrollToOffset`, `scrollToEnd` and a section list's `scrollToLocation` can be
+called from an effect. The effect does not depend on what they read, so one that scrolls when the
+items change reads the items itself:
+
+```ts
+import { afterRenderEffect, Component, signal, viewChild } from '@angular/core';
+import { Text, VirtualList, VirtualListRow } from '@ng-native/components';
+
+@Component({
+  selector: 'app-transcript',
+  imports: [Text, VirtualList, VirtualListRow],
+  template: `
+    <virtual-list #list [items]="messages()" [itemHeight]="44" style="flex: 1">
+      @for (row of list.window(); track row.slot) {
+        <text [virtualListRow]="row">{{ row.item }}</text>
+      }
+    </virtual-list>
+  `,
+})
+export class Transcript {
+  protected readonly messages = signal<string[]>([]);
+  private readonly list = viewChild.required(VirtualList);
+
+  constructor() {
+    afterRenderEffect({
+      write: () => {
+        this.messages();
+        this.list().scrollToEnd();
+      },
+    });
+  }
+}
+```
+
+A handler can also shorten the items and then scroll. The list gets its new items at the next
+render, after native has started the scroll. If the new items end before where the list was or
+where the scroll was going, the list calls `scrollToOffset` or `scrollToEnd` again after that
+render, unless a jump (`animated: false`) to an offset already left it within them. An animated
+scroll starts from the new end when the list was past it.
+
 The list reads scroll events outside Angular's listeners, so its own listener marks no view for
 checking. A scroll event that moves no row in or out of the window checks only what reads the
 signals it changes, such as a pinned sticky row, and the views of any `(scroll)` handler the app
@@ -92,6 +132,9 @@ read. It takes React Native's shape. Rows before `minIndexForVisible` never anch
 and within `autoscrollToTopThreshold` points of the start the list scrolls to what arrived instead,
 which is what a feed at its top and a chat at its newest message want. Without it an insert above
 the viewport moves the content, as `UITableView` and `FlatList` do.
+
+`scrollToOffset` or `scrollToEnd` called in the handler that changes the rows takes the place of
+holding the position. An animated one starts from the held position.
 
 ### Identity, recycling and row state
 
@@ -318,6 +361,9 @@ Items fill a line from the leading edge, so the first column is on the right in 
 layout, and every column is the same width. A line is as tall as its tallest item, and the others
 on it stretch to that height. A sticky row takes a line to itself, so a month's header can pin
 across a whole grid while its photos scroll under it, which `SectionList` cannot do with columns.
+`[virtualListFullLine]` gives other rows a line to themselves the same way: a function of each
+item and its index, true for a row that spans the grid, such as a month's header that scrolls with
+its photos rather than pinning, or a footer under them. The row after it starts a new line.
 `contentPadding` insets the grid as it does rows. A separator template is drawn under each item but
 those on the last line, as wide as its column, with the first item of the next line as its
 `trailingItem`; `FlatList` draws one a line, given the line's items.

@@ -22,6 +22,7 @@ import {
   type FakeFabricNode,
 } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
+import { holdDelayedTimers } from './hold-delayed-timers.ts';
 import { recorder } from './native-animated.ts';
 
 const WIDTH = 300;
@@ -38,6 +39,7 @@ interface Instance {
   columns: WritableSignal<number>;
   columnGap: WritableSignal<number>;
   sticky: WritableSignal<readonly number[]>;
+  fullLine: WritableSignal<((tile: { id: number }, index: number) => boolean) | null>;
   horizontal: WritableSignal<boolean>;
   viewable: () => readonly number[];
 }
@@ -98,10 +100,15 @@ describe('a windowed list in columns', () => {
   });
 
   it('renders the lines on screen and the overscan, and no further', async () => {
-    const { shown, scroll } = await boot();
-    await scroll(20 * 40);
-    // Lines 20 to 29 fill the viewport, with a line of overscan either side.
-    assert.deepEqual(shown(), range(19 * 3, 31 * 3));
+    const held = holdDelayedTimers();
+    try {
+      const { shown, scroll } = await boot();
+      await scroll(20 * 40);
+      // Lines 20 to 29 fill the viewport, with a line of overscan either side.
+      assert.deepEqual(shown(), range(19 * 3, 31 * 3));
+    } finally {
+      held.mock.restore();
+    }
   });
 
   it('makes a line as tall as its tallest item, and stretches the others to it', async () => {
@@ -134,6 +141,98 @@ describe('a windowed list in columns', () => {
     assert.equal(tile(0)?.props['zIndex'], 1);
     assert.equal(tile(0)?.props['top'], 100, 'held at the leading edge');
     assert.deepEqual(across(tile(0)!), { x: 0, width: WIDTH });
+  });
+
+  it('gives a row virtualListFullLine picks a whole line, and starts a new line after it', async () => {
+    const { tile, canvas, scroll } = await boot((page) =>
+      page.fullLine.set((_, index) => index === 0 || index === 10),
+    );
+    assert.deepEqual(across(tile(0)!), { x: 0, width: WIDTH });
+    assert.equal(tile(1)?.props['top'], 40);
+    assert.deepEqual(across(tile(1)!), { x: 0, width: 100 });
+    assert.equal(tile(10)?.props['top'], 160);
+    assert.deepEqual(across(tile(10)!), { x: 0, width: WIDTH });
+    assert.equal(tile(11)?.props['top'], 200);
+    assert.equal(canvas().props['height'], (1 + 3 + 1 + 30) * 40);
+    await scroll(20);
+    assert.equal(tile(0)?.props['top'], 0, 'it scrolls with the rest, not pinned');
+    assert.equal(tile(0)?.props['zIndex'], undefined);
+  });
+
+  it('gives a full line to a row that would start a line anyway, and starts the next after it', async () => {
+    const { tile } = await boot((page) => page.fullLine.set((_, index) => index === 3));
+    assert.equal(tile(3)?.props['top'], 40);
+    assert.deepEqual(across(tile(3)!), { x: 0, width: WIDTH });
+    assert.equal(tile(4)?.props['top'], 80);
+    assert.deepEqual(across(tile(4)!), { x: 0, width: 100 });
+  });
+
+  it('insets a full-line row by the padding, and not by the column gaps', async () => {
+    const { tile } = await boot((page) => {
+      page.padding.set({ left: 8, right: 12 });
+      page.columnGap.set(6);
+      page.fullLine.set((_, index) => index === 3);
+    });
+    assert.deepEqual(across(tile(3)!), { x: 8, width: WIDTH - 8 - 12 });
+  });
+
+  it('gives whole lines to sticky rows and full-line rows side by side', async () => {
+    const { tile } = await boot((page) => {
+      page.sticky.set([0]);
+      page.fullLine.set((_, index) => index === 4);
+    });
+    assert.deepEqual(across(tile(0)!), { x: 0, width: WIDTH });
+    // Tiles 1 to 3 are a line, tile 4 has its own, and tile 5 starts the next.
+    assert.equal(tile(4)?.props['top'], 80);
+    assert.deepEqual(across(tile(4)!), { x: 0, width: WIDTH });
+    assert.equal(tile(5)?.props['top'], 120);
+  });
+
+  it('asks virtualListFullLine of each item, and follows the items changing', async () => {
+    const { instance, tile } = await boot((page) => page.fullLine.set((item) => item.id === 5));
+    // Tiles 0 to 2, then 3 and 4, then tile 5 alone.
+    assert.equal(tile(5)?.props['top'], 80);
+    assert.deepEqual(across(tile(5)!), { x: 0, width: WIDTH });
+    instance.tiles.update((tiles) => tiles.slice(1));
+    await settle();
+    // The tile with id 5 is now at index 4: after a line of three and tile 3 starting the next.
+    assert.equal(tile(4)?.props['top'], 80);
+    assert.deepEqual(across(tile(4)!), { x: 0, width: WIDTH });
+    assert.equal(tile(5)?.props['top'], 120);
+    assert.deepEqual(across(tile(5)!), { x: 0, width: 100 });
+  });
+
+  it('follows a new virtualListFullLine, and lays out in columns again once it is taken away', async () => {
+    const { instance, tile, canvas } = await boot((page) =>
+      page.fullLine.set((_, index) => index === 0),
+    );
+    instance.fullLine.set((_, index) => index === 1);
+    await settle();
+    assert.deepEqual(across(tile(0)!), { x: 0, width: 100 });
+    assert.equal(tile(1)?.props['top'], 40);
+    assert.deepEqual(across(tile(1)!), { x: 0, width: WIDTH });
+    for (const prop of ['start', 'end', 'marginStart', 'marginEnd']) {
+      assert.equal(tile(1)?.props[prop] ?? null, null, `${prop} is taken off`);
+    }
+    instance.fullLine.set(null);
+    await settle();
+    assert.equal(tile(1)?.props['top'], 0);
+    assert.deepEqual(across(tile(1)!), { x: 100, width: 100 });
+    assert.equal(canvas().props['height'], 34 * 40);
+  });
+
+  it('scrolls to the line of its own a full-line row is on', async () => {
+    const { instance, fabric } = await boot((page) =>
+      page.fullLine.set((_, index) => index === 10),
+    );
+    const before = fabric.commands.length;
+    instance.list().scrollToIndex({ index: 10, animated: false });
+    // Tiles 0 to 9 are four lines, the last of one tile.
+    assert.deepEqual(fabric.commands.slice(before).at(-1), {
+      viewName: 'ScrollView',
+      name: 'scrollTo',
+      args: [0, 4 * 40, false],
+    });
   });
 
   it('scrolls to the line an index is on', async () => {
@@ -253,6 +352,20 @@ describe('a windowed list in columns', () => {
       .sort();
     // Each comes before the first item of the next line, not the item beside its own.
     assert.deepEqual(separators, ['0-3', '1-3', '2-3']);
+  });
+
+  it('draws a separator under a full-line row, before the line after it', async () => {
+    const rendered = await render(mod['VirtualColumnsSeparated'] as Type<unknown>);
+    (rendered.instance as Pick<Instance, 'fullLine'>).fullLine.set((_, index) => index === 3);
+    await settle();
+    const host = flatten(rendered.fabric.committed).find((n) => n.viewName === 'ScrollView')!;
+    await fireEvent(host, 'layout', { layout: { width: WIDTH, height: VIEWPORT } });
+    const separators = flatten(rendered.fabric.committed)
+      .map((n) => /^sep(\d+-\d+)$/.exec(String(n.props['nativeID'] ?? ''))?.[1])
+      .filter((pair) => pair !== undefined)
+      .sort();
+    // Tiles 0 to 2, then tile 3 alone, then tiles 4 and 5 on the last line.
+    assert.deepEqual(separators, ['0-3', '1-3', '2-3', '3-4']);
   });
 
   it('keeps the real sticky row pinned beside a sticky index past the end', async () => {

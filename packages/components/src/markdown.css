@@ -3,6 +3,10 @@
 :host {
   gap: 12px;
   color: #1c1c1e;
+  /* The document's size, here so a class on the element replaces it: paragraphs, list markers and
+     table cells set none of their own and inherit this. */
+  font-size: 16px;
+  line-height: 23px;
 }
 
 .md-h1,
@@ -43,14 +47,6 @@
   font-size: 13px;
   line-height: 18px;
   color: #6c6c70;
-}
-
-.md-p,
-.md-marker,
-.md-th,
-.md-td {
-  font-size: 16px;
-  line-height: 23px;
 }
 
 .md-strong {

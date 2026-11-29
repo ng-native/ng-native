@@ -53,6 +53,7 @@ DesktopProps parseDesktopProps(const PropsParserContext &context, const DesktopP
       .dragItem = convertRawProp(context, rawProps, "dragItem", source.dragItem, folly::dynamic(nullptr)),
       .contextMenu = convertRawProp(context, rawProps, "contextMenu", source.contextMenu, folly::dynamic(nullptr)),
       .role = convertRawProp(context, rawProps, "role", source.role, std::string{}),
+      .tooltip = convertRawProp(context, rawProps, "tooltip", source.tooltip, std::string{}),
       .accessibilityLevel = convertRawProp(context, rawProps, "accessibilityLevel", source.accessibilityLevel, {}),
       .accessibilityDescribedBy =
           convertRawProp(context, rawProps, "accessibilityDescribedBy", source.accessibilityDescribedBy, {}),

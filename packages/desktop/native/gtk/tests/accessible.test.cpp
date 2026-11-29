@@ -79,6 +79,50 @@ TEST_CASE("a view's label and hint follow its props, and go when the props drop 
   CHECK_FALSE(gtk_test_accessible_has_property(GTK_ACCESSIBLE(views.view(2)), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION));
 }
 
+TEST_CASE("a view's tooltip is GTK's, describes a view with no hint, and never takes a hint's place") {
+  REQUIRE(ngn::testing::gtkReady());
+  MountedViews views;
+  auto tip = [&](Tag tag) {
+    const char *words = gtk_widget_get_tooltip_text(views.view(tag));
+    return std::string(words ? words : "(none)");
+  };
+  // A button's props with `more` beside them.
+  auto with = [](dynamic more) {
+    dynamic props = dynamic::object("accessibilityRole", "button")("accessible", true)("accessibilityLabel", "Sidebar");
+    props.update(more);
+    return props;
+  };
+
+  // With a hint: the tooltip shows, and the hint stays the description as the tooltip comes, changes and goes.
+  auto hinted = MountedViews::shadow(2, "View", desktopViewProps(with(dynamic::object("accessibilityHint", "Shows or hides it")("tooltip", "Hide the sidebar"))), {{0, 0}, {50, 20}});
+  views.add(hinted);
+  CHECK(tip(2) == "Hide the sidebar");
+  CHECK(hasProperty(views.view(2), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Shows or hides it"));
+  views.update(hinted, desktopViewProps(with(dynamic::object("accessibilityHint", "Shows or hides it")("tabIndex", 0))));
+  CHECK(tip(2) == "(none)");
+  CHECK(hasProperty(views.view(2), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Shows or hides it"));
+
+  // With none: the tooltip is the description, and both go together.
+  auto plain = MountedViews::shadow(3, "View", desktopViewProps(with(dynamic::object("tooltip", "Refresh all"))), {{0, 30}, {50, 20}});
+  views.add(plain);
+  CHECK(tip(3) == "Refresh all");
+  CHECK(hasProperty(views.view(3), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Refresh all"));
+  views.update(plain, desktopViewProps(with(dynamic::object())));
+  CHECK(tip(3) == "(none)");
+  CHECK_FALSE(gtk_test_accessible_has_property(GTK_ACCESSIBLE(views.view(3)), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION));
+}
+
+TEST_CASE("a view keeps its tooltip when a new role trades its widget for another") {
+  REQUIRE(ngn::testing::gtkReady());
+  MountedViews views;
+  auto view = MountedViews::shadow(2, "View", desktopViewProps(dynamic::object("accessibilityRole", "button")("accessible", true)("tooltip", "Hide the sidebar")), {{0, 0}, {50, 20}});
+  views.add(view);
+  GtkWidget *before = views.view(2);
+  views.update(view, desktopViewProps(dynamic::object("accessibilityRole", "link")("accessible", true)("tooltip", "Hide the sidebar")));
+  REQUIRE(views.view(2) != before);
+  CHECK(std::string(gtk_widget_get_tooltip_text(views.view(2))) == "Hide the sidebar");
+}
+
 TEST_CASE("a heading's level and a checkbox's checked and disabled states reach GTK") {
   REQUIRE(ngn::testing::gtkReady());
   MountedViews views;

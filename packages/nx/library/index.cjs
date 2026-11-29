@@ -207,8 +207,10 @@ const TYPECHECK_CONFIG = 'tsconfig.typecheck.json';
  *
  * `tsconfig.lib.json` itself will not do: `ngc` refuses `emitDeclarationOnly`, and a project that
  * is `composite` has to emit. Without `composite`, a `declarationMap` the preset's base sets is an
- * error (TS5069), since nothing emits declarations. The Angular options are the generated app's: a
- * native view has no DOM to check a host binding or an event against.
+ * error (TS5069), since nothing emits declarations. `@nx/js` sets `importHelpers` there too, which
+ * asks for `tslib` at every decorated class (TS2354) and installs none; with nothing emitted no
+ * helper is imported, so it is off here. The Angular options are the generated app's: a native view
+ * has no DOM to check a host binding or an event against.
  */
 function writeTypecheckConfig(tree, root) {
   writeJson(tree, joinPathFragments(root, TYPECHECK_CONFIG), {
@@ -218,6 +220,7 @@ function writeTypecheckConfig(tree, root) {
       composite: false,
       emitDeclarationOnly: false,
       declarationMap: false,
+      importHelpers: false,
     },
     angularCompilerOptions: {
       strictTemplates: true,

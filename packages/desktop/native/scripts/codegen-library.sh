@@ -14,7 +14,8 @@
 #   codegen/react/renderer/components/<name>/   the codegen output (props, events, shadow nodes)
 #   library.cmake                               what the build compiles and registers
 #
-# <key> is a hash of the stamp: the library's name, version and folder, and this script's layout.
+# <key> is a hash of the stamp: the library's name, version and folder, this script's layout, and
+# for a library outside node_modules (one being written) its spec files' text.
 # Each directory is written under a temporary name and renamed into place once complete, and never
 # changed after, so a build reading one is never handed another version's files halfway through.
 #
@@ -102,8 +103,10 @@ if [ "$modules" = 1 ] && ! node -e 'process.exit(require(process.argv[1]).codege
   exit 0
 fi
 
-# name, version and the descriptor list, one per line.
+# name, version, the descriptor list and the specs' hash, one per line.
 info="$(node -e '
+  const crypto = require("crypto");
+  const fs = require("fs");
   const path = require("path");
   const lib = process.argv[1];
   const pkg = require(path.join(lib, "package.json"));
@@ -120,13 +123,32 @@ info="$(node -e '
   console.log(pkg.codegenConfig.name);
   console.log(`${pkg.name}@${pkg.version}`);
   console.log((android.componentDescriptors ?? []).join(";"));
+  // A library outside node_modules is one being written, whose specs change under one version:
+  // their text is part of its key. An installed package has a new version for new specs.
+  const specs = crypto.createHash("sha1");
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") walk(file);
+      } else if (/\.[jt]sx?$/.test(entry.name)) {
+        specs.update(path.relative(lib, file)).update(fs.readFileSync(file));
+      }
+    }
+  };
+  const local = !lib.split(path.sep).includes("node_modules");
+  const sources = path.resolve(lib, pkg.codegenConfig.jsSrcsDir ?? ".");
+  if (local && fs.existsSync(sources)) walk(sources);
+  console.log(local ? specs.digest("hex") : "");
 ' "$LIB")"
 NAME="$(sed -n 1p <<< "$info")"
 VERSION="$(sed -n 2p <<< "$info")"
 DESCRIPTORS="$(sed -n 3p <<< "$info")"
+SPECS="$(sed -n 4p <<< "$info")"
 
-# The layout's own version last, so a cache written by an older script is made again.
-STAMP="$VERSION $LIB 3"
+# The layout's own version, so a cache written by an older script is made again, then a local
+# library's specs.
+STAMP="$VERSION $LIB 3${SPECS:+ $SPECS}"
 OUT="$(keyed "$CACHE/libraries" "$NAME" "$STAMP")"
 [ "$modules" = 1 ] && OUT="$(keyed "$CACHE/linked" "$NAME" "$STAMP")"
 if [ -f "$OUT/stamp" ]; then

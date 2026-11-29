@@ -109,6 +109,7 @@ node wpt/fetch.mjs              # once, and after pin.mjs changes
 node wpt/run.mjs --check        # every suite, against expectations.json
 node wpt/run.mjs --update       # record what the change passes now
 node wpt/run.mjs dom/nodes      # one suite, or any part of a test's path, while working on it
+node wpt/run.mjs --jobs=4 dom/  # four processes at a time, as CI runs all but intersection-observer
 ```
 
 `--check` fails on any difference in the subtests a file passes: one that passes fewer, and one
@@ -117,8 +118,9 @@ request. How a file ended (OK or TIMEOUT) is recorded but not compared, since a 
 passes nothing lands either side of its time limit from one run to the next.
 
 The Web Platform Tests workflow runs `--check` on the DOM, selector, CSSOM, `html/dom`,
-`domparsing` and `intersection-observer` suites, in about five minutes on a laptop, when what they
-run on changes: the package,
+`domparsing` and `intersection-observer` suites, in about two minutes on a laptop. All but
+`intersection-observer` run with `--jobs=4`: two of its tests depend on timing, and fail more often
+beside other processes. It runs when what the suites run on changes: the package,
 `packages/fabric` and `packages/platform`, the layout fixtures in `packages/integration-tests`,
 `packages/testing`, the lockfile, or the workflow and its setup (the paths are in
 `.github/workflows/wpt.yml`). The full run takes over eight, one process at a time, so a change to
@@ -233,9 +235,14 @@ See [RELEASING.md](./docs/RELEASING.md) for how an actual release goes out.
 - Commit messages here are sentence-case summaries of the change, often followed by a body
   explaining why (see `git log --oneline -20` for the style); there is no conventional-commits
   prefix convention (`feat:`, `fix:`, and so on) in use.
-- When a ready pull request changes distribution inputs, CI builds the packages and publishes them
-  to [pkg.pr.new](https://pkg.pr.new) (`.github/workflows/preview.yml`). The pull request comment
-  gives the install commands for trying the change in another project.
+- To try a change in another project, a maintainer adds the `preview` label. When the ready pull
+  request changes distribution inputs, CI builds the packages and publishes them to
+  [pkg.pr.new](https://pkg.pr.new) (`.github/workflows/preview.yml`). The pull request comment gives
+  the install commands.
+- A pull request that changes packages alone gets no preview of the documentation site. Once it is
+  ready, a maintainer adds the `docs-preview` label for one. A draft gets none, labelled or not. A
+  pull request from a fork or from Dependabot has its site built but not deployed, so it gets no
+  preview either.
 
 ### Checking a change against main
 

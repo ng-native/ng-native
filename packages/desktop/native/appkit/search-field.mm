@@ -1,5 +1,6 @@
 #import "search-field.h"
 
+#import "monospaced-font.h"
 #import "text-input-field.h"
 
 using ngn::ControlSize;
@@ -62,7 +63,7 @@ NSFont *NGNSearchFieldFont(const NativeControlProps &p) {
   NSFont *font = p.fontWeight ? [NSFont systemFontOfSize:size weight:fontWeight(*p.fontWeight)] : [NSFont systemFontOfSize:size];
   if (p.fontFamily == "monospace" || p.fontFamily == "ui-monospace") {
     // The system's monospaced face, as a paragraph draws both (text-layout.mm).
-    font = [NSFont monospacedSystemFontOfSize:size weight:p.fontWeight ? fontWeight(*p.fontWeight) : NSFontWeightRegular];
+    font = ngn::appkit::monospacedSystemFont(size, p.fontWeight ? fontWeight(*p.fontWeight) : NSFontWeightRegular);
   } else if (!p.fontFamily.empty()) {
     NSString *family = string(p.fontFamily);
     NSFont *named = [NSFont fontWithName:family size:size];

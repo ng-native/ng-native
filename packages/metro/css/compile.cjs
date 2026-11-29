@@ -61,6 +61,9 @@ const {
 } = require('./token-arithmetic.cjs');
 const { filter, undrawnOnIos, undrawnOnMacos } = require('./filters.cjs');
 const { expandShorthand } = require('./shorthands.cjs');
+const { readMask } = require('./mask.cjs');
+const { readBackgroundUrl, clearBackgroundUrl } = require('./background-url.cjs');
+const { FONT_PROPS } = require('./font-token.cjs');
 
 /** Angular's emulated encapsulation marker, which we strip: scoping is per rule set already. */
 const NG_ATTR = /^_ngcontent-|^_nghost-/;
@@ -693,6 +696,12 @@ function deferVar(value, context) {
   if (varPart?.type !== 'var') {
     // More than one token in a calc(), worked out on device as a tree.
     const tokened = calcWithTokens(parts, kindOf(property), context);
+    // A percentage is a share of a box: of none where the property has no box to be one of.
+    if (tokened !== null && holdsShare(tokened) && !OF_A_BOX.test(property)) {
+      throw new CssUnsupported(
+        `${context}: '${property}' has no box for a percentage in calc() to be a share of`,
+      );
+    }
     if (tokened !== null) return { props: propsFor(property), within: tokened };
     throw new CssUnsupported(
       `${context}: '${property}' mixes var() with other values, which needs a parser on device. ` +
@@ -702,6 +711,11 @@ function deferVar(value, context) {
   }
 
   if (property === 'background-image' && !arithmetic) return imagesOfToken(varPart, context);
+  // `font: var(--typography)`: every longhand, each from the token's font form. See `font-token.cjs`.
+  if (property === 'font' && !arithmetic && varPart.value?.name?.ident) {
+    const reference = varPart.value.name.ident;
+    return { props: FONT_PROPS, kind: 'font', reference, ...fallbacks(varPart, 'font', context) };
+  }
 
   // Arithmetic on a length is a length, which a line height takes as it is: `leading-6` is
   // `calc(var(--spacing) * 6)`.
@@ -1218,7 +1232,7 @@ function compound(parts, context) {
                   ? { value: operation.value.toLowerCase(), insensitive: true }
                   : { value: operation.value }),
               }
-            : { name: part.name },
+            : { name: part.name, ...(part.state ? { state: true } : {}) },
         );
         classes++;
         break;
@@ -1358,6 +1372,12 @@ function isLoneLiteral(parts) {
   return written.length === 1 && !mentionsVar(written);
 }
 
+/** Whether a sum of tokens holds a share of a box, `-50%`, which only a box works out. */
+const holdsShare = (value) =>
+  value !== null &&
+  typeof value === 'object' &&
+  (value.relative?.unit === '%' || Object.values(value).some(holdsShare));
+
 /** A rule with each control's state in its selectors as the prop the control keeps it in. */
 function withControlStates(rule) {
   const selectors = rule.value.selectors.map((written) => written.map(controlState));
@@ -1373,7 +1393,13 @@ const attribute = (name) => ({ type: 'attribute', namespace: null, name, operati
  */
 function controlState(part) {
   if (part.type !== 'pseudo-class') return part;
-  if (part.kind === 'checked' || part.kind === 'indeterminate') return attribute(part.kind);
+  if (part.kind === 'checked' || part.kind === 'indeterminate') {
+    return { ...attribute(part.kind), state: true };
+  }
+  // A field that shows its placeholder: empty, with one. A state the field keeps, as `:checked` is.
+  if (part.kind === 'placeholder-shown') {
+    return { ...attribute('placeholder-shown'), state: true };
+  }
   if (part.kind === 'enabled') {
     return { type: 'pseudo-class', kind: 'not', selectors: [[attribute('disabled')]] };
   }
@@ -1639,6 +1665,20 @@ const TRANSFORM_FUNCTIONS = /^(translate|scale|rotate|skew)(X|Y|Z|3d)?$/i;
 const GENERATED = new Set(['before', 'after']);
 
 /**
+ * The bar a `<progress>` fills to its value, which each browser names its own way: the element
+ * `@ng-native/web-compat` keeps in a progress bar for it.
+ */
+const VALUE_BARS = new Set(['-webkit-progress-value', '-moz-progress-bar']);
+const VALUE_BAR = '::-webkit-progress-value';
+
+/** The element a generated box's rules are for, or none for any other pseudo-element. */
+function boxName(part) {
+  if (GENERATED.has(part.kind)) return `::${part.kind}`;
+  // Its name in any case, as Lightning CSS keeps a vendor's name as written.
+  return part.kind === 'custom' && VALUE_BARS.has(part.name.toLowerCase()) ? VALUE_BAR : undefined;
+}
+
+/**
  * A rule with each `X::before` and `X::after` among its selectors as `X > ::before`: a rule for
  * an element of that name under X, which is what the engine keeps there for the box. Only for a
  * sheet compiled with `generated`; any other is refused its pseudo-elements where they are read.
@@ -1646,8 +1686,9 @@ const GENERATED = new Set(['before', 'after']);
 function withGeneratedBoxes(rule) {
   const selectors = rule.value.selectors.map((parts) => {
     const last = parts.at(-1);
-    if (last?.type !== 'pseudo-element' || !GENERATED.has(last.kind)) return parts;
-    const box = { type: 'type', name: `::${last.kind}` };
+    const name = last?.type === 'pseudo-element' ? boxName(last) : undefined;
+    if (!name) return parts;
+    const box = { type: 'type', name };
     return [...parts.slice(0, -1), { type: 'combinator', value: 'child' }, box];
   });
   return { ...rule, value: { ...rule.value, selectors } };
@@ -3124,12 +3165,12 @@ function addDeclaration(declaration, out, tokens, deferred, context) {
  * One declaration of a rule in a sheet read as a browser reads it: as `addDeclaration` has it, or
  * one of the properties that make a box the containing block of the absolute boxes in it, for the
  * engine alone (`heldForTheEngine`). An app's own sheet is refused them, and places such a box
- * against one it gives a position.
+ * against one it gives a position. A background of no url() takes off an earlier one's image.
  */
 function addBrowsersDeclaration(declaration, out, tokens, deferred, context) {
-  if (!heldForTheEngine(declaration, out, context)) {
-    addDeclaration(declaration, out, tokens, deferred, context);
-  }
+  if (heldForTheEngine(declaration, out, context)) return;
+  addDeclaration(declaration, out, tokens, deferred, context);
+  clearBackgroundUrl(declaration, out);
 }
 
 /** What native does not do of each property `heldForTheEngine` keeps, where the value does it. */
@@ -3691,6 +3732,9 @@ function compileCss(source, context = 'styles', options = {}) {
    */
   function readAsABrowser(declaration, out, deferred, context) {
     if (shapePaint(declaration, out, deferred, context)) return true;
+    if (readMask(declaration, out, deferred, context, linear)) return true;
+    const add = (one) => addDeclaration(one, out, null, deferred, context);
+    if (readBackgroundUrl(declaration, out, context, add)) return true;
     if (tokenedBand(declaration, deferred)) return true;
     if (!isContent(declaration)) return asABrowserReads(declaration, out);
     declareContent(declaration, out, context);
@@ -4228,7 +4272,7 @@ function compileCss(source, context = 'styles', options = {}) {
 /** Whether a rule is for a generated box, `::before` or `::after`. */
 const drawsABox = (rule) => {
   const type = rule.compounds[rule.compounds.length - 1]?.type;
-  return type === '::before' || type === '::after';
+  return type === '::before' || type === '::after' || type === VALUE_BAR;
 };
 
 /** The element that draws a background through its letters. */

@@ -62,10 +62,15 @@ const EXPO_PLUGIN = {
  * The Nx this workspace installed, which every `@nx/*` package in it has to match: the version
  * running now when the workspace saves exact versions and lists Nx at a range, rather than the
  * newest the range allows, which may not be the one installed.
+ *
+ * Also the version running now when Nx is listed as anything but a version or a range, such as
+ * pnpm's `catalog:`: that names an entry of the workspace's own, and there is none for `@nx/expo`,
+ * so copying it gives an install that stops at `ERR_PNPM_CATALOG_ENTRY_NOT_FOUND_FOR_SPEC`.
  */
 function workspaceNxVersion(tree) {
   const manifest = readJson(tree, 'package.json');
   const nx = manifest.devDependencies?.nx ?? manifest.dependencies?.nx ?? NX_VERSION;
+  if (semver.validRange(nx) === null) return NX_VERSION;
   const running = !semver.valid(nx) && savesExact(tree) && semver.satisfies(NX_VERSION, nx);
   return running ? NX_VERSION : nx;
 }

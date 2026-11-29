@@ -13,7 +13,7 @@ import { StatusBar } from '@ng-native/device';
 import { Brightness } from '@ng-native/expo/brightness';
 import { KeepAwake } from '@ng-native/expo/keep-awake';
 import { DeviceOrientation } from '@ng-native/expo/orientation';
-import { mount } from '@ng-native/platform';
+import { mount, watchSurface } from '@ng-native/platform';
 import { createFakeFabric } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
 
@@ -32,6 +32,46 @@ function reactStopSurface() {
   const stopped: number[] = [];
   return { stopped, stop: (surfaceId: number) => void stopped.push(surfaceId) };
 }
+
+describe('a surface watched before an app mounts on it', () => {
+  it('has stopped once Fabric stops it, with no app mounted, and React is still told', () => {
+    const react = reactStopSurface();
+    scope.RN$stopSurface = react.stop;
+    const surface = watchSurface(1);
+    const other = watchSurface(11);
+    assert.equal(surface.stopped, false);
+
+    scope.RN$stopSurface!(1);
+
+    assert.equal(surface.stopped, true);
+    assert.equal(other.stopped, false, 'not another surface');
+    assert.deepEqual(react.stopped, [1]);
+    scope.RN$stopSurface!(11);
+  });
+
+  // React Native starts a stopped surface again with the same id, and runs the runnable again.
+  it('is the start it was watched in: a start after it, with the same id, has not stopped', () => {
+    const react = reactStopSurface();
+    scope.RN$stopSurface = react.stop;
+    const first = watchSurface(1);
+    scope.RN$stopSurface!(1);
+
+    const second = watchSurface(1);
+    assert.equal(first.stopped, true);
+    assert.equal(second.stopped, false);
+
+    scope.RN$stopSurface!(1);
+    assert.equal(second.stopped, true);
+    assert.deepEqual(react.stopped, [1, 1]);
+  });
+
+  it('stops with no handler of React to tell', () => {
+    delete scope.RN$stopSurface;
+    const surface = watchSurface(1);
+    assert.doesNotThrow(() => scope.RN$stopSurface!(1));
+    assert.equal(surface.stopped, true);
+  });
+});
 
 describe('an app on a surface Fabric stops', () => {
   let Counter: Type<unknown>;

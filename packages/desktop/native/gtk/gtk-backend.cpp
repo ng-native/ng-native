@@ -240,6 +240,25 @@ void unparentStayingHidden(GtkWidget *widget) {
 
 } // namespace
 
+namespace {
+
+// The view's accessible description: its hint, else its tooltip. Both write the same GTK property,
+// `gtk_widget_set_tooltip_text` on every call and `applyAccessibility` from the hint, so after
+// either has run this settles it: a tooltip never takes a hint's place, and names a view with none.
+// A native control is the element assistive technology operates, so the words go on it
+// (applyControlProps keeps them there through its own updates).
+void describe(const ViewData &d, const std::string &hint) {
+  const std::string &words = hint.empty() ? d.desktop.tooltip : hint;
+  GtkAccessible *accessible = GTK_ACCESSIBLE(relationWidget(d));
+  if (words.empty()) {
+    gtk_accessible_reset_property(accessible, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION);
+  } else {
+    gtk_accessible_update_property(accessible, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, words.c_str(), -1);
+  }
+}
+
+} // namespace
+
 void GtkBackend::createView(const ShadowView &view) {
   GtkWidget *widget = makeViewWidget(accessibleRole(view), std::string_view(view.componentName) == "Paragraph");
   g_object_ref_sink(widget);
@@ -300,6 +319,8 @@ void GtkBackend::createView(const ShadowView &view) {
   makeControl(widget, *d);
   if (auto accessibility = accessibilityOf(view)) {
     applyAccessibility(accessibleWidget(*d), *accessibility);
+    d->hint = accessibility->hint;
+    describe(*d, d->hint);
     applyActions(*d, *accessibility);
   }
   applyViewProps(widget, *d);
@@ -399,6 +420,8 @@ void GtkBackend::updateProps(const ShadowView &view) {
   applyViewProps(it->second, *d);
   if (auto accessibility = accessibilityOf(view)) {
     applyAccessibility(accessibleWidget(*d), *accessibility);
+    d->hint = accessibility->hint;
+    describe(*d, d->hint);
     applyActions(*d, *accessibility);
   }
   applyTextFieldProps(*d);
@@ -440,6 +463,8 @@ void GtkBackend::updateState(const ShadowView &view) {
     followRole(view);
     if (auto accessibility = accessibilityOf(view)) {
       applyAccessibility(accessibleWidget(*d), *accessibility);
+      d->hint = accessibility->hint;
+      describe(*d, d->hint);
     applyActions(*d, *accessibility);
     }
     if (before != after) {
@@ -539,6 +564,7 @@ void GtkBackend::followRole(const ShadowView &view) {
   gtk_widget_set_focusable(next, gtk_widget_get_focusable(old));
   gtk_widget_set_focus_on_click(next, gtk_widget_get_focus_on_click(old));
   gtk_widget_set_can_target(next, gtk_widget_get_can_target(old));
+  gtk_widget_set_tooltip_text(next, gtk_widget_get_tooltip_text(old));
   if (GdkCursor *cursor = gtk_widget_get_cursor(old)) {
     gtk_widget_set_cursor(next, cursor);
   }
@@ -708,7 +734,13 @@ void GtkBackend::didMount(SurfaceId surfaceId) {
 void GtkBackend::updateDesktopProps(SurfaceId, Tag tag, const DesktopProps &props) {
   if (auto it = views_.find(tag); it != views_.end()) {
     ViewData *d = viewData(it->second);
+    bool retitled = d->desktop.tooltip != props.tooltip;
     d->desktop = props;
+    if (retitled) {
+      // GTK shows it itself once the pointer has rested on the widget; null takes it away.
+      gtk_widget_set_tooltip_text(it->second, props.tooltip.empty() ? nullptr : props.tooltip.c_str());
+      describe(*d, d->hint);
+    }
     applyFocusable(it->second, *d);
     updateScrollers(*d);
   }

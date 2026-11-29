@@ -59,6 +59,22 @@ if (process.env.EXPO_PUBLIC_DEVICE_TESTS) {
 }
 ```
 
+An entry that waits for something before its own `mount()`, such as `loadFonts()` from
+[`@ng-native/expo/fonts`](/packages/expo/fonts), gives the host the same wait as `beforeMount`. The
+host calls it each time it mounts and mounts once it resolves, so tests, and their screenshots,
+render in the app's faces rather than in the fallback one. When it rejects, the host still connects,
+and every test file fails with its error. An app that mounts in the fallback face when the load
+fails catches the error itself:
+
+```ts
+import { loadFonts } from '@ng-native/expo/fonts';
+
+startDeviceTests({
+  mount: mountOptions,
+  beforeMount: () => loadFonts(tailwind).catch(() => undefined),
+});
+```
+
 A project per OS goes in the Vitest config, beside the Node project. Device tests are the files
 that end in `.device.ts` under `src`:
 
@@ -437,6 +453,31 @@ version, so references belong to one: record them where the tests run on CI. Whe
 place that matches, let a CI run fail on a missing reference, which keeps the capture as
 `card-ios-actual.png`; upload the `__screenshots__` folders as an artifact when the job fails, and
 commit the captures as the references, without `-actual`.
+
+To keep references from different machines apart, such as CI's and a laptop's, give the project a
+`resolveScreenshotPath`, as in Vitest's browser mode. It returns the reference's path, absolute or
+from the project's root, and the capture and difference of a failure go beside it. It is given the
+screenshot's `name`, `ext` (`.png`), `platform` (the OS the app runs on), `host` (the OS of the
+machine running Vitest, which Vitest names `platform`), the project's `root`, the
+`testFileDirectory` from that root, the `testFileName` and the `screenshotDirectory`
+(`__screenshots__`). Here CI records `card-android-ci.png`, which is committed, and a Mac
+`card-android-darwin.png`, which `.gitignore` can leave out:
+
+```ts
+import path from 'node:path';
+import { deviceTests } from '@ng-native/testing/device/vitest';
+
+deviceTests({
+  platform: 'android',
+  screenshots: {
+    resolveScreenshotPath: (shot) => {
+      const machine = process.env['CI'] ? 'ci' : shot.host;
+      const file = `${shot.name}-${shot.platform}-${machine}${shot.ext}`;
+      return path.join(shot.testFileDirectory, shot.screenshotDirectory, shot.testFileName, file);
+    },
+  },
+});
+```
 
 The capture comes from a native module in `@ng-native/testing`, which the build the run makes
 includes. It needs Android 8 (API 26) or later. Expo Go does not have it, and macOS does not yet.

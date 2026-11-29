@@ -1,4 +1,4 @@
-import type { EngineNode } from '@ng-native/fabric';
+import type { Engine, EngineNode } from '@ng-native/fabric';
 import {
   BLOCK,
   CSSStyleProperties,
@@ -6,7 +6,7 @@ import {
   type Hooks,
 } from './css-style-declaration.ts';
 import { SHORTHANDS, ALL_LONGHANDS } from './css-properties.ts';
-import { inlineStyle } from './inline-style.ts';
+import { boundProps, inlineStyle } from './inline-style.ts';
 import { settingStyle } from './mutation-observer.ts';
 import { noteWritten } from './node-members.ts';
 import { styleShape } from './svg-box.ts';
@@ -39,6 +39,8 @@ function apply(node: EngineNode, property: string, written: unknown): void {
   const key = camel(property);
   // A shape's paint and font are its own, set as the attribute of the name: see `svg-box.ts`.
   if (styleShape(node, key, value, engine)) return;
+  // A sum of tokens, worked out where the tokens are known: see the engine's `bound-calc.ts`.
+  if (boundSum(node, key, value, engine)) return;
   const as = inlineStyle(node, key, value);
   const next = { ...currentStyle(node) };
   for (const [name, set] of Object.entries(as ?? { [key]: value })) {
@@ -47,6 +49,32 @@ function apply(node: EngineNode, property: string, written: unknown): void {
   }
   // None left is none: a selector reads a style prop as a `style` attribute where none is kept.
   engine.setProp(node, 'style', Object.keys(next).length ? next : null);
+}
+
+const TOKEN_SUM = /^\s*(?:calc|min|max)\([\s\S]*var\(/i;
+
+/**
+ * A length a script sets as a sum of tokens, `calc(1.25rem + var(--tui-font-offset))` as Taiga UI
+ * sizes a field's text, kept for the cascade as a binding of it is, and out of the view's props,
+ * where native would be sent the text. Answers whether it was one; one set again as anything
+ * else is let go, and one the engine refuses leaves what was set before.
+ */
+function boundSum(node: EngineNode, key: string, value: unknown, engine: Engine): boolean {
+  const sum = typeof value === 'string' && TOKEN_SUM.test(value);
+  // An inset by the names it is set by otherwise, `start` say: not each view reads the others.
+  const props = boundProps(key);
+  if (!sum && !props.some((prop) => node.boundByProp?.has(prop))) return false;
+  const bound = props.map((prop) => engine.setBoundStyle(node, prop, sum ? value : null));
+  // One the device cannot work out, said by the engine: what was set before stays.
+  if (bound.includes('refused')) return true;
+  if (!bound.includes(true)) return false;
+  const next = { ...currentStyle(node) };
+  // All the value before was set as: a shorthand's sides, or the margin of an inset's `calc()`.
+  for (const name of Object.keys(inlineStyle(node, key, null) ?? { [key]: null })) {
+    delete next[name];
+  }
+  engine.setProp(node, 'style', Object.keys(next).length ? next : null);
+  return true;
 }
 
 /**

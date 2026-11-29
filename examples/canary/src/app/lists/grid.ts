@@ -20,7 +20,7 @@ const TILE: Record<number, number> = { 2: 170, 3: 112, 4: 84 };
 
 /**
  * A photo library's grid: 5,000 tiles under month headers, windowed a line at a time, with each
- * month pinned across the whole grid while its tiles scroll under it.
+ * month across the whole grid, pinned while its tiles scroll under it or scrolling with them.
  */
 @Component({
   selector: 'x-grid',
@@ -50,6 +50,16 @@ const TILE: Record<number, number> = { 2: 170, 3: 112, 4: 84 };
             >
           </pressable>
         }
+        <pressable
+          class="chip"
+          [class.current]="pinned()"
+          accessibilityRole="switch"
+          [accessibilityState]="{ checked: pinned() }"
+          accessibilityLabel="Pin months"
+          (press)="pinned.set(!pinned())"
+        >
+          <text class="chip-label" [class.current-label]="pinned()">Pin months</text>
+        </pressable>
       </view>
       <virtual-list
         #list
@@ -57,10 +67,11 @@ const TILE: Record<number, number> = { 2: 170, 3: 112, 4: 84 };
         [items]="cells"
         [itemHeight]="heightOf()"
         [keyExtractor]="keyOf"
-        [stickyIndices]="months"
+        [stickyIndices]="pinned() ? months : []"
         [rowGap]="2"
         [virtualListNumColumns]="columns()"
         [virtualListColumnGap]="2"
+        [virtualListFullLine]="isMonth"
       >
         @for (row of list.window(); track row.slot) {
           <view [virtualListRow]="row">
@@ -136,6 +147,7 @@ const TILE: Record<number, number> = { 2: 170, 3: 112, 4: 84 };
 export class GridPage {
   protected readonly counts = [2, 3, 4];
   protected readonly columns = signal(3);
+  protected readonly pinned = signal(true);
   /** The tiles and headers mounted, which stays a screen's worth however far the grid scrolls. */
   protected readonly mounted = signal(0);
   private readonly list = viewChild(VirtualList);
@@ -150,6 +162,7 @@ export class GridPage {
     cell.kind === 'month' ? [index] : [],
   );
   protected readonly keyOf = (cell: Cell) => cell.id;
+  protected readonly isMonth = (cell: Cell) => cell.kind === 'month';
   protected readonly heightOf = computed(() => {
     const tile = TILE[this.columns()] ?? TILE[3]!;
     return (cell: Cell) => (cell.kind === 'month' ? MONTH : tile);

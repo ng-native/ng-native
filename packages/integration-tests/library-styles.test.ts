@@ -7,12 +7,12 @@
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runNgc } from './run-ngc.ts';
 
 /** What the `background` shorthand says of an image where it writes none. */
 const NO_IMAGE = {
@@ -237,6 +237,50 @@ export class Panel {}`;
     assert.equal(named('/app/src/page/panel.ts', empty), false, 'an empty entry');
   });
 
+  it('names the element a component with no selector is hosted by, as a browser has it', () => {
+    // Taiga UI's examples have no selector: Angular hosts each in an element of its own, which
+    // a browser lays out inline as it does any element it does not know.
+    const named = (widget: string) =>
+      withEnv('ANGULAR_NATIVE_SOURCE_BROWSER', '/app/src/helm', () => {
+        const { code } = transformAngular(widget, '/app/src/helm/example.ts', {
+          dev: false,
+          platform: 'ios',
+        });
+        return /ɵngNativeBrowserElements[^\n]*"ng-browser-component"/.test(code);
+      });
+    const head = `import {Component} from '@angular/core';\n`;
+    assert.equal(named(`${head}@Component({ template: '' })\nexport class Example {}`), true);
+    assert.equal(named(`${head}@Component ({ template: '' })\nexport class Spaced {}`), true);
+    assert.equal(
+      named(`${head}@Component({ selector: 'x-one', template: '' })\nexport class One {}`),
+      false,
+    );
+    // Words in its template are not its selector.
+    assert.equal(
+      named(`${head}@Component({ template: 'selector: none' })\nexport class Two {}`),
+      true,
+    );
+  });
+
+  it("hosts a browser source's component with no selector apart from a native one's", () => {
+    // Every component with no selector is hosted by an `ng-component`: a native routed page's
+    // too, which keeps the layout of a native view.
+    const host = (filename: string) =>
+      withEnv('ANGULAR_NATIVE_SOURCE_BROWSER', '/app/src/helm', () => {
+        const { code } = transformAngular(
+          `import {Component} from '@angular/core';\n@Component({ template: '' })\nexport class Page {}`,
+          filename,
+          { dev: false, platform: 'ios' },
+        );
+        return [
+          /selectors:\s*\[\s*\[\s*"([\w-]+)"/.exec(code)?.[1],
+          code.includes('"ng-component"'),
+        ];
+      });
+    assert.deepEqual(host('/app/src/helm/example.ts'), ['ng-browser-component', false]);
+    assert.deepEqual(host('/app/src/page/page.ts'), ['ng-component', true]);
+  });
+
   it("reads its component styles as a browser does, and no other directory's", () => {
     // An example copied from a library's documentation: a flex container that is a row, and a
     // rule that does not parse, which is dropped and not a failed build.
@@ -261,6 +305,21 @@ export class Bar {}`;
       /"flexDirection"/,
     );
     assert.throws(() => compiled('/app/src/page/bar.ts', broken));
+  });
+
+  it('draws its generated boxes and background images, as a library its own', () => {
+    // Taiga UI's surface example sets a wallpaper on its host, and a badge draws its dot after.
+    const widget = `import {Component} from '@angular/core';
+@Component({ selector: 'hlm-wall', template: '', styles: ':host { background: url(wall.jpg) } :host::after { content: "" }' })
+export class Wall {}`;
+    const compiled = (file: string) =>
+      withEnv('ANGULAR_NATIVE_SOURCE_BROWSER', '/app/src/helm', () =>
+        warned(() => transformAngular(widget, file, { dev: false, platform: 'ios' }).code),
+      ).result;
+    const helm = compiled('/app/src/helm/wall.ts');
+    assert.match(helm, /"backgroundUrl":"url\(\\"wall\.jpg\\"\)"/);
+    assert.match(helm, /"::after"/);
+    assert.doesNotMatch(compiled('/app/src/page/wall.ts'), /backgroundUrl/);
   });
 });
 
@@ -861,12 +920,7 @@ describe("an @ng-native package's own components, installed from npm", () => {
   /** The file as `ngc` publishes it, transformed for an app that lists no `libraryStyles`. */
   function published(name: string): { code: string; warnings: string[] } {
     if (!existsSync(dist)) {
-      const compiler = path.dirname(require.resolve('@angular/compiler-cli/package.json'));
-      const ngc = path.join(compiler, 'bundles/src/bin/ngc.js');
-      execFileSync(process.execPath, [ngc, '-p', 'tsconfig.build.json', '--outDir', dist], {
-        cwd: source,
-        stdio: 'pipe',
-      });
+      runNgc(['-p', 'tsconfig.build.json', '--outDir', dist], source);
     }
     const file = path.join(dist, name);
     const { result, warnings } = warned(() =>
@@ -892,7 +946,8 @@ describe("an @ng-native package's own components, installed from npm", () => {
     const classes = new Set(
       rules.flatMap((rule) => rule.compounds.flatMap((c) => (c as { classes: string[] }).classes)),
     );
-    for (const name of ['md-h1', 'md-p', 'md-a', 'md-code', 'md-pre', 'md-table', 'md-img']) {
+    // A paragraph has no rule of its own: it takes the document's size from the host.
+    for (const name of ['md-h1', 'md-marker', 'md-a', 'md-code', 'md-pre', 'md-table', 'md-img']) {
       assert.ok(classes.has(name), name);
     }
     assert.ok(

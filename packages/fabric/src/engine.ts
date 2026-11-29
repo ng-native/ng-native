@@ -8,6 +8,7 @@
  * inherent and is what React's own Fabric renderer does.
  */
 
+import { boundCalc, boundCalcRefusal } from './bound-calc.ts';
 import {
   boundDeclaration,
   boundRefusal,
@@ -780,10 +781,21 @@ export interface EngineNode extends HostNode {
   words?: EngineNode[];
   /** A node the engine made, which no rule matches: it only inherits. */
   anonymous?: true;
+  /** Set on a run's paragraph in a line of text and boxes, which is a span of that line's. */
+  spanned?: true;
+  /**
+   * Set on one that can sit among a paragraph's words, a box on its lines: see `inParagraph`.
+   * An empty one puts nothing on them: see `addsNothing`.
+   */
+  inlineBox?: 'empty' | 'drawn';
+  /** Whether it is a text element that can be a span of a line of words: see `spanOnLine`. */
+  plainSpan?: true;
   /** See `StyleTarget.outsideCascade`. */
   outsideCascade?: true;
   /** See `StyleTarget.styled`. */
   styled?: true;
+  /** See `StyleTarget.browserStyled`. */
+  browserStyled?: true;
   /** `:focus`, from the native focus and blur events. */
   focused?: boolean;
   /** `:active`, set on the responder and every ancestor of it. */
@@ -972,6 +984,8 @@ export interface EngineNode extends HostNode {
   attributeOnly?: Set<string>;
   /** Attributes a package keeps apart from props, for selectors alone. See `keepAttribute`. */
   keptAttributes: Record<string, string> | undefined;
+  /** A control's state a package keeps for `:checked`. See `setControlState`. */
+  controlStates?: Map<string, boolean>;
   /**
    * Set by whoever needs to know which props have been written: each `setProp` with a value adds
    * its key, even one equal to the value already there, and one with `undefined` or `null` takes
@@ -3323,12 +3337,24 @@ const LAID_OUT_HERE = new Set([
  */
 const ASKED_AS_NUMBER: ReadonlySet<string> = new Set([...LAID_OUT_HERE, 'flex', 'flexGrow']);
 /**
- * Whether a box is what an absolute box in it is placed against: one that is not static, or one
- * CSS makes a containing block however it is positioned (see `containsAbsolutes`).
+ * Nodes whose mask a drawer draws, which are positioned to hold the drawing: what an absolute box
+ * in one is placed against (see `Engine.masked`).
+ */
+const holdsMask = new WeakSet<EngineNode>();
+/** Nodes whose background image a drawer draws, positioned to hold it as one with a mask is. */
+const holdsBackground = new WeakSet<EngineNode>();
+
+/**
+ * Whether a box is what an absolute box in it is placed against: one that is not static, one CSS
+ * makes a containing block however it is positioned (see `containsAbsolutes`), or one holding a
+ * drawn mask or background image.
  */
 function placesItself(node: EngineNode): boolean {
   return (
-    readStyle(node, 'position') !== 'static' || containsAbsolutes((key) => readStyle(node, key))
+    readStyle(node, 'position') !== 'static' ||
+    holdsMask.has(node) ||
+    holdsBackground.has(node) ||
+    containsAbsolutes((key) => readStyle(node, key))
   );
 }
 
@@ -3949,6 +3975,9 @@ interface Flow {
   readonly members: ReadonlySet<EngineNode>;
   /** The boxes in a line box among blocks, each named by the first box of its line. */
   readonly lined: ReadonlyMap<EngineNode, EngineNode>;
+  /** What each line of words starts with, after its empty boxes, and what it ends with. */
+  readonly opens: ReadonlySet<EngineNode>;
+  readonly closes: ReadonlySet<EngineNode>;
   /**
    * The room its lines need under the baseline, as `hang` works it out: of a block of lines, and
    * of each line among blocks by its first box.
@@ -3970,11 +3999,10 @@ interface Flow {
  */
 interface LineBox {
   handle: FabricNode | null;
-  top: number;
-  /** Where its boxes sit along it, by the `text-align` its container has: see `alongLine`. */
-  along?: string;
-  /** How tall its strut holds it, and the room in that under the baseline: see `lineStrut`. */
-  strut?: LineStrut;
+  /** Whether it holds words, and is a paragraph: see `Engine.lineBox`. */
+  text?: boolean;
+  /** Its props as committed: see `Engine.lineProps`. */
+  props: Record<string, unknown>;
   handles: readonly FabricNode[];
   in: EngineNode;
 }
@@ -4113,9 +4141,6 @@ const BOX_KEYS = [
 const underLine = (container: EngineNode, first: EngineNode): number =>
   container.flow?.unders?.get(first) ?? 0;
 
-const sameStrut = (a: LineStrut | undefined, b: LineStrut): boolean =>
-  a?.minHeight === b.minHeight && a.alignContent === b.alignContent;
-
 /**
  * Whether a fixed box is committed under its page wherever it is: on Android, whose screen and
  * root views clip each view in them to its bounds, where a fixed box draws past its own, as a
@@ -4232,6 +4257,9 @@ const FIXED_LAYER = {
   // A view of layout alone is flattened into its parent, which is the view that clips.
   collapsable: false,
 };
+
+/** A line box of words and boxes: a paragraph, which touches pass through as a row's do. */
+const TEXT_LINE = { pointerEvents: 'box-none' };
 
 const LINE_BOX = {
   flexDirection: 'row',
@@ -4372,7 +4400,9 @@ function blockContainer(
     return unsqueezed(props);
   }
   props['flexDirection'] = 'row';
-  props['flexWrap'] = 'wrap';
+  // A box on a paragraph's lines is laid out again at the size it measured, rounded to the
+  // pixel grid, which can be a hair too narrow for its own line: it keeps that line whole.
+  props['flexWrap'] = isTextElement(node.parent) || inTextLine(node) ? 'nowrap' : 'wrap';
   // An empty box sits on the line's baseline, which is its bottom edge.
   //
   // ponytail: and so does one with text, by its bottom edge where a browser has its text's
@@ -5208,6 +5238,12 @@ function borderBoxRatio(
  */
 const BREAKS = /[\s\-\u00ad\u200b\u2010\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 
+/**
+ * What a box among a paragraph's words is to `unbroken`: a place to break, as a browser has beside
+ * an inline-block and in a link's own words. Held to one line it would be cut off.
+ */
+const BOX_ON_LINE = '\u200b';
+
 /** Whether a paragraph's text, all its runs together, is one word: something, with no break. */
 function unbroken(node: EngineNode): boolean {
   let text = '';
@@ -5215,6 +5251,7 @@ function unbroken(node: EngineNode): boolean {
     for (const child of from.childList) {
       if (child.nodeKind === 'text') text += child.nodeText;
       else if (isTextElement(child)) collect(child);
+      else if (child.inlineBox === 'drawn') text += BOX_ON_LINE;
     }
   };
   collect(node);
@@ -5610,17 +5647,18 @@ const NO_BREAK_SPACE = '\u00a0';
 /**
  * A run of text as the words of a line, each with the space after it: a no-break space, which a
  * paragraph draws at its end where it drops any other. The run's own first and last space are
- * kept where something on the line is before or after it.
+ * kept where something on the line is before or after it. `leads` looks at all that is before the
+ * run, so it is asked only where the run starts with a space and has words.
  *
  * ponytail: the space is part of the word, so a word that ends its line is a space wider than a
  * browser has it, and wraps that much sooner.
  */
-function wordsOf(run: string, leads: boolean, trails: boolean): string[] {
+function wordsOf(run: string, leads: () => boolean, trails: boolean): string[] {
   const words = run.split(/[ \t\n\r\f]+/).filter((word) => word !== '');
   if (!words.length) return words;
   const last = words.length - 1;
   const spaced = words.map((word, at) => (at < last ? word + NO_BREAK_SPACE : word));
-  if (leads && trimStart(run) !== run) spaced[0] = NO_BREAK_SPACE + spaced[0];
+  if (trimStart(run) !== run && leads()) spaced[0] = NO_BREAK_SPACE + spaced[0];
   if (trails && trimEnd(run) !== run) spaced[last] += NO_BREAK_SPACE;
   return spaced;
 }
@@ -5991,33 +6029,185 @@ interface KeptHoist {
  * as they are in HTML.
  *
  * ponytail: worked out when the run itself changes. A run that stops being the first or last
- * because a sibling arrived keeps its old trim until it next changes, which is a space at most.
+ * because a sibling arrived keeps its old trim until it next changes, which is a space at most,
+ * but in an app with inline elements: a box among the words can come or go (`settleInlines`).
  */
 function paragraphText(node: EngineNode): string {
   let root = node.parent;
   // Text written straight into a view is a paragraph of its own, and all of it.
-  if (root === null || !isTextElement(root))
+  if (root === null || !isTextElement(root)) {
+    if (node.box?.spanned) return lineText(node);
     return node.box ? trimEnds(node.nodeText) : node.nodeText;
-  // A text element a view stands in for, which places what it holds: no paragraph runs past it.
-  const inParagraph = (above: EngineNode | null) =>
-    isTextElement(above) && !aligningText(above as EngineNode);
+  }
+  // A span of a line of words, `<code>` beside a link: its line breaks are spaces, as the line's,
+  // and its runs are trimmed where it starts and ends the line, as a paragraph's are. One of
+  // HTML's, given a browser's defaults: white space in a run is one space, though one that ends
+  // a run and one that starts the next are both drawn, where a browser draws one. A `<text>`
+  // keeps its line breaks, as React Native's does.
+  const collapses = root.spanned === true ? !inPre(root) : browsersText(root);
+  return paragraphRun(node, root, collapses);
+}
+
+/** Whether a text element is HTML's, laid out as a browser lays it out: see `Engine.setInline`. */
+const browsersText = (node: EngineNode): boolean =>
+  TEXT_ELEMENTS.has(node.tag) &&
+  (node.inlineLevel !== undefined || node.browserStyled === true) &&
+  !inPre(node);
+
+/**
+ * Whether a text element is in a `<pre>`, whose white space a browser keeps as written, and keeps
+ * in what it holds: a `<code>` in one, as JSON is shown, with a link or any box between them.
+ *
+ * ponytail: `white-space` is read nowhere else, and `pre` set by a rule is refused at build time.
+ */
+function inPre(node: EngineNode): boolean {
+  for (let at: EngineNode | null = node; at; at = at.parent) {
+    if (at.tag === 'pre') return true;
+  }
+  return false;
+}
+
+/** A run of a paragraph, without the space at the paragraph's very start or end. */
+function paragraphRun(node: EngineNode, start: EngineNode, collapse: boolean): string {
+  let root = start;
+  while (runsInto(root.parent)) root = root.parent!;
+  // A span of a line starts and ends the paragraph only where it starts and ends the line.
+  const [opens, closes] = root.spanned ? lineEnds(root) : [true, true];
   // The commonest paragraph by far: one run and nothing else, so it is both the first and last.
-  if (root.childList.length === 1 && !inParagraph(root.parent)) return trimEnds(node.nodeText);
-  while (inParagraph(root.parent)) root = root.parent!;
-  const runs: EngineNode[] = [];
-  const collect = (from: EngineNode) => {
-    for (const child of from.childList) {
-      if (child.nodeKind === 'text') {
-        if (child.nodeText) runs.push(child);
-      } else if (isTextElement(child)) collect(child);
-    }
-  };
-  collect(root);
-  let text = node.nodeText;
-  if (runs[0] === node) text = trimStart(text);
-  if (runs[runs.length - 1] === node) text = trimEnd(text);
+  const alone = root === start && root.childList.length === 1;
+  const runs = alone ? [node] : wordsAndBoxes(root);
+  let text = collapse ? collapsed(node.nodeText) : node.nodeText;
+  if (opens && runs[0] === node) text = trimStart(text);
+  if (closes && runs.at(-1) === node) text = trimEnd(text);
   return text;
 }
+
+/** Whether a paragraph runs on into a text element, which one a view stands in for stops. */
+const runsInto = (above: EngineNode | null): boolean =>
+  isTextElement(above) && !aligningText(above as EngineNode);
+
+/**
+ * What is on a paragraph's lines: its runs, and the boxes among them, as the space before one is
+ * no space at its end. An empty box puts nothing there, `::before { content: '' }`.
+ */
+function wordsAndBoxes(node: EngineNode, found: EngineNode[] = []): EngineNode[] {
+  for (const child of node.childList) {
+    if (child.nodeKind === 'text') {
+      if (child.nodeText) found.push(child);
+    } else if (isTextElement(child)) wordsAndBoxes(child, found);
+    else if (child.inlineBox === 'drawn') found.push(child);
+  }
+  return found;
+}
+
+/** Whether a box starts its line, with nothing on it before the box, and whether it ends it. */
+function lineEnds(node: EngineNode): [boolean, boolean] {
+  const flow = node.parent?.flow;
+  if (!flow?.lined.has(node)) return [true, true];
+  return [flow.opens.has(node), flow.closes.has(node)];
+}
+
+/** Each box that starts or ends a line in one of two plans of a block, and not in the other. */
+function movedEnds(before: Flow, after: Flow): EngineNode[] {
+  return (['opens', 'closes'] as const).flatMap((end) => [
+    ...[...before[end]].filter((box) => !after[end].has(box)),
+    ...[...after[end]].filter((box) => !before[end].has(box)),
+  ]);
+}
+
+/**
+ * A run of text in a line of words and boxes, as the line shows it: its spaces beside a box kept,
+ * and those at the line's start or end dropped.
+ */
+function lineText(node: EngineNode): string {
+  const [opens, closes] = lineEnds(node);
+  // A line break written in the template is a space, as white space is between words.
+  let text = inPre(node) ? node.nodeText : collapsed(node.nodeText);
+  if (opens) text = trimStart(text);
+  return closes ? trimEnd(text) : text;
+}
+
+/**
+ * The space between two boxes on a line of words, a run of nothing but white space, which is a
+ * space of the paragraph's: `<b>Files</b> <i>3</i>`. Elsewhere such a run is nothing.
+ */
+function spacesInLines(
+  node: EngineNode,
+  plan: FlowPlan<EngineNode>,
+  lined: Map<EngineNode, EngineNode>,
+): void {
+  const children = node.childList;
+  for (let at = 1; at < children.length - 1; at++) {
+    const blank = children[at]!;
+    if (blank.nodeKind !== 'text' || blank.nodeText.trim() !== '') continue;
+    const first = lined.get(children[at - 1]!);
+    if (first === undefined || lined.get(children[at + 1]!) !== first) continue;
+    if (wordsLine(plan.lines.get(first)!.boxes)) lined.set(blank, first);
+  }
+}
+
+/**
+ * Whether a run written straight into a view is drawn: one with words, and white space between
+ * two boxes on a line of words, which is a space there (see `spacesInLines`).
+ */
+const drawnText = (parent: EngineNode, text: EngineNode): boolean =>
+  trimEnds(text.nodeText) !== '' || parent.flow?.lined.has(text) === true;
+
+/** Whether a box on a line puts nothing on it: an empty inline box, see `addsNothing`. */
+const nothingOnLine = (box: EngineNode): boolean =>
+  box.nodeKind === 'element' ? addsNothing(box) : box.nodeText.trim() === '';
+
+/**
+ * Whether anything is on the line before a child: a run's space at the start of a line goes, and
+ * an empty inline box puts nothing there, Taiga UI's `.t-wrapper::before { content: '' }`.
+ */
+function holdsBefore(parent: EngineNode, at: number): boolean {
+  for (let before = 0; before < at; before++) {
+    const child = parent.childList[before]!;
+    if (!nothingOnLine(child)) return true;
+  }
+  return false;
+}
+
+/** White space as one space, as CSS collapses it between words. */
+const collapsed = (text: string): string => text.replace(/[\t\n\r\f ]+/g, ' ');
+
+/** Whether a box is on a line of words, a paragraph's: see `Engine.lineBox`. */
+function inTextLine(node: EngineNode): boolean {
+  const flow = node.parent?.flow;
+  const first = flow?.lined.get(node);
+  return first !== undefined && wordsLine(flow!.plan.lines.get(first)!.boxes);
+}
+const isRun = (node: EngineNode): boolean => node.nodeKind === 'text';
+const NO_BOXES: readonly EngineNode[] = [];
+
+/**
+ * Whether a line among blocks is a paragraph: one with a run of text on it, or a span of text
+ * beside a box, which wraps with the words around the box. Spans alone are the boxes they were.
+ */
+function wordsLine(boxes: readonly EngineNode[]): boolean {
+  const known = wordsLines?.get(boxes);
+  if (known !== undefined) return known;
+  const words =
+    boxes.some(isRun) || (boxes.some(spanOnLine) && boxes.some((box) => !isTextElement(box)));
+  wordsLines?.set(boxes, words);
+  return words;
+}
+
+/**
+ * What `wordsLine` found of each line, while a commit runs: every box on a line asks of its line,
+ * which would read the whole line once a box. Made at a commit's start and dropped at its end,
+ * as a box's children change between commits, and dropped when a box's style makes it a span or
+ * a box on a paragraph's lines, or neither (`settleAmongWords`).
+ */
+let wordsLines: WeakMap<readonly EngineNode[], boolean> | undefined;
+
+/**
+ * Whether a text element on a line of words is one of the paragraph's spans: one with no size,
+ * padding, border or margin, which a span of native text has none of. One with any is a box.
+ */
+const spanOnLine = (node: EngineNode): boolean =>
+  node.nodeKind === 'element' && node.plainSpan === true && isTextElement(node);
 
 /** The part of a node `viewNameOf` reads: an engine node, or any host's mirror of one. */
 export interface ViewNameNode {
@@ -6031,6 +6221,12 @@ export interface ViewNameNode {
   readonly childList?: readonly ViewNameNode[];
   /** Set on the paragraph the engine makes for a run of text written straight into a view. */
   readonly anonymous?: boolean;
+  /** Whether a browser lays it out inline: see `Engine.setInline`. */
+  readonly inlineLevel?: 'always' | 'unless-block';
+  /** Whether it is the paragraph of a run in a line of text, a span of it: see `EngineNode`. */
+  readonly spanned?: true;
+  /** Whether it can sit among a paragraph's words: see `inParagraph`. */
+  readonly inlineBox?: 'empty' | 'drawn';
   /** Set on a text element that lays out what it holds itself: see `Engine.settleBoxed`. */
   readonly boxed?: boolean;
   /** Its props, of which `horizontal` decides which scroll view a scroll view is on Android. */
@@ -6049,14 +6245,61 @@ function isTextElement(node: ViewNameNode | null): boolean {
   return !TEXT_ELEMENTS.has(node.tag) || holdsOnlyText(node);
 }
 
-/** Whether a text element holds text and nothing else. One that holds nothing holds no text. */
+/**
+ * Whether a text element holds text and nothing else, but for boxes a browser lays out inline
+ * among its words, which the paragraph holds as views on its lines: see `inParagraph`. One that
+ * holds nothing holds no text, and one that holds only such boxes is no paragraph.
+ */
 function holdsOnlyText(node: ViewNameNode): boolean {
   const children = node.childList ?? [];
+  let boxes = false;
   for (const child of children) {
-    if (child.nodeKind === 'element' && !isTextElement(child)) return false;
+    if (child.nodeKind !== 'element' || isTextElement(child)) continue;
+    if (!inParagraph(child)) return false;
+    boxes = true;
   }
-  return children.length > 0;
+  // Boxes with no words among them are a line of boxes, which keep their margins there. Read
+  // only where there are boxes: this is asked as each child of a `<p>` comes, goes or changes.
+  return boxes ? children.some(hasWords) : children.length > 0;
 }
+
+const hasWords = (node: ViewNameNode): boolean =>
+  node.nodeKind === 'element' ? isTextElement(node) : /\S/.test(textOf(node));
+const textOf = (node: ViewNameNode): string => (node as { nodeText?: string }).nodeText ?? '';
+
+/**
+ * Whether an element in a text element is a box on the paragraph's lines, as a link with an icon
+ * is in a browser's paragraph: an element a browser lays out inline (`Engine.setInline`), a plain
+ * view, in the flow and with no display that is a block. Fabric lays a view in a paragraph out as
+ * an attachment, as wide and tall as its content, on the line with the words around it.
+ */
+const inParagraph = (node: ViewNameNode): boolean => node.inlineBox !== undefined;
+
+/** Whether an element is one `inParagraph` can be, by its own style as the cascade has it now. */
+function inlineBox(node: EngineNode, style: Record<string, unknown>): boolean {
+  const view =
+    node.boxed === true || (registeredViewName(node.tag) ?? DEFAULT_VIEW) === DEFAULT_VIEW;
+  if (!node.inlineLevel || !view) return false;
+  const display = style['display'];
+  if (display != null && !INLINE_DISPLAYS.has(display as string)) return false;
+  // Native lays a view among a paragraph's words out by its own box alone, with no margin
+  // around it: a box with one is laid out in a line of boxes, which keeps it.
+  //
+  // ponytail: such a box among words breaks the line, as every box did. Give it its margin as
+  // padding of a view around it if a library is seen spacing a link in a sentence so.
+  if (AROUND_KEYS.some((key) => !isNone(ownLayout(node, key)))) return false;
+  return !OUT_OF_FLOW.has(style['position'] as string);
+}
+
+const AROUND_KEYS = BOX_KEYS.filter((key) => key.startsWith('margin'));
+const isNone = (value: unknown): boolean => value == null || value === 0 || value === 'auto';
+
+/** Whether a text element has no size, padding, border or margin: what a span can be. */
+const plainSpan = (style: Record<string, unknown>): boolean =>
+  BOX_KEYS.every((key) => {
+    const value = style[key];
+    return value == null || value === 0 || value === 'auto';
+  });
 
 const ALIGNS = new Set(['center', 'flex-end', 'space-around', 'space-evenly']);
 
@@ -6190,6 +6433,7 @@ export function viewNameOf(node: ViewNameNode): string {
     return DEFAULT_VIEW;
   }
   if (node.boxed) return DEFAULT_VIEW;
+  if (node.spanned) return VIRTUAL_TEXT;
   // The paragraph the engine makes for a view's loose text is under a view, whatever the name
   // of the element that view is.
   return nestedText(node) ? VIRTUAL_TEXT : PARAGRAPH;
@@ -6626,6 +6870,12 @@ function boundFrom(prop: string, text: string, on: string): DeferredDeclaration 
     return { props: [prop], on, within: CURRENT_COLOUR_MARKER };
   }
   if (BOUND_TOKEN.test(text)) return boundDeclaration(prop, tokenFromValue(text), on);
+  // A sum of tokens, `calc(1.25rem + var(--tui-font-offset))`: see `bound-calc.ts`.
+  const calc = boundCalc(text);
+  if (calc !== undefined) {
+    const within = { __calc: { expression: calc, kind: 'length' } };
+    return { props: [prop], ...(on === undefined ? {} : { on }), within };
+  }
   // The parent's, as a rule's `inherit` is: `unset` too, for a property CSS inherits.
   if (inheritsInline(prop, text)) return { props: [prop], on, inherit: true };
   if (prop !== 'transform') return boundRelativeLength(prop, text, on);
@@ -6693,8 +6943,12 @@ class RetainedNode {
   box: EngineNode | undefined = undefined;
   words: EngineNode[] | undefined = undefined;
   anonymous: true | undefined = undefined;
+  spanned: true | undefined = undefined;
+  inlineBox: 'empty' | 'drawn' | undefined = undefined;
+  plainSpan: true | undefined = undefined;
   outsideCascade: true | undefined = undefined;
   styled: true | undefined = undefined;
+  browserStyled: true | undefined = undefined;
   bornIn: number | undefined = undefined;
   truncates: true | undefined = undefined;
   // Written on nodes that never had one: a style set inline, and every node a commit forgets. A
@@ -6874,8 +7128,12 @@ const ENGINE_NODE_FIELDS = {
   box: true,
   words: true,
   anonymous: true,
+  spanned: true,
+  inlineBox: true,
+  plainSpan: true,
   outsideCascade: true,
   styled: true,
+  browserStyled: true,
   focused: true,
   active: true,
   hovered: true,
@@ -6927,6 +7185,7 @@ const ENGINE_NODE_FIELDS = {
   nativeView: true,
   attributeOnly: true,
   keptAttributes: true,
+  controlStates: true,
   writes: true,
   propWatches: true,
   paintsOn: true,
@@ -7234,9 +7493,15 @@ const NAMES_NO_PAINT: readonly string[] = ['vectorEffect'];
  */
 const BOX = /^(experimental_)?background|^(border|padding|margin|outline)|^boxShadow$/;
 
-/** Take the box off a shape's style: see `BOX`. Not off the drawing, nor its HTML in it. */
+/** Whether a drawing's view is a shape: not the drawing, nor its HTML in it. */
+const isShape = (viewName: string): boolean =>
+  viewName.startsWith('RNSVG') &&
+  !viewName.startsWith('RNSVGSvgView') &&
+  viewName !== 'RNSVGForeignObject';
+
+/** Take the box off a shape's style: see `BOX`. */
 function noBoxOnShape(viewName: string, props: Record<string, unknown>): void {
-  if (viewName.startsWith('RNSVGSvgView') || viewName === 'RNSVGForeignObject') return;
+  if (!isShape(viewName)) return;
   for (const key of Object.keys(props)) if (BOX.test(key)) delete props[key];
 }
 
@@ -7640,14 +7905,24 @@ function wantsGenerated(node: EngineNode, boxes: GeneratedFor): boolean {
   return hasGeneratedAttribute(node, boxes);
 }
 
-/** Whether an element has an attribute a rule gives the box to by that alone. */
+/**
+ * Whether an element has an attribute a rule gives the box to by that alone, or a control's state
+ * of that name, which `:checked` is filed by: the rule itself says which it reads.
+ */
 function hasGeneratedAttribute(node: EngineNode, boxes: GeneratedFor): boolean {
   for (const name of boxes.attributes) {
+    if (node.controlStates?.get(name) === true) return true;
     const value = attributeOf(node, name);
     if (value !== undefined && value !== null && value !== false) return true;
   }
   return false;
 }
+
+/**
+ * Whether a box of a pseudo-element is drawn by its `content`: `::before` and `::after`. A
+ * package's own, a progress bar's value, is drawn while it is there.
+ */
+const byContent = (tag: string): boolean => tag === BEFORE || tag === AFTER;
 
 /** What a generated box has before any rule: a browser's is not positioned, where a view is. */
 const GENERATED_STYLE = { position: 'static' };
@@ -7786,6 +8061,97 @@ const emptyBrush = (value: unknown): boolean =>
   value !== null &&
   (value as { type?: unknown }).type === 0 &&
   (value as { payload?: unknown }).payload == null;
+
+/**
+ * One axis of a mask's size, as `@ng-native/metro` compiles it: points, a percentage, `auto`,
+ * `contain` or `cover`, or a length no larger than a share of the box with points added,
+ * `calc(min(1em, 100%) + 20px)`, which is `{ size: 16, upTo: '100%', plus: 20 }` at 16px.
+ */
+export type MaskAxis =
+  | number
+  | string
+  | { readonly size: number | string; readonly upTo?: string; readonly plus?: number };
+
+/** A box's mask, settled against the node: what `Engine.setMaskDrawer` is told. */
+export interface MaskStyle {
+  /** The image, `url("icon.svg")` or a `data:` URL, as written. */
+  readonly image: string;
+  readonly width: MaskAxis;
+  readonly height: MaskAxis;
+  /** Where it is placed, as a background position is: `{ left: '50%', top: '50%' }`. */
+  readonly position: Readonly<Record<string, number | string>>;
+  /** The colour the box would paint, which the mask is drawn in. */
+  readonly colour: unknown;
+}
+
+export type MaskDrawer = (node: EngineNode, mask: MaskStyle | null) => void;
+
+/** What a node's mask is compiled to, none of which a native view reads. */
+const MASK_KEYS = ['maskImage', 'maskWidth', 'maskHeight', 'maskPosition'] as const;
+/** Where a mask is placed with no `mask-position`: the box's top left. */
+const MASK_ORIGIN = { left: '0%', top: '0%' };
+
+/** One `url()`, its address bare or quoted, with nothing after it: a mask's one layer. */
+const ONE_URL =
+  /^url\(\s*(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|(?:[^"'()\s\\]|\\[\s\S])*)\s*\)$/i;
+
+/**
+ * A style's mask, settled: none where its image is no `url()`, as `none` or a gradient is not,
+ * and `undefined` where it is several, which a token can hold and the compiler cannot see.
+ */
+function maskOf(style: Record<string, unknown>): MaskStyle | null | undefined {
+  const written = style['maskImage'];
+  const image = typeof written === 'string' ? written.trim() : '';
+  if (!/^url\(/i.test(image)) return null;
+  if (!ONE_URL.test(image)) return undefined;
+  return {
+    image,
+    width: (style['maskWidth'] ?? 'auto') as MaskAxis,
+    height: (style['maskHeight'] ?? 'auto') as MaskAxis,
+    position: (style['maskPosition'] ?? MASK_ORIGIN) as MaskStyle['position'],
+    colour: style['backgroundColor'] ?? null,
+  };
+}
+
+/**
+ * A box's background image, `background: url('/wallpaper.jpg') center / cover`, settled against
+ * the node: what `Engine.setBackgroundDrawer` is told. Its size, position and repeat are the
+ * first layer's, as React Native names a gradient's.
+ */
+export interface BackgroundStyle {
+  /** The image, `url("/wallpaper.jpg")`, as written. */
+  readonly image: string;
+  /** `cover`, `contain` or `{ x, y }` of points, percentages and `auto`. */
+  readonly size: unknown;
+  readonly position: unknown;
+  readonly repeat: unknown;
+}
+
+export type BackgroundDrawer = (node: EngineNode, background: BackgroundStyle | null) => void;
+
+/**
+ * Whether an element sets an image of its own, `none` or a gradient, over a stylesheet's `url()`
+ * not marked `!important`: as native names it, as a script's `style.backgroundImage` does, or
+ * bound from a token.
+ */
+const setsOwnImage = (node: EngineNode, inline: Readonly<Record<string, unknown>>): boolean =>
+  (inline['experimental_backgroundImage'] != null ||
+    inline['backgroundImage'] != null ||
+    node.boundByProp?.has('backgroundImage') === true) &&
+  !node.styleCache?.important?.has('backgroundUrl');
+
+/** A style's background image, settled: none where it has no `url()`. */
+function backgroundOf(style: Record<string, unknown>): BackgroundStyle | null {
+  const image = style['backgroundUrl'];
+  if (typeof image !== 'string' || !/^url\(/i.test(image.trim())) return null;
+  const first = (key: string) => (style[key] as unknown[] | undefined)?.[0] ?? null;
+  return {
+    image: image.trim(),
+    size: first('experimental_backgroundSize') ?? 'auto',
+    position: first('experimental_backgroundPosition') ?? MASK_ORIGIN,
+    repeat: first('experimental_backgroundRepeat') ?? { x: 'repeat', y: 'repeat' },
+  };
+}
 
 /**
  * A token set to whitespace alone, written as the compiler writes `--x: ;`: an empty keyword, which
@@ -8941,6 +9307,8 @@ export class Engine implements HostEngine {
     if (there) return this.removeChild(node, there);
     const made = this.createElement(box, node.templateSheet);
     this.setDefaultStyle(made, GENERATED_STYLE);
+    // Inline, as a browser's is until a rule gives it a display.
+    this.setInline(made, 'always');
     if (box === BEFORE) this.insertBefore(node, made, node.childList[0] ?? null);
     else this.appendChild(node, made);
   }
@@ -9686,6 +10054,21 @@ export class Engine implements HostEngine {
   }
 
   /**
+   * Say a control's state, `checked`, `indeterminate` or `placeholder-shown`, which a library's
+   * `:checked`, `:indeterminate` and `:placeholder-shown` match by, apart from any attribute of that
+   * name: a browser's checkbox is checked by a tap or a script, and its `checked` attribute is what
+   * it starts as. `undefined`
+   * leaves the state to the prop of the name again, as it is for a node nobody says one of.
+   */
+  setControlState(node: EngineNode, name: string, on: boolean | undefined): void {
+    if (node.controlStates?.get(name) === on) return;
+    if (on === undefined) node.controlStates?.delete(name);
+    else (node.controlStates ??= new Map()).set(name, on);
+    if (this.generated !== null) this.generateFor(node, name);
+    if (this.styles.reads(name)) this.markProps(node, true, this.styles.readsBeside(name));
+  }
+
+  /**
    * Keep an attribute of a node apart from its props: matched by a selector, over a prop of the
    * same name, and committed to nothing. For a package that keeps attributes a native view reads
    * under other names, as `@ng-native/web-compat` keeps a drawing's `width`. What depends on it is
@@ -9817,13 +10200,27 @@ export class Engine implements HostEngine {
   /** Whether a bound value is one CSS has none of, which is dropped with a warning. */
   private refusedBound(node: EngineNode, prop: string, text: string): boolean {
     const why = boundRefusal(prop, text);
-    if (why === undefined) return false;
+    // A sum of tokens the stylesheet's compiler refuses too: see `bound-calc.ts`.
+    const unread = why === undefined ? boundCalcRefusal(text, MIXED_KEYS.has(prop)) : undefined;
+    if (why === undefined && unread === undefined) return false;
     const name =
       prop === 'fontSmoothing'
         ? '-webkit-font-smoothing'
         : prop.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-    this.reportDroppedDeclaration(name, text, node.tag, why);
+    if (why !== undefined) this.reportDroppedDeclaration(name, text, node.tag, why);
+    else this.reportUnreadSum(name, text, node.tag, unread!);
     return true;
+  }
+
+  /** A bound sum of tokens the device cannot work out, which CSS has: said once per value. */
+  private reportUnreadSum(prop: string, value: string, on: string, why: string): void {
+    const report = `${on} ${prop}: ${value}`;
+    if (!this.dev || this.droppedDeclarations.has(report)) return;
+    this.droppedDeclarations.add(report);
+    console.warn(
+      `[angular-native] ${prop}: ${value}, in a style on <${on}>, is not worked out: ${why}.` +
+        ' What was set before stays.',
+    );
   }
 
   /**
@@ -10327,11 +10724,14 @@ export class Engine implements HostEngine {
    * optimisation.
    */
   commit(): boolean {
+    const outer = wordsLines === undefined;
+    if (outer) wordsLines = new WeakMap();
     try {
       const committed = this.commitChanges();
       this.setEndedOwned();
       return committed;
     } finally {
+      if (outer) wordsLines = undefined;
       // A commit on a disposed engine, or one a listener disposed it during, can have handed
       // native an animation, a transition or a move to lay out: each is taken back at once.
       if (this.disposed) this.letGoNative();
@@ -11301,7 +11701,7 @@ export class Engine implements HostEngine {
       if (this.asked & LAYOUTS && !this.settling) this.replanPlain(node);
       return;
     }
-    if (this.inlines) this.settleInlines(node);
+    if (this.inlines) this.settleInlines(node, !TEXT_ELEMENTS.has(node.tag));
     this.replan(node);
   }
 
@@ -11398,15 +11798,70 @@ export class Engine implements HostEngine {
   /**
    * Settle the display of a box that is inline in a browser, and of each such box it holds:
    * those first, since the plan about to be made for this one reads them, and each is reconciled
-   * after it.
+   * after it. What a text element holds is settled with what the outermost one is in, `within`,
+   * before any is named: `<p>See <b>bold <a>link</a></b></p>` is one paragraph by the link.
+   * Answers whether any of what it holds changed.
    */
-  private settleInlines(node: EngineNode): void {
+  private settleInlines(node: EngineNode, within: boolean): boolean {
+    let changed = node.structureDirty;
     for (const child of node.childList) {
-      if (child.inlineLevel === 'unless-block') this.settleInline(child);
-      else if (child.inlineLevel === 'always') this.settleLine(child);
+      if (within && TEXT_ELEMENTS.has(child.tag) && !this.isClean(child)) {
+        changed = this.settleInlines(child, true) || changed;
+      }
+      changed = this.settleInlineChild(child) || changed;
     }
     if (node.inlineLevel === 'unless-block') this.settleInline(node);
     else if (node.inlineLevel === 'always') this.settleLine(node);
+    // A box that came, went, or is empty or no longer can change where the words of a paragraph
+    // start and end, and whether they are one word: the outermost text element's, which is the
+    // paragraph, and is told of what changed in those it holds.
+    if (changed && isTextElement(node) && !isTextElement(node.parent)) {
+      dirtyProps(node);
+      this.trimEndsOf(node);
+    }
+    return changed;
+  }
+
+  /** Settle one of the children `settleInlines` goes through, and answer whether it changed. */
+  private settleInlineChild(child: EngineNode): boolean {
+    if (child.inlineLevel === 'unless-block') this.settleInline(child);
+    else if (child.inlineLevel === 'always') this.settleBoxed(child);
+    // After the display it is given for what it holds, which it can sit in a paragraph by,
+    // and before its line, which is laid out for sitting there.
+    const changed = child.nodeKind === 'element' && this.settleAmongWords(child);
+    if (child.inlineLevel === 'always') this.settleLine(child);
+    return changed;
+  }
+
+  /**
+   * Note whether a box can sit among a paragraph's words (`inParagraph`), and whether a text
+   * element can be one of its spans (`spanOnLine`), by its style now: settled before its parent
+   * is named and laid out, which read them, and so before the box itself is styled again.
+   * Answers whether either changed.
+   */
+  private settleAmongWords(node: EngineNode): boolean {
+    // Its `content` written now, which is what makes a generated box empty or not.
+    if (isGenerated(node.tag)) this.undrawn(node);
+    this.flowStyles.clear();
+    const style = this.flowStyle(node);
+    this.flowStyles.clear();
+    const box = this.boxAmongWords(node, style);
+    const span = (TEXT_ELEMENTS.has(node.tag) && plainSpan(style)) || undefined;
+    // Its place on the baseline hangs on what it holds: see `onTextBaseline`.
+    if (box && node.subtreeDirty) dirtyProps(node);
+    if (node.inlineBox === box && node.plainSpan === span) return false;
+    node.inlineBox = box;
+    node.plainSpan = span;
+    if (wordsLines) wordsLines = new WeakMap();
+    dirtyProps(node);
+    return true;
+  }
+
+  /** What a box that can sit among a paragraph's words is there: empty, drawn, or no such box. */
+  private boxAmongWords(node: EngineNode, style: Record<string, unknown>): EngineNode['inlineBox'] {
+    if (node.inlineLevel === undefined || !inlineBox(node, style)) return undefined;
+    if (this.generated !== null) this.writeContents(node);
+    return addsNothing(node) ? 'empty' : 'drawn';
   }
 
   /**
@@ -11415,15 +11870,19 @@ export class Engine implements HostEngine {
    * browser, and a view's children are a column. Nothing where it holds only text, which a text
    * element lays out itself, or where it has a display of its own.
    *
-   * ponytail: the elements that are text and nothing else. A button or a link with no display
-   * is inline too, and is left the flex box it has been: one as wide as an item that is as wide
-   * as its content, `width: 100%`, is as wide as the room where it sits in a line. Fit the item
-   * to its content first if a library leaves a button's display to the browser.
+   * A button or a link with no display does the same among a paragraph's words, where it is a
+   * box on the paragraph's lines: a link's icon and its words are one line.
+   *
+   * ponytail: elsewhere a button or a link with no display is left the flex box it has been: one
+   * as wide as an item that is as wide as its content, `width: 100%`, is as wide as the room
+   * where it sits in a line. Fit the item to its content first if a library leaves a button's
+   * display to the browser there.
    */
   private settleLine(node: EngineNode): void {
     this.settleBoxed(node);
+    const amongWords = inParagraph(node) && (isTextElement(node.parent) || inTextLine(node));
     const holds =
-      inlineText(node) &&
+      (inlineText(node) || amongWords) &&
       !isTextElement(node) &&
       node.childList.some((child) => child.nodeKind === 'element');
     if (holds === (node.lined === true)) return;
@@ -11440,10 +11899,29 @@ export class Engine implements HostEngine {
    * between them. Text all the way down is one paragraph otherwise, whatever its display.
    */
   private settleBoxed(node: EngineNode): void {
-    const boxed = LAYS_OUT_ITSELF.has(readStyle(node, 'display') as string) || undefined;
+    const boxed =
+      LAYS_OUT_ITSELF.has(readStyle(node, 'display') as string) ||
+      this.clippedLine(node) ||
+      undefined;
     if (boxed === node.boxed) return;
     node.boxed = boxed;
     dirtyProps(node);
+  }
+
+  /**
+   * Whether a span is an inline-block that clips what it holds, as a line cut short with an
+   * ellipsis is written: `display: inline-block; overflow: hidden; white-space: nowrap`. A box
+   * of its own in a browser, which a span of a paragraph cannot be: it is a view among the
+   * paragraph's words, its text a paragraph inside it.
+   */
+  private clippedLine(node: EngineNode): boolean {
+    if (!TEXT_ELEMENTS.has(node.tag)) return false;
+    const rules = this.ruleStyle(node);
+    // What the element sets is over its rules, as the cascade puts it.
+    const { props } = node;
+    const read = (key: string) =>
+      styleKey(props[STYLE_OVERRIDE], key) ?? styleKey(props['style'], key) ?? rules[key];
+    return read('display') === 'inline-block' && read('overflow') === 'hidden';
   }
 
   /** Give an element that is inline in a browser the display it has for what it holds now. */
@@ -13451,6 +13929,22 @@ export class Engine implements HostEngine {
     const intrinsic = node.props[INTRINSIC_SIZE] as IntrinsicSize | undefined;
     if (intrinsic) applyIntrinsicSize(style, intrinsic);
     flattenStyle(node.props[STYLE_OVERRIDE], style);
+    // After the override, whose paint is the box's. Asked of the keys first, and of the nodes
+    // told of a mask: it is asked of every node merged.
+    if (
+      style['maskImage'] !== undefined ||
+      style['maskWidth'] !== undefined ||
+      style['maskHeight'] !== undefined ||
+      style['maskPosition'] !== undefined ||
+      this.masksTold?.has(node)
+    ) {
+      this.masked(node, style);
+    }
+    // After the mask, which no background image is drawn under, and the override, whose position
+    // is the box's.
+    if (style['backgroundUrl'] !== undefined || this.backdropsTold?.has(node)) {
+      this.backdropped(node, viewName, style, inline);
+    }
     this.fontFaces.apply(style);
     holdLoadingFamily(node, style);
     monospaceGeneric(style);
@@ -13462,7 +13956,7 @@ export class Engine implements HostEngine {
       alignText(style, this.directionOf(node, style));
       this.wholeWords(node, style);
       lineTall(style, this.tallestRun(node, style, 0), this.fontScale);
-    }
+    } else if (node.spanned) alignText(style, this.directionOf(node, style));
     if (this.fontsRefreshed) this.capForFonts(node, style);
     const field = TEXT_INPUTS.has(viewName);
     if (field) fieldStyled(viewName, style, this.fontScale);
@@ -13562,6 +14056,22 @@ export class Engine implements HostEngine {
     this.alignLine(node, style);
     onBaseline(node, style);
     alignedInLine(node, style);
+    this.onTextBaseline(node, style);
+  }
+
+  /**
+   * A box among a paragraph's words, which native sits on the baseline by its bottom edge: moved
+   * down by the room under its own baseline, as a browser sits an inline-block on its last line.
+   * Moved by a transform, which leaves the line as tall as it is.
+   */
+  private onTextBaseline(node: EngineNode, style: Record<string, unknown>): void {
+    if (node.nodeKind !== 'element' || !(isTextElement(node.parent) || inTextLine(node))) return;
+    if (isTextElement(node)) return;
+    const depth = this.depthOnLine(node, 0);
+    if (!(depth > 0)) return;
+    const transform = style['transform'];
+    if (transform !== undefined && !Array.isArray(transform)) return;
+    style['transform'] = [{ translateY: depth }, ...(transform ?? [])];
   }
 
   /** What the engine lays out in Yoga's place, of what has been asked for: see `asked`. */
@@ -13581,7 +14091,7 @@ export class Engine implements HostEngine {
   private ruleStyle(node: EngineNode): Readonly<Record<string, unknown>> {
     const { style } = this.styles.resolve(node, this.styleEpoch);
     // Asked of every node a commit: told from a generated box here, without a call.
-    return this.generated !== null && isGenerated(node.tag) ? generatedStyle(style) : style;
+    return this.generated !== null && byContent(node.tag) ? generatedStyle(style) : style;
   }
 
   /** Each node's layout styles while one container is planned, so each is merged once. */
@@ -13626,11 +14136,16 @@ export class Engine implements HostEngine {
         if (style[source] != null) return style[source];
       }
       // An element said to be always inline, a span, with no display given: a box in a line.
-      if (key === 'display' && inlineText(node)) return 'inline-block';
+      // So is a generated box, `::before` or `::after`, as a browser's is, and a link or a
+      // button with no display: each a box on the line.
+      if (key === 'display' && (inlineText(node) || isGenerated(node.tag) || node.inlineBox)) {
+        return 'inline-block';
+      }
       return undefined;
     },
     hasText: (node) =>
       isTextElement(node) && node.childList.some((child) => child.nodeKind === 'text'),
+    keepsBreaks: inPre,
     isText: (node) => node.nodeKind === 'text',
   };
 
@@ -13660,6 +14175,13 @@ export class Engine implements HostEngine {
     leaveFlow(node, before, after);
     joinFlow(node, before, after);
     this.hang(node, before, after);
+    if (before && after) for (const box of movedEnds(before, after)) this.trimEndsOf(box);
+  }
+
+  /** Have the first and last runs of some words trimmed again, where what is beside them changed. */
+  private trimEndsOf(words: EngineNode): void {
+    const runs = words.nodeKind === 'text' ? [words] : wordsAndBoxes(words).filter(isRun);
+    for (const run of [runs[0], runs.at(-1)]) if (run) this.markProps(run, false);
   }
 
   /**
@@ -13877,7 +14399,16 @@ export class Engine implements HostEngine {
     );
     const lined = new Map<EngineNode, EngineNode>();
     for (const [first, line] of plan.lines) for (const box of line.boxes) lined.set(box, first);
-    return { plan, members, lined };
+    spacesInLines(node, plan, lined);
+    const opens = new Set<EngineNode>();
+    const closes = new Set<EngineNode>();
+    for (const { boxes } of plan.lines.values()) {
+      if (!wordsLine(boxes)) continue;
+      const first = boxes.find((box) => !nothingOnLine(box));
+      if (first) opens.add(first);
+      closes.add(boxes.at(-1)!);
+    }
+    return { plan, members, lined, opens, closes };
   }
 
   /**
@@ -16391,6 +16922,8 @@ export class Engine implements HostEngine {
       ) {
         continue;
       }
+      // On no line, and so no span of one's, as it can have been before its parent had no flow.
+      if (child.nodeKind === 'element') this.spanInLine(child, NO_BOXES);
       const handle =
         child.nodeKind === 'text'
           ? this.reconcileText(node, child, viewName, context)
@@ -16459,7 +16992,16 @@ export class Engine implements HostEngine {
     // A box in a line box is under that view, which is named by the line's first box: one that
     // joins a line, leaves it, or changes lines is made again, as native never moves one.
     const first = node.flow?.lined.get(child);
+    this.spanInLine(child, first ? node.flow!.plan.lines.get(first)!.boxes : NO_BOXES);
     return this.reconcileUnder(first ? this.lineOf(node, first) : node, child, context);
+  }
+
+  /** Make a text element on a line of words a span of its paragraph, or a box again. */
+  private spanInLine(child: EngineNode, boxes: readonly EngineNode[]): void {
+    const spanned = (wordsLine(boxes) && spanOnLine(child)) || undefined;
+    if (child.spanned === spanned) return;
+    child.spanned = spanned;
+    dirtyProps(child);
   }
 
   /**
@@ -16504,28 +17046,48 @@ export class Engine implements HostEngine {
   ): FabricNode {
     const line = this.lineOf(container, first);
     const was = line.handle;
-    const along = this.alongLine(container);
-    const inherited = this.styles.resolve(container, this.styleEpoch).inherited;
-    const strut = lineStrut(inherited, container, first, this.fontScale);
-    const placed = line.top === top && line.along === along && sameStrut(line.strut, strut);
+    const props = this.lineProps(container, first, line.text === true, top);
+    const changed = diffProps(line.props, props);
     const same =
-      placed &&
+      !changed &&
       line.handles.length === handles.length &&
       handles.every((handle, i) => handle === line.handles[i]);
     if (was && same) return was;
-    const where = { marginTop: top, justifyContent: along ?? 'flex-start', ...strut };
     const handle = was
-      ? this.clone(was, placed ? null : where, [...handles])
+      ? this.clone(was, changed, [...handles])
       : this.fabric.createNode(
           nextTag(),
-          'View',
+          line.text ? PARAGRAPH : 'View',
           this.rootTag,
-          { ...LINE_BOX, ...where },
+          props,
           container,
         );
     if (!was) for (const child of handles) this.fabric.appendChild(handle, child);
-    Object.assign(line, { handle, top, along, strut, handles });
+    Object.assign(line, { handle, props, handles });
     return handle;
+  }
+
+  /** A line box's props: a row of boxes, or a paragraph of words with boxes among them. */
+  private lineProps(
+    container: EngineNode,
+    first: EngineNode,
+    text: boolean,
+    top: number,
+  ): Record<string, unknown> {
+    const inherited = this.styles.resolve(container, this.styleEpoch).inherited;
+    const where = { marginTop: top, ...lineStrut(inherited, container, first, this.fontScale) };
+    if (!text) {
+      return { ...LINE_BOX, ...where, justifyContent: this.alongLine(container) ?? 'flex-start' };
+    }
+    const props: Record<string, unknown> = { ...TEXT_LINE, ...where };
+    if (inherited['textAlign'] !== undefined) props['textAlign'] = inherited['textAlign'];
+    alignText(props, this.directionOf(container, inherited));
+    // Truncated as the block says, as a paragraph made around its words alone is.
+    const said = truncationOf(container);
+    TRUNCATION.forEach((key, at) => {
+      if (said[at] !== null) props[key] = said[at];
+    });
+    return props;
   }
 
   /**
@@ -16557,8 +17119,11 @@ export class Engine implements HostEngine {
    * is the one of a first box that has been made again.
    */
   private lineOf(container: EngineNode, first: EngineNode): LineBox {
-    if (first.line?.in !== container) {
-      first.line = { handle: null, top: 0, handles: [], in: container };
+    // A line of words is a paragraph, and one of boxes alone a row: another view, with every
+    // box in it made again, as native never moves one.
+    const text = wordsLine(container.flow?.plan.lines.get(first)?.boxes ?? NO_BOXES);
+    if (first.line?.in !== container || first.line.text !== text) {
+      first.line = { handle: null, props: {}, handles: [], in: container, text };
     }
     return first.line;
   }
@@ -16608,7 +17173,17 @@ export class Engine implements HostEngine {
       return this.reconcileUnder(parent, text, context);
     }
     const box = this.looseText(parent, text, LOOSE_TEXT[viewName]);
-    return box ? this.reconcileUnder(parent, box, context) : null;
+    if (!box) return null;
+    const first = parent.flow?.lined.get(text);
+    const spanned = (first !== undefined && box.tag === 'text') || undefined;
+    if (box.spanned !== spanned) {
+      box.spanned = spanned;
+      dirtyProps(box);
+      // Its spaces beside a box are kept now, or dropped.
+      dirtyProps(text);
+    }
+    // Under the line it is on, as a box on it is: see `reconcileChild`.
+    return this.reconcileUnder(first ? this.lineOf(parent, first) : parent, box, context);
   }
 
   /**
@@ -16625,7 +17200,8 @@ export class Engine implements HostEngine {
   /** The paragraph of each word of a run, kept for the word in its place while there is one. */
   private wordBoxes(parent: EngineNode, text: EngineNode): EngineNode[] {
     const at = parent.childList.indexOf(text);
-    const words = wordsOf(text.nodeText, at > 0, at < parent.childList.length - 1);
+    const leads = () => holdsBefore(parent, at);
+    const words = wordsOf(text.nodeText, leads, at < parent.childList.length - 1);
     const boxes = (text.words ??= []);
     for (const gone of boxes.splice(words.length)) if (gone.committed) this.forgetCommitted(gone);
     words.forEach((word, i) => {
@@ -16666,7 +17242,7 @@ export class Engine implements HostEngine {
   private looseText(parent: EngineNode, text: EngineNode, drawnBy = 'text'): EngineNode | null {
     for (const word of text.words ?? []) if (word.committed) this.forgetCommitted(word);
     text.words = undefined;
-    if (!trimEnds(text.nodeText)) return null;
+    if (!drawnText(parent, text)) return null;
     const box = this.boxFor(text, drawnBy);
     box.parent = parent;
     // Merged before the view is, so the view's truncation is read here: see `truncatedAs`.
@@ -16706,7 +17282,7 @@ export class Engine implements HostEngine {
     // Moved with a finger on it, it is committed where it was: see `heldHandles`.
     if (this.heldMoves.size && this.heldElsewhere(child)) return true;
     // A box drawn and then hidden is `display: none`, as any element is.
-    if (this.generated !== null && isGenerated(child.tag)) {
+    if (this.generated !== null && byContent(child.tag)) {
       return this.undrawn(child) || this.undisplayed(child);
     }
     if (this.undisplayed(child)) return true;
@@ -16751,6 +17327,17 @@ export class Engine implements HostEngine {
     }
     if (box.committed) this.forgetCommitted(box);
     return true;
+  }
+
+  /**
+   * Write what the generated boxes in an inline element hold, which `addsNothing` reads: an icon
+   * in a link's `::after`, or in that of a span in the link.
+   */
+  private writeContents(node: EngineNode): void {
+    for (const child of node.childList) {
+      if (isGenerated(child.tag)) this.undrawn(child);
+      else if (child.inlineLevel) this.writeContents(child);
+    }
   }
 
   /**
@@ -17767,6 +18354,164 @@ export class Engine implements HostEngine {
       this.reportEventError(error, topLevelType);
       return hit;
     }
+  }
+
+  /** What draws a box's mask, told of each one: see `setMaskDrawer`. */
+  private maskDrawer: MaskDrawer | null = null;
+  /** The mask each node was last told it has, as text, to tell it again only of a change. */
+  private masksTold: WeakMap<EngineNode, string> | null = null;
+
+  /**
+   * Say what draws a box's mask, `mask-image` in a sheet read as a browser reads it, or nothing to
+   * leave masks undrawn. It is told the mask a node has, settled, each time that or the colour the
+   * box would paint changes, and `null` once it has none. It is told while a commit is under way,
+   * so it changes the tree after it. While a node has a mask it paints no background of its own:
+   * the mask is drawn in its colour, and a background image is reported and not drawn. A node not
+   * positioned is one, to hold what is drawn.
+   */
+  setMaskDrawer(draw: MaskDrawer | null): void {
+    this.maskDrawer = draw;
+    this.masksTold = draw ? new WeakMap() : null;
+  }
+
+  /** A node's mask taken out of what it commits, and told to what draws it. */
+  private masked(node: EngineNode, style: Record<string, unknown>): void {
+    const image = style['maskImage'];
+    const settled = maskOf(style);
+    for (const key of MASK_KEYS) delete style[key];
+    holdsMask.delete(node);
+    if (!this.maskDrawer || !this.masksTold) return;
+    if (settled === undefined) this.reportMaskLayers(String(image));
+    const mask = settled ?? null;
+    this.tellMask(node, mask, this.maskDrawer, this.masksTold);
+    if (!mask) return;
+    this.unpainted(style);
+    holdsMask.add(node);
+    if (style['position'] !== 'static') return;
+    style['position'] = 'relative';
+    // Still static to what places it: an inset moves no static box.
+    for (const key of INSET_SIDES) if (style[key] !== undefined) delete style[key];
+  }
+
+  /** A drawer told of a node's mask where it is not the one it was last told of. */
+  private tellMask(
+    node: EngineNode,
+    mask: MaskStyle | null,
+    draw: MaskDrawer,
+    told: WeakMap<EngineNode, string>,
+  ): void {
+    const text = mask ? JSON.stringify(mask) : '';
+    if ((told.get(node) ?? '') === text) return;
+    if (mask) told.set(node, text);
+    else told.delete(node);
+    draw(node, mask);
+  }
+
+  private readonly maskLayers = new Set<string>();
+
+  /** A token's mask of several layers, drawn unmasked: said once per value. */
+  private reportMaskLayers(image: string): void {
+    if (this.maskLayers.has(image)) return;
+    this.maskLayers.add(image);
+    console.warn(
+      `[angular-native] mask-image: ${image} has several layers, and a mask is drawn from one` +
+        ` image, so the box is drawn unmasked. Give the token one url().`,
+    );
+  }
+
+  /** What draws a box's background image, told of each one: see `setBackgroundDrawer`. */
+  private backgroundDrawer: BackgroundDrawer | null = null;
+  /** The background each node was last told it has, as text, to tell it again only of a change. */
+  private backdropsTold: WeakMap<EngineNode, string> | null = null;
+
+  /**
+   * Say what draws a box's background image, a `url()` in a sheet read as a browser reads it,
+   * which native paints none of, or nothing to leave them undrawn. It is told the background a
+   * node has each time that changes, and `null` once it has none, while a commit is under way,
+   * so it changes the tree after it. A node not positioned is, to hold what is drawn.
+   */
+  setBackgroundDrawer(draw: BackgroundDrawer | null): void {
+    this.backgroundDrawer = draw;
+    this.backdropsTold = draw ? new WeakMap() : null;
+  }
+
+  /** A node's background image taken out of what it commits, and told to what draws it. */
+  private backdropped(
+    node: EngineNode,
+    viewName: string,
+    style: Record<string, unknown>,
+    inline: Readonly<Record<string, unknown>>,
+  ): void {
+    const background = this.unmaskedBackground(node, viewName, style, inline);
+    delete style['backgroundUrl'];
+    holdsBackground.delete(node);
+    if (!this.backgroundDrawer || !this.backdropsTold) return;
+    const text = background ? JSON.stringify(background) : '';
+    if ((this.backdropsTold.get(node) ?? '') !== text) {
+      if (background) this.backdropsTold.set(node, text);
+      else this.backdropsTold.delete(node);
+      // Drawn in the child that paints its background, where one does: see `paintOn`.
+      this.backgroundDrawer(node.paintsOn ?? node, background);
+    }
+    if (!background) return;
+    holdsBackground.add(node);
+    if (style['position'] !== 'static') return;
+    style['position'] = 'relative';
+    // Still static to what places it: an inset moves no static box.
+    for (const key of INSET_SIDES) if (style[key] !== undefined) delete style[key];
+  }
+
+  /**
+   * Give an element a browser's own styles for HTML's blocks, `BROWSER_STYLES`: a paragraph's and
+   * a list's margins, a heading's size and weight. Under every rule a stylesheet writes. For a
+   * package that lays out a library's HTML as a browser does, such as `@ng-native/web-compat`.
+   */
+  giveBrowserStyles(node: EngineNode): void {
+    if (node.browserStyled) return;
+    node.browserStyled = true;
+    // Matched again: a node already committed keeps its cached style otherwise.
+    this.markProps(node);
+    this.markParagraph(node);
+  }
+
+  private maskedBackgroundSaid = false;
+
+  /**
+   * A masked box's background taken out of what it commits, the mask being drawn in its colour. A
+   * background image under it, which the mask is not drawn in, is said once.
+   */
+  private unpainted(style: Record<string, unknown>): void {
+    const under = style['experimental_backgroundImage'];
+    for (const key of PAINT_KEYS) delete style[key];
+    if (Array.isArray(under) && under.length > 0) this.sayMaskedBackground();
+  }
+
+  /**
+   * A node's background image: none on a shape in a drawing, which has no background, nor under
+   * an image the element sets itself, nor under a mask, which is drawn in its colour alone.
+   */
+  private unmaskedBackground(
+    node: EngineNode,
+    viewName: string,
+    style: Record<string, unknown>,
+    inline: Readonly<Record<string, unknown>>,
+  ): BackgroundStyle | null {
+    if (node.namespace !== undefined && isShape(viewName)) return null;
+    if (setsOwnImage(node, inline)) return null;
+    const background = backgroundOf(style);
+    if (!background || !holdsMask.has(node)) return background;
+    this.sayMaskedBackground();
+    return null;
+  }
+
+  /** A background image under a mask, not drawn: said once. */
+  private sayMaskedBackground(): void {
+    if (this.maskedBackgroundSaid) return;
+    this.maskedBackgroundSaid = true;
+    console.warn(
+      '[angular-native] mask-image: a mask is drawn in the background colour alone, so a' +
+        ' background image under it is not drawn.',
+    );
   }
 
   /** Say where a touch that starts on a node is taken to be, or nothing to leave it to native. */

@@ -4,17 +4,10 @@
  * does, which reads the component's own template too, since the package is source here.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-
-const require = createRequire(import.meta.url);
-const ngc = path.join(
-  path.dirname(require.resolve('@angular/compiler-cli/package.json')),
-  'bundles/src/bin/ngc.js',
-);
+import { runNgc } from './run-ngc.ts';
 
 // Under this package, so the modules resolve as they do from an app, and in its node_modules, so
 // lint and the type-check running beside the tests never see it.
@@ -70,10 +63,7 @@ export class SheetPage {
 `,
   );
   try {
-    execFileSync(process.execPath, [ngc, '-p', path.join(root, 'tsconfig.json')], {
-      cwd: root,
-      stdio: 'pipe',
-    });
+    runNgc(['-p', path.join(root, 'tsconfig.json')], root);
     return '';
   } catch (error) {
     const { stdout, stderr } = error as { stdout?: Buffer; stderr?: Buffer };

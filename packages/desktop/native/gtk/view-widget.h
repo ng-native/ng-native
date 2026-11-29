@@ -51,6 +51,9 @@ struct ViewData {
   facebook::react::SharedEventEmitter emitter;
   facebook::react::LayoutMetrics layout{};
   DesktopProps desktop;
+  // The accessibility hint last applied, which is put back after a tooltip is set (gtk-backend.cpp
+  // describe).
+  std::string hint;
   // A Paragraph's text, laid out on the first draw after its state or frame changed.
   std::optional<TextLayout> text;
   // A TextInput's field: the editable child it holds.

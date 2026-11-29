@@ -22,6 +22,7 @@ import {
   type NativeSyntheticEvent,
   type StaticTransform,
   nativePlatform,
+  nextFrame,
 } from '@ng-native/fabric';
 import { IN_FORM_SHEET } from '@ng-native/device';
 import { HeightIndex } from './height-index.ts';
@@ -160,6 +161,21 @@ const HOLD_TOLERANCE = 0.5;
 const FILL_BATCH_MS = 50;
 /** How long without a scroll event counts as the scroll having stopped. */
 const PAUSE_MS = 200;
+/**
+ * How long a scroll the app makes waits for the render its handler schedules. Angular starts that
+ * from a timer of zero or the next frame, whichever is first, so this one is due after it.
+ */
+const ASKED_MS = 50;
+
+/**
+ * Wait until Android has mounted what was rendered in this task. Its views are queued by the time
+ * the first frame's callback runs, and each frame mounts them before it runs any callback, so
+ * they are mounted by the second's.
+ */
+const framesToMount = async (): Promise<void> => {
+  await nextFrame();
+  await nextFrame();
+};
 
 /** The row a held position is held by: its key, and how far into it the viewport starts. */
 interface Anchor<T> {
@@ -170,13 +186,30 @@ interface Anchor<T> {
   readonly index: number;
 }
 
+/** A scroll the app made, and what it was made against. */
+interface AskedScroll<T> {
+  command: 'scrollTo' | 'scrollToEnd';
+  animated: boolean;
+  /** Where it was going, in the rows' own space, no further than the rows native had. */
+  landing: number;
+  items: readonly T[];
+  /** Make it again. */
+  send: () => void;
+}
+
+/** No row takes a line to itself but the sticky ones. */
+const noFullLine = (): boolean => false;
+
 /**
  * Items in columns: the line each item is on, and the first item of each line. A sticky row takes
- * a line to itself, so lines are not every `columns` items once there is one.
+ * a line to itself, as does a row the layout says is a full line, so lines are not every `columns`
+ * items once there is one.
  */
 interface Lines {
   readonly of: Int32Array;
   readonly starts: readonly number[];
+  /** 1 for a row with a line to itself. */
+  readonly alone: Uint8Array;
 }
 
 /** What the window is built from: the visible row and the edges of what is rendered. */
@@ -491,21 +524,25 @@ export class VirtualList<T> extends ScrollViewProps {
   private readonly lines = computed<Lines | null>(() => {
     const columns = this.columns();
     if (columns === 1) return null;
-    const count = this.items().length;
+    const items = this.items();
+    const count = items.length;
     const sticky = this.sticky.rows();
+    const fullLine = this.columnLayout?.fullLineOf?.() ?? noFullLine;
     const of = new Int32Array(count);
+    const alone = new Uint8Array(count);
     const starts: number[] = [];
     let column = columns;
     for (let i = 0; i < count; i++) {
-      const alone = sticky.has(i);
-      if (alone || column === columns) {
+      const own = sticky.has(i) || fullLine(items[i], i);
+      if (own || column === columns) {
         starts.push(i);
         column = 0;
       }
       of[i] = starts.length - 1;
-      column = alone ? columns : column + 1;
+      alone[i] = own ? 1 : 0;
+      column = own ? columns : column + 1;
     }
-    return { of, starts };
+    return { of, starts, alone };
   });
 
   /** The props across each column, built once per change of columns, gap or padding. */
@@ -521,7 +558,7 @@ export class VirtualList<T> extends ScrollViewProps {
   /** An item's insets across the axis: its column's, or the whole width's. */
   private acrossOf(index: number): Record<string, unknown> {
     const lines = this.lines();
-    if (!lines || this.sticky.rows().has(index)) return this.across();
+    if (!lines || lines.alone[index] === 1) return this.across();
     return this.columnAcross()[index - lines.starts[lines.of[index]!]!]!;
   }
 
@@ -719,6 +756,20 @@ export class VirtualList<T> extends ScrollViewProps {
    * rows' own space, after the header, or the very start of the list.
    */
   private pendingScroll: { offset: number; animated: boolean } | 'start' | null = null;
+  /**
+   * The app's last scroll, kept for the render its handler schedules. Native makes the scroll with
+   * the rows it has, and that render may be what gives the list its new ones.
+   */
+  private asked: AskedScroll<T> | null = null;
+  private askedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The rows' extent at the last render, and what native is sure to have mounted of it. */
+  private renderedExtent = 0;
+  private mountedExtent = 0;
+  /** Counts the times the rows got shorter, after which an earlier render's extent is stale. */
+  private shortened = 0;
+  /** Counts the scrolls sent, so one waiting to be made again gives way to what came after it. */
+  private scrollsSent = 0;
 
   /** What moves the rows: which items, and where each one is. */
   private readonly placement = computed(() => ({
@@ -818,6 +869,8 @@ export class VirtualList<T> extends ScrollViewProps {
    */
   private heldIndex(anchor: Anchor<T>, items: readonly T[]): number | 'start' {
     if (items === anchor.items) return anchor.index;
+    // Already at the offset the app asked for, which is where it wants the new items seen from.
+    if (this.asked?.command === 'scrollTo' && !this.asked.animated) return -1;
     const hold = this.maintainVisibleContentPosition();
     if (!hold) return -1;
     const threshold = hold.autoscrollToTopThreshold;
@@ -853,13 +906,51 @@ export class VirtualList<T> extends ScrollViewProps {
     return -1;
   }
 
-  /** Make a queued correction, after the commit that moved the rows has gone to native. */
+  /**
+   * Make a queued correction, after the commit that moved the rows has gone to native, and then
+   * the app's scroll again when the correction would undo it, or when it was to past the end the
+   * new items have. A jump takes the correction's place; an animation starts from it.
+   */
   private flushScroll(): void {
     const pending = this.pendingScroll;
-    if (!pending) return;
+    const asked = this.asked;
+    if (!pending && !asked) return;
     this.pendingScroll = null;
-    if (pending === 'start') this.scrollToOffset({ offset: 0, animated: true });
-    else this.scrollToOffset({ offset: this.headerHeight() + pending.offset, animated: false });
+    this.forgetAsked();
+    if (pending && (!asked || asked.animated)) {
+      // A jump when the app's animation follows, which would replace one to the start.
+      if (pending === 'start') this.sendScrollTo(0, !asked);
+      else this.sendScrollTo(this.headerHeight() + pending.offset, false);
+    }
+    if (asked && (pending || this.endsBefore(asked))) asked.send();
+  }
+
+  /** Whether the items given since a scroll end before where it was going. */
+  private endsBefore({ items, landing }: AskedScroll<T>): boolean {
+    const end = Math.max(0, this.extent() - this.viewport());
+    return items !== this.items() && landing > end + HOLD_TOLERANCE;
+  }
+
+  /**
+   * Keep a scroll the app made, to `offset`, for the next render. A jump is there already, so the
+   * list is too. An animation has yet to leave: the rows stay those on screen, and follow it.
+   */
+  private ask(scroll: Pick<AskedScroll<T>, 'command' | 'animated' | 'send'>, offset: number): void {
+    this.forgetAsked();
+    // Nothing is corrected before the first layout, and native may have no view to scroll.
+    if (this.viewport() <= 0) return;
+    // Only its end stops it: an inset before the rows puts native above zero.
+    const landing = Math.min(offset, this.reachable(offset)) - this.headerHeight();
+    this.asked = { ...scroll, landing, items: this.items() };
+    this.askedTimer = setTimeout(() => this.forgetAsked(), ASKED_MS);
+    if (scroll.animated) return;
+    this.lastOffset = landing;
+    this.anchorAt(this.indexAt(landing), landing);
+  }
+
+  private forgetAsked(): void {
+    clearTimeout(this.askedTimer);
+    this.asked = null;
   }
 
   /** In development, a list with rows that stays at zero size; see `ZeroSizeWarning`. */
@@ -874,6 +965,7 @@ export class VirtualList<T> extends ScrollViewProps {
     super();
     afterEveryRender(() => {
       this.flushScroll();
+      this.trackMounted();
       if (this.sticky.native) this.driveStickyRows();
       this.recheckItems();
     });
@@ -892,6 +984,8 @@ export class VirtualList<T> extends ScrollViewProps {
       this.sticky.destroy();
       clearTimeout(this.fillTimer);
       clearTimeout(this.speedTimer);
+      this.forgetAsked();
+      this.scrollsSent++;
       this.zeroSize?.stop();
     });
     if (this.zeroSize) this.checkZeroSize(this.zeroSize);
@@ -1404,32 +1498,103 @@ export class VirtualList<T> extends ScrollViewProps {
    * there at once, and the row is held there while the rows around it are measured.
    */
   scrollToIndex(options: { index: number; animated?: boolean; viewOffset?: number }): void {
-    const items = this.items();
-    if (!items.length) return;
-    const index = Math.max(0, Math.min(options.index, items.length - 1));
-    const within = -(options.viewOffset ?? 0);
-    const offset = this.topOf(index) + within;
-    this.lastOffset = offset;
-    this.anchor = { key: this.keyAt(index), within, items, index };
-    this.jumpTo(index);
-    // The start of its line, which is what a scroll event there gives, so the fill keeps its way.
-    this.moveTo(this.lineStart(this.lineOf(index)));
-    this.scrollToOffset({ offset: this.headerHeight() + offset, animated: options.animated });
+    // Untracked, as are the other scrolls: they read the list's state and write what it depends on,
+    // so an effect that called one would depend on that too, and run again without end.
+    untracked(() => {
+      const items = this.items();
+      if (!items.length) return;
+      const index = Math.max(0, Math.min(options.index, items.length - 1));
+      const within = -(options.viewOffset ?? 0);
+      const offset = this.topOf(index) + within;
+      this.lastOffset = offset;
+      this.anchor = { key: this.keyAt(index), within, items, index };
+      this.jumpTo(index);
+      // The start of its line, which is what a scroll event there gives, so the fill keeps its way.
+      this.moveTo(this.lineStart(this.lineOf(index)));
+      // The list is at the row already, so the new items are placed from there.
+      this.forgetAsked();
+      this.sendScrollTo(this.headerHeight() + offset, options.animated ?? true);
+    });
   }
 
   /** Scroll to an offset along the list's own axis: x when it is horizontal, y otherwise. */
   scrollToOffset(options: { offset: number; animated?: boolean }): void {
     const { offset, animated = true } = options;
-    this.jumpTo(this.indexAt(offset - this.headerHeight()));
-    const [x, y] = this.horizontal() ? [offset, 0] : [0, offset];
-    this.sticky.jumping(this.reachable(offset), animated);
-    this.engine.dispatchCommand(this.node, 'scrollTo', [x, y, animated]);
+    const send = () => this.sendScrollTo(offset, animated);
+    untracked(() => {
+      send();
+      this.ask({ command: 'scrollTo', animated, send }, offset);
+    });
   }
 
   scrollToEnd(options: { animated?: boolean } = {}): void {
-    this.sticky.jumping(this.reachable(Infinity), options.animated ?? true);
+    const animated = options.animated ?? true;
+    const send = () => this.sendScrollToEnd(animated);
+    untracked(() => {
+      send();
+      this.ask({ command: 'scrollToEnd', animated, send }, Infinity);
+    });
+  }
+
+  private sendScrollTo(offset: number, animated: boolean): void {
+    this.jumpTo(this.indexAt(offset - this.headerHeight()));
+    const [x, y] = this.horizontal() ? [offset, 0] : [0, offset];
+    this.sticky.jumping(this.reachable(offset), animated);
+    // In place of a correction queued in this render, which would undo it once that is done.
+    this.pendingScroll = null;
+    // An animation is sent to the offset itself, and stopped by what is mounted as it runs.
+    const short = !animated && this.stopsShort(offset, this.viewport());
+    this.dispatchScroll('scrollTo', [x, y, animated], short);
+  }
+
+  private sendScrollToEnd(animated: boolean): void {
+    this.sticky.jumping(this.reachable(Infinity), animated);
     this.jumpTo(this.items().length - 1);
-    this.engine.dispatchCommand(this.node, 'scrollToEnd', [options.animated ?? true]);
+    this.pendingScroll = null;
+    // An animation is sent to the bottom of the rows, a viewport past where a jump stops.
+    const short = this.stopsShort(Infinity, animated ? 0 : this.viewport());
+    this.dispatchScroll('scrollToEnd', [animated], short);
+  }
+
+  /** Send a scroll, and again once the rows are mounted if it stops short without them. */
+  private dispatchScroll(command: string, args: readonly unknown[], short: boolean): void {
+    this.engine.dispatchCommand(this.node, command, args);
+    const scroll = ++this.scrollsSent;
+    if (!short) return;
+    void framesToMount().then(() => {
+      if (scroll !== this.scrollsSent) return;
+      // Nor is the scroll that reports this one a fling.
+      this.stopSpeed();
+      this.engine.dispatchCommand(this.node, command, args);
+    });
+  }
+
+  /**
+   * Whether native may stop a scroll to `offset` short, `before` the bottom of the rows it has
+   * mounted. Android runs the commands it has waiting before it mounts the views it has waiting,
+   * so one sent after a render can run on the rows before it. iOS keeps them in order.
+   */
+  private stopsShort(offset: number, before: number): boolean {
+    const extent = this.extent();
+    const viewport = this.viewport();
+    if (nativePlatform() !== 'android' || viewport <= 0) return false;
+    const header = this.headerHeight();
+    const end = Math.min(offset, header + extent - viewport);
+    return end > Math.max(0, header + this.mountedExtent - before) + HOLD_TOLERANCE;
+  }
+
+  /** Follow what native has mounted: less at once, and more once the frames for it have run. */
+  private trackMounted(): void {
+    if (nativePlatform() !== 'android') return;
+    const extent = this.extent();
+    if (extent === this.renderedExtent) return;
+    if (extent < this.renderedExtent) this.shortened++;
+    this.renderedExtent = extent;
+    this.mountedExtent = Math.min(this.mountedExtent, extent);
+    const shortened = this.shortened;
+    void framesToMount().then(() => {
+      if (shortened === this.shortened) this.mountedExtent = extent;
+    });
   }
 
   private slotStyle(index: number): Record<string, unknown> {
@@ -1637,7 +1802,7 @@ export class VirtualList<T> extends ScrollViewProps {
   private holdPastHeader(): boolean {
     const hold = this.maintainVisibleContentPosition();
     if (!hold || this.lastOffset <= (hold.autoscrollToTopThreshold ?? 0)) return false;
-    this.scrollToOffset({ offset: this.headerHeight() + this.lastOffset, animated: false });
+    this.sendScrollTo(this.headerHeight() + this.lastOffset, false);
     return true;
   }
 
@@ -1657,6 +1822,8 @@ export class VirtualList<T> extends ScrollViewProps {
 
   /** The user took the scroll over: native's own events move the rows from here. */
   protected onDragBegin(): void {
+    this.forgetAsked();
+    this.scrollsSent++;
     this.sticky.dragged();
   }
 

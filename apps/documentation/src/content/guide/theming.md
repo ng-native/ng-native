@@ -96,8 +96,13 @@ in a component stylesheet, a `style` attribute, a `[style.--color-brand]` bindin
 
 A bound declaration reads a token too, where its whole value is the `var()`:
 `[style.background-color]="'var(--color-brand)'"`, with a fallback if it needs one. It follows the
-token as a stylesheet declaration does. A `var()` inside a longer value, a `calc()` included, is
-not read from a binding: set a custom property and read that in the stylesheet.
+token as a stylesheet declaration does, and so does a length that is a `calc()`, `min()` or
+`max()` of tokens, numbers, `px`, `rem`, `em`, viewport units and percentages:
+`[style.font-size]="'calc(1.25rem + var(--offset))'"`. As in a stylesheet, an `em`, a viewport
+unit or a percentage compared in `min()` or `max()`, and a percentage of a property with no box for
+it to be a share of, such as `font-size`, are not worked out: the value set before stays, with a
+warning in development. A `var()` inside any other longer value is not read from a binding: set a
+custom property and read that in the stylesheet.
 
 Every theme token is resolved on device, where it is read: colours, including the `color-mix()`
 behind shadow colours and opacity modifiers, bare channels such as `--primary: 0 100% 50%` read

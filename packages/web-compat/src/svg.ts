@@ -90,8 +90,15 @@ export function drawingElement(engine: Engine, name: string, drawn: boolean): En
 const FILLED = { fill: 'black' };
 
 /** The paint a drawing's own attributes give the shapes in it: see `drawingPaint`. */
-const DRAWING_PAINT = ['fill', 'stroke', 'stroke-width'];
-const DRAWING_PAINT_PROPS = ['fill', 'stroke', 'strokeWidth', 'propList'];
+const DRAWING_PAINT = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'];
+const DRAWING_PAINT_PROPS = [
+  'fill',
+  'stroke',
+  'strokeWidth',
+  'strokeLinecap',
+  'strokeLinejoin',
+  'propList',
+];
 
 /**
  * Give an `<svg>` its paint attributes, `fill="none" stroke="currentColor"` as Lucide's icons
@@ -183,6 +190,8 @@ export function svgInserted(node: EngineNode, parent: EngineNode, engine: Engine
   if (node.tag === 'feDropShadow') drawAgain(node, engine);
   // One with no attribute is never drawn by one being set, and is the whole drawing.
   if (node.tag === 'foreignObject') drawLater(node, engine);
+  // One whose size is a rule's, with no attribute: Android crashes on a length it never had.
+  if (node.tag in UNSEEN_SHAPES && !drawn.has(node)) drawLater(node, engine);
   startFilled(node, engine);
   longPathsMoved(node, engine);
 }

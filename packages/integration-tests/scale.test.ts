@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { before, beforeEach, describe, it } from 'node:test';
 import type { Type } from '@angular/core';
 import { mount, type MountResult } from '@ng-native/platform';
-import type { EngineNode } from '@ng-native/fabric';
+import { Engine, type EngineNode } from '@ng-native/fabric';
+import { NativeRendererFactory } from '@ng-native/platform';
 import { createFakeFabric, type FakeFabric } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
 
@@ -124,5 +125,89 @@ describe('engine at scale', () => {
     // handle. The engine root is never committed itself: commit() walks its children straight
     // into the root child set.
     assert.deepEqual(names, ['#text', 'text', 'view', 'view', 'x-scale']);
+  });
+});
+
+describe('a long child list', () => {
+  /** How many children `change` reads of a parent's, which has `count` runs of text. */
+  function reads(
+    tag: string,
+    count: number,
+    inline: boolean,
+    change: (engine: Engine, parent: EngineNode) => void,
+  ): number {
+    const engine = new Engine(createFakeFabric(), 1);
+    const parent = engine.createElement(tag);
+    engine.appendChild(engine.root, parent);
+    // One elsewhere, as web-compat says of HTML's elements: the engine settles inline boxes.
+    if (inline) engine.setInline(engine.createElement('span'), 'always');
+    for (let i = 0; i < count; i++) engine.appendChild(parent, engine.createText('a'));
+    let read = 0;
+    parent.childList = new Proxy(parent.childList, {
+      get(list, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) read++;
+        return Reflect.get(list, key, receiver) as unknown;
+      },
+    });
+    change(engine, parent);
+    return read;
+  }
+
+  const changes: Record<string, (engine: Engine, parent: EngineNode) => void> = {
+    'a child appended': (engine, parent) => engine.appendChild(parent, engine.createText('b')),
+    'a child inserted at the end': (engine, parent) =>
+      engine.insertBefore(parent, engine.createText('b'), null),
+    "its first run's text changed": (engine, parent) => engine.setText(parent.childList[0]!, 'b '),
+    "its last run's text changed": (engine, parent) =>
+      engine.setText(parent.childList.at(-1)!, 'b '),
+  };
+  // A native view and text, in an app with no inline elements and in one with some elsewhere.
+  for (const [tag, inline] of [
+    ['view', false],
+    ['view', true],
+    ['text', false],
+    ['text', true],
+  ] as const) {
+    for (const [name, change] of Object.entries(changes)) {
+      it(`is not read for ${name}, in a ${tag}${inline ? ' of an app with inline elements' : ''}`, () => {
+        assert.equal(reads(tag, 1000, inline, change), reads(tag, 10, inline, change));
+      });
+    }
+  }
+
+  it('is not read again for each empty run of a line, as each looks for what is before it', () => {
+    /** How often the first of `count` empty runs before an inline-block is read by a commit. */
+    const readsOfFirst = (count: number): number => {
+      const engine = new Engine(createFakeFabric(), 1, {});
+      const renderer = new NativeRendererFactory(engine).createRenderer(null, null);
+      const block = engine.createElement('view');
+      engine.appendChild(engine.root, block);
+      renderer.setStyle(block, 'display', 'block');
+      for (let i = 0; i < count; i++) engine.appendChild(block, engine.createText(''));
+      const box = engine.createElement('view');
+      renderer.setStyle(box, 'display', 'inline-block');
+      engine.appendChild(block, box);
+      let read = 0;
+      Object.defineProperty(block.childList[0]!, 'nodeText', { get: () => (read++, '') });
+      engine.commit();
+      return read;
+    };
+    assert.ok(readsOfFirst(10) > 0, 'the run is read');
+    assert.equal(readsOfFirst(1000), readsOfFirst(10));
+  });
+
+  it('is read once where another child is inserted before one', () => {
+    // As far as that child to find it, and from there on as splicing moves those after it along.
+    const insert = (at: number) => (engine: Engine, parent: EngineNode) =>
+      engine.insertBefore(parent, engine.createText('b'), parent.childList.at(at)!);
+    for (const [tag, inline, at] of [
+      ['view', true, -1],
+      ['text', false, 0],
+      ['text', true, 0],
+    ] as const) {
+      const extra = reads(tag, 10, inline, insert(at)) - 10;
+      assert.ok(extra < 10, `${extra} reads over one of each child, in a ${tag}`);
+      assert.equal(reads(tag, 1000, inline, insert(at)), 1000 + extra, tag);
+    }
   });
 });

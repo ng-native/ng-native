@@ -9,7 +9,6 @@
  * there is inert: the directives do nothing, and a shared value is a plain holder.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -27,6 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ngNativeWeb } from '@ng-native/web/vite';
 import ts from 'typescript';
 import { build, optimizeDeps, resolveConfig } from 'vite';
+import { runNgc } from './run-ngc.ts';
 
 const source = fileURLToPath(new URL('../components/', import.meta.url));
 const require = createRequire(path.join(source, 'package.json'));
@@ -89,12 +89,8 @@ function app(root: string, withNative: boolean): void {
     );
   };
 
-  const ngc = path.join(packageDir('@angular/compiler-cli'), 'bundles/src/bin/ngc.js');
   const outDir = path.join(root, 'node_modules/@ng-native/components/dist');
-  execFileSync(process.execPath, [ngc, '-p', 'tsconfig.build.json', '--outDir', outDir], {
-    cwd: source,
-    stdio: 'pipe',
-  });
+  runNgc(['-p', 'tsconfig.build.json', '--outDir', outDir], source);
   write(
     'node_modules/@ng-native/components/package.json',
     JSON.stringify({ name: manifest.name, type: 'module', ...manifest.publishConfig }),

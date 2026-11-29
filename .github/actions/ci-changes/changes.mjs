@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { pinsChanged } from '../../../scripts/desktop-host-pins.mjs';
 
 const internalProse =
-  /^(?:[^/]+\.md$|(?:docs|\.claude|\.github|\.nx\/version-plans)\/.*\.md$|(?:packages|examples)\/[^/]+\/README\.md$)/;
+  /^(?:[^/]+\.md$|\.all-contributorsrc$|(?:docs|\.claude|\.github|\.nx\/version-plans)\/.*\.md$|(?:packages|examples)\/[^/]+\/README\.md$)/;
 // A few integration tests read repository Markdown and compile the public guide samples.
 const markdownChecks = /^(?:README\.md|packages\/[^/]+\/README\.md)$/;
 const docsProse = /^apps\/documentation\/src\/(?:content\/.*|learn\/lessons\/[^/]+\/lesson)\.md$/;
@@ -15,6 +15,13 @@ const workflowFiles = '.github/workflows/';
 const tooling = /^\.github\/actions\/(?:setup|ci-changes)\//;
 const mobileIrrelevant =
   /^(?:apps\/documentation\/|examples\/(?!canary\/)|packages\/(?:eslint-plugin|integration-tests|migrate|nx|schematics)\/|template(?:-desktop)?\/)/;
+// What a pull request leaves to the Android release build and the iOS device tests: code bundled
+// for both systems, the CSS compiler and the test library. An iOS branch in a shared file first
+// meets an iOS release build on main. The rest of `metro`, and `device` and `expo`, are left out,
+// for their config plugins, which the native build reads, or their iOS-only code. So is an `.ios`
+// file.
+const androidCovers =
+  /^(?!.*\.ios\.)(?:packages\/metro\/css\/.*\.cjs|(?:packages\/(?:components|fabric|icons|platform|router|testing|web-compat)|examples\/canary)\/src\/.*\.(?:ts|html|css))$/;
 const desktopInputs =
   /^(?:packages\/desktop\/|packages\/testing\/(?:device\/fake-portals\.py|src\/device\/(?:fake-portals\.node\.test\.ts|linux-launcher\.ts))$|\.github\/workflows\/desktop\.yml$|\.github\/actions\/desktop-prebuilt(?:-linux)?\/|scripts\/desktop-host-pins\.mjs$|pnpm-workspace\.yaml$)/;
 
@@ -23,6 +30,12 @@ export function classify(files, desktopPinsChanged = true) {
   const product = (file) => !internalProse.test(file) && !docsProse.test(file) && !osTest(file);
   const workspace = (file) =>
     product(file) && (!file.startsWith(workflowFiles) || file === `${workflowFiles}ci.yml`);
+  const docs = (file) =>
+    file.startsWith('apps/documentation/') ||
+    file.startsWith('examples/') ||
+    (product(file) &&
+      !file.startsWith('packages/integration-tests/') &&
+      (!file.startsWith(workflowFiles) || file === `${workflowFiles}docs.yml`));
   const mobile = (file, workflow) =>
     product(file) &&
     !mobileIrrelevant.test(file) &&
@@ -52,15 +65,12 @@ export function classify(files, desktopPinsChanged = true) {
     ),
     'check-markdown': matches((file) => docsProse.test(file) || markdownChecks.test(file)),
     // The site embeds example sources (including Markdown) and reads package sources at build time.
-    docs: matches(
-      (file) =>
-        file.startsWith('apps/documentation/') ||
-        file.startsWith('examples/') ||
-        (product(file) &&
-          !file.startsWith('packages/integration-tests/') &&
-          (!file.startsWith(workflowFiles) || file === `${workflowFiles}docs.yml`)),
-    ),
+    docs: matches(docs),
+    // A package change alone waits for main's build of the site. Its pull request still builds and
+    // typechecks the package.
+    'docs-preview': matches((file) => docs(file) && !file.startsWith('packages/')),
     native: matches((file) => mobile(file, 'native')),
+    'native-ios': matches((file) => mobile(file, 'native') && !androidCovers.test(file)),
     device: matches((file) => mobile(file, 'device-tests')),
     'desktop-core': matches((file) => desktop(file) && !osTest(file)),
     'desktop-linux': matches((file) => desktop(file) && !file.startsWith(appkitTest)),

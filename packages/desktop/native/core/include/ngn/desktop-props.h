@@ -70,6 +70,8 @@ struct DesktopProps {
   // `role` as written. React Native's Role has no `listbox`, `gridcell`, `menuitemcheckbox` or
   // `menuitemradio` and drops them; the core reads them from here (accessibility.h roleName).
   std::string role;
+  // `tooltip`: the words the toolkit shows beside a pointer resting on the view. Empty for none.
+  std::string tooltip;
   // `accessibilityLevel` (`aria-level`): a heading's level, from 1.
   std::optional<int> accessibilityLevel;
   // `accessibilityDescribedBy` (`aria-describedby`): the nativeIDs of the views that describe this
@@ -96,7 +98,7 @@ struct HasDesktopProps {
 // hit test, the cursor and Tab order all read it, and a flattened view is not mounted.
 inline bool formsStackingContext(const DesktopProps &props) {
   return props.focusable.value_or(false) || props.tabIndex.has_value() || props.cursor.has_value() ||
-      !props.role.empty() || !props.accessibilityDescribedBy.empty() || props.onDoubleClick || props.onContextMenu || props.onWheel || props.fileDrop || !props.dragItem.isNull() ||
+      !props.role.empty() || !props.tooltip.empty() || !props.accessibilityDescribedBy.empty() || props.onDoubleClick || props.onContextMenu || props.onWheel || props.fileDrop || !props.dragItem.isNull() ||
       !props.contextMenu.isNull();
 }
 

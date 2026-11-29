@@ -238,7 +238,7 @@ export class Home {
     {
       path: '/grid',
       title: 'Virtual grid',
-      blurb: '5,000 tiles in 2, 3 or 4 columns, months pinned across them',
+      blurb: '5,000 tiles in 2, 3 or 4 columns, months across them, pinned or not',
     },
     {
       path: '/sticky-levels',

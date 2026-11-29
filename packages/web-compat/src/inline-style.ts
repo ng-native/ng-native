@@ -28,6 +28,10 @@ const PAIRS: Record<string, readonly [string, string]> = {
   insetBlock: ['insetBlockStart', 'insetBlockEnd'],
 };
 
+/** The props a property is bound as, each as its whole value: an inset's, or the one of its name. */
+export const boundProps = (key: string): readonly string[] =>
+  (PAIRS[key] ?? [key]).map((name) => SIDES[name]?.[0] ?? name);
+
 /** `calc(30% + 4px)`, the one sum of a percentage and a length a layout here can be given. */
 const PERCENT_AND_LENGTH = /^calc\(\s*(-?[\d.]+%)\s*([+-])\s*(-?[\d.]+)px\s*\)$/;
 
@@ -227,14 +231,19 @@ const OWN: Readonly<Record<string, (value: unknown) => Record<string, unknown>>>
 
 /**
  * A `background` written whole: the gradients it holds over the colour under them, or the colour
- * it is. A view has the two apart, and each is taken away where the new value has none of it.
+ * it is. A view has the two apart, and each is taken away where the new value has none of it. A
+ * stylesheet's `url()` under it is none of it either: see `background-image.ts`.
  */
 function backgroundOf(value: unknown): Record<string, unknown> {
   const layers = typeof value === 'string' ? backgroundLayers(value) : undefined;
   if (layers) {
     return { experimental_backgroundImage: layers.images, backgroundColor: layers.color ?? null };
   }
-  return { experimental_backgroundImage: null, backgroundColor: value ?? null };
+  return {
+    experimental_backgroundImage: null,
+    backgroundColor: value ?? null,
+    backgroundUrl: value == null ? null : 'none',
+  };
 }
 
 /** A length in a shadow: pixels, a bare zero or root ems. */

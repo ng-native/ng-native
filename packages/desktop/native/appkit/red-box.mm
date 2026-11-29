@@ -1,5 +1,7 @@
 #import "red-box.h"
 
+#import "monospaced-font.h"
+
 #import <AppKit/AppKit.h>
 
 #include <atomic>
@@ -29,8 +31,8 @@ NSString *plainText(const ngn::JsError &error) {
 
 NSAttributedString *stackText(const ngn::JsError &error) {
   NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
-  NSFont *method = [NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightSemibold];
-  NSFont *place = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+  NSFont *method = ngn::appkit::monospacedSystemFont(13, NSFontWeightSemibold);
+  NSFont *place = ngn::appkit::monospacedSystemFont(12, NSFontWeightRegular);
   NSDictionary *methodStyle = @{NSFontAttributeName : method, NSForegroundColorAttributeName : NSColor.whiteColor};
   NSDictionary *placeStyle = @{
     NSFontAttributeName : place,
