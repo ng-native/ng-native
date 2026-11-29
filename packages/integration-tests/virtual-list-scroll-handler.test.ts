@@ -17,7 +17,9 @@ interface List {
 interface Screen {
   list(): List;
   rows: WritableSignal<string[]>;
-  hold: WritableSignal<{ minIndexForVisible: number } | undefined>;
+  hold: WritableSignal<
+    { minIndexForVisible: number; autoscrollToTopThreshold?: number } | undefined
+  >;
 }
 
 const flatten = (nodes: FakeFabricNode[]): FakeFabricNode[] =>
@@ -225,6 +227,20 @@ describe('a list that holds its position, scrolled in the handler that adds rows
         const end = ['end', animated];
         const held = [503 * ROW, false];
         assert.deepEqual(sent(), animated ? [end, held, end] : [end, end]);
+      }));
+  }
+
+  for (const asked of [true, false]) {
+    const title = asked ? 'jumps to the start, then animates from it' : 'animates to the start';
+    it(`${title}, within its autoscroll threshold, scrolled by the app: ${asked}`, () =>
+      withList(80, async ({ screen, sent }) => {
+        screen.hold.set({ minIndexForVisible: 0, autoscrollToTopThreshold: 200 });
+        await settle();
+        prepend(screen);
+        if (asked) screen.list().scrollToOffset({ offset: 400 });
+        await settle();
+        const app = [400, true];
+        assert.deepEqual(sent(), asked ? [app, [0, false], app] : [[0, true]]);
       }));
   }
 

@@ -889,7 +889,8 @@ export class VirtualList<T> extends ScrollViewProps {
     this.pendingScroll = null;
     this.forgetAsked();
     if (pending && (!asked || asked.animated)) {
-      if (pending === 'start') this.sendScrollTo(0, true);
+      // A jump when the app's animation follows, which would replace one to the start.
+      if (pending === 'start') this.sendScrollTo(0, !asked);
       else this.sendScrollTo(this.headerHeight() + pending.offset, false);
     }
     if (asked && (pending || this.endsBefore(asked))) asked.send();
