@@ -15,6 +15,7 @@ import { VirtualList } from '../../components/src/virtual-list.ts';
       [itemHeight]="40"
       [windowSize]="1"
       [velocityLead]="0"
+      [maintainVisibleContentPosition]="hold()"
       [style]="fill"
     >
       @for (row of list.window(); track row.index) {
@@ -28,6 +29,7 @@ import { VirtualList } from '../../components/src/virtual-list.ts';
 export class VirtualScrollEffect {
   readonly list = viewChild.required(VirtualList);
   readonly rows = signal(Array.from({ length: 1000 }, (_, i) => 'row ' + i));
+  readonly hold = signal<{ minIndexForVisible: number } | undefined>(undefined);
   readonly fill = { flex: 1 };
   /** What the effect calls on the list, given again for each new scroll. */
   readonly scroll = signal<((list: VirtualList<unknown>) => void) | null>(null);
