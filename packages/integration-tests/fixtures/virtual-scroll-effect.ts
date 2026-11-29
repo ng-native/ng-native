@@ -14,7 +14,7 @@ import { VirtualList } from '../../components/src/virtual-list.ts';
       [items]="rows()"
       [itemHeight]="40"
       [windowSize]="1"
-      [velocityLead]="0"
+      [velocityLead]="lead()"
       [maintainVisibleContentPosition]="hold()"
       [style]="fill"
     >
@@ -32,6 +32,7 @@ export class VirtualScrollEffect {
   readonly hold = signal<
     { minIndexForVisible: number; autoscrollToTopThreshold?: number } | undefined
   >(undefined);
+  readonly lead = signal(0);
   readonly fill = { flex: 1 };
   /** What the effect calls on the list, given again for each new scroll. */
   readonly scroll = signal<((list: VirtualList<unknown>) => void) | null>(null);

@@ -22,6 +22,7 @@ import {
   type NativeSyntheticEvent,
   type StaticTransform,
   nativePlatform,
+  nextFrame,
 } from '@ng-native/fabric';
 import { IN_FORM_SHEET } from '@ng-native/device';
 import { HeightIndex } from './height-index.ts';
@@ -165,6 +166,16 @@ const PAUSE_MS = 200;
  * from a timer of zero or the next frame, whichever is first, so this one is due after it.
  */
 const ASKED_MS = 50;
+
+/**
+ * Wait until Android has mounted what was rendered in this task. Its views are queued by the time
+ * the first frame's callback runs, and each frame mounts them before it runs any callback, so
+ * they are mounted by the second's.
+ */
+const framesToMount = async (): Promise<void> => {
+  await nextFrame();
+  await nextFrame();
+};
 
 /** The row a held position is held by: its key, and how far into it the viewport starts. */
 interface Anchor<T> {
@@ -742,6 +753,14 @@ export class VirtualList<T> extends ScrollViewProps {
   private asked: AskedScroll<T> | null = null;
   private askedTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** The rows' extent at the last render, and what native is sure to have mounted of it. */
+  private renderedExtent = 0;
+  private mountedExtent = 0;
+  /** Counts the times the rows got shorter, after which an earlier render's extent is stale. */
+  private shortened = 0;
+  /** Counts the scrolls sent, so one waiting to be made again gives way to what came after it. */
+  private scrollsSent = 0;
+
   /** What moves the rows: which items, and where each one is. */
   private readonly placement = computed(() => ({
     items: this.items(),
@@ -936,6 +955,7 @@ export class VirtualList<T> extends ScrollViewProps {
     super();
     afterEveryRender(() => {
       this.flushScroll();
+      this.trackMounted();
       if (this.sticky.native) this.driveStickyRows();
       this.recheckItems();
     });
@@ -955,6 +975,7 @@ export class VirtualList<T> extends ScrollViewProps {
       clearTimeout(this.fillTimer);
       clearTimeout(this.speedTimer);
       this.forgetAsked();
+      this.scrollsSent++;
       this.zeroSize?.stop();
     });
     if (this.zeroSize) this.checkZeroSize(this.zeroSize);
@@ -1511,14 +1532,59 @@ export class VirtualList<T> extends ScrollViewProps {
     this.sticky.jumping(this.reachable(offset), animated);
     // In place of a correction queued in this render, which would undo it once that is done.
     this.pendingScroll = null;
-    this.engine.dispatchCommand(this.node, 'scrollTo', [x, y, animated]);
+    // An animation is sent to the offset itself, and stopped by what is mounted as it runs.
+    const short = !animated && this.stopsShort(offset, this.viewport());
+    this.dispatchScroll('scrollTo', [x, y, animated], short);
   }
 
   private sendScrollToEnd(animated: boolean): void {
     this.sticky.jumping(this.reachable(Infinity), animated);
     this.jumpTo(this.items().length - 1);
     this.pendingScroll = null;
-    this.engine.dispatchCommand(this.node, 'scrollToEnd', [animated]);
+    // An animation is sent to the bottom of the rows, a viewport past where a jump stops.
+    const short = this.stopsShort(Infinity, animated ? 0 : this.viewport());
+    this.dispatchScroll('scrollToEnd', [animated], short);
+  }
+
+  /** Send a scroll, and again once the rows are mounted if it stops short without them. */
+  private dispatchScroll(command: string, args: readonly unknown[], short: boolean): void {
+    this.engine.dispatchCommand(this.node, command, args);
+    const scroll = ++this.scrollsSent;
+    if (!short) return;
+    void framesToMount().then(() => {
+      if (scroll !== this.scrollsSent) return;
+      // Nor is the scroll that reports this one a fling.
+      this.stopSpeed();
+      this.engine.dispatchCommand(this.node, command, args);
+    });
+  }
+
+  /**
+   * Whether native may stop a scroll to `offset` short, `before` the bottom of the rows it has
+   * mounted. Android runs the commands it has waiting before it mounts the views it has waiting,
+   * so one sent after a render can run on the rows before it. iOS keeps them in order.
+   */
+  private stopsShort(offset: number, before: number): boolean {
+    const extent = this.extent();
+    const viewport = this.viewport();
+    if (nativePlatform() !== 'android' || viewport <= 0) return false;
+    const header = this.headerHeight();
+    const end = Math.min(offset, header + extent - viewport);
+    return end > Math.max(0, header + this.mountedExtent - before) + HOLD_TOLERANCE;
+  }
+
+  /** Follow what native has mounted: less at once, and more once the frames for it have run. */
+  private trackMounted(): void {
+    if (nativePlatform() !== 'android') return;
+    const extent = this.extent();
+    if (extent === this.renderedExtent) return;
+    if (extent < this.renderedExtent) this.shortened++;
+    this.renderedExtent = extent;
+    this.mountedExtent = Math.min(this.mountedExtent, extent);
+    const shortened = this.shortened;
+    void framesToMount().then(() => {
+      if (shortened === this.shortened) this.mountedExtent = extent;
+    });
   }
 
   private slotStyle(index: number): Record<string, unknown> {
@@ -1747,6 +1813,7 @@ export class VirtualList<T> extends ScrollViewProps {
   /** The user took the scroll over: native's own events move the rows from here. */
   protected onDragBegin(): void {
     this.forgetAsked();
+    this.scrollsSent++;
     this.sticky.dragged();
   }
 
