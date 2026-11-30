@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { StyleResolver, type StyleTarget } from '@ng-native/fabric';
+import { StyleResolver, type StyleSheet, type StyleTarget } from '@ng-native/fabric';
 import { compileCss } from '@ng-native/testing';
 
 /** What an element wearing `classes` resolves to, in a scheme and at a width. */
@@ -108,6 +108,74 @@ describe('light-dark()', () => {
     const css = '.b { color: green; } .a { color: light-dark(red, blue); }';
     const [, dark] = both(css, ['a', 'b']);
     assert.equal(dark!['color'], 'rgb(0, 0, 255)');
+  });
+
+  it('keeps its place when the later rule has a light-dark() of its own', () => {
+    const css =
+      '.card { background-color: light-dark(#ffffff, #222222); color: light-dark(#000000, #ffffff); }' +
+      ' .danger { background-color: light-dark(#ffeeee, #440000); color: red; }';
+    const [light, dark] = both(css, ['card', 'danger']);
+    assert.equal(light!['color'], 'rgb(255, 0, 0)');
+    assert.equal(light!['backgroundColor'], 'rgb(255, 238, 238)');
+    assert.equal(dark!['color'], 'rgb(255, 0, 0)');
+    assert.equal(dark!['backgroundColor'], 'rgb(68, 0, 0)');
+  });
+
+  it('keeps the place of each selector of a list in it', () => {
+    const css =
+      '.a { color: light-dark(red, blue); }' +
+      ' .b, .c { color: green; border-color: light-dark(red, maroon); }';
+    for (const classes of [
+      ['a', 'b'],
+      ['a', 'c'],
+    ]) {
+      const [light, dark] = both(css, classes);
+      assert.equal(light!['color'], 'rgb(0, 128, 0)', classes.join());
+      assert.equal(dark!['color'], 'rgb(0, 128, 0)', classes.join());
+    }
+  });
+
+  it("keeps its place in a library's sheet, a component's and a host's", () => {
+    const css =
+      '.card { color: light-dark(black, white); }' +
+      ' .danger { color: red; border-color: light-dark(red, maroon); }';
+    const host =
+      ':host { color: light-dark(black, white); }' +
+      ' :host(.danger) { color: red; border-color: light-dark(red, maroon); }';
+    const node = (classes: string[], own: Partial<StyleTarget>): StyleTarget => ({
+      tag: 'view',
+      parent: null,
+      classes: new Set(classes),
+      props: {},
+      templateSheet: null,
+      hostSheet: null,
+      styleCache: null,
+      styleDirty: true,
+      ...own,
+    });
+    const colours = (global: StyleSheet, target: () => StyleTarget) =>
+      (['light', 'dark'] as const).map(
+        (colorScheme) =>
+          new StyleResolver(global, { width: 400, height: 800, colorScheme }).resolve(target(), 1)
+            .style['color'],
+      );
+    const none = compileCss('', 'global');
+    const library = compileCss(css, 'library', { generated: true });
+    const component = compileCss(css, 'component');
+    const hosted = compileCss(host, 'host');
+    const red = ['rgb(255, 0, 0)', 'rgb(255, 0, 0)'];
+    assert.deepEqual(
+      colours(library, () => node(['card', 'danger'], {})),
+      red,
+      'library',
+    );
+    const inComponent = () => node(['card', 'danger'], { templateSheet: component });
+    assert.deepEqual(colours(none, inComponent), red, 'component');
+    assert.deepEqual(
+      colours(none, () => node(['danger'], { hostSheet: hosted })),
+      red,
+      'host',
+    );
   });
 
   it('in a media query, answers to both the query and the scheme', () => {
