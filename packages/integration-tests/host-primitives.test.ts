@@ -351,6 +351,9 @@ describe('modal and assets', () => {
   });
 
   describe('a hidden modal', () => {
+    interface LateHost {
+      add(): { open: { set(value: boolean): void } };
+    }
     interface Hidden {
       open: { set(value: boolean): void };
       dismissed: number;
@@ -386,6 +389,32 @@ describe('modal and assets', () => {
       await settle();
       assert.equal(modalHosts(fabric).length, 1);
       assert.equal(modalHosts(fabric)[0]!.props['visible'], true);
+    });
+
+    // A router outlet makes a page with `createComponent`: the page's views are in the tree at
+    // once, and its bindings run at the next change detection. A commit can land in between.
+    it('is not committed before its first change detection either, made with a page', async () => {
+      const { registerPlatformComponents } = await import('@ng-native/fabric');
+      registerPlatformComponents('ios');
+      const mod = await compileFixture(fixture('modal.ts'));
+      const { fabric, instance, componentRef } = await render<LateHost>(
+        mod['LateModalHost'] as Type<LateHost>,
+      );
+
+      const page = instance.add();
+      componentRef.injector.get(Engine).commit();
+      assert.equal(
+        modalHosts(fabric).length,
+        0,
+        'not presented by the commit before its bindings ran',
+      );
+
+      await settle();
+      assert.equal(modalHosts(fabric).length, 0, 'nor once they said it is hidden');
+
+      page.open.set(true);
+      await settle();
+      assert.equal(modalHosts(fabric)[0]?.props['visible'], true, 'and it shows when told to');
     });
 
     it('stays until iOS reports the dismissal, then leaves the tree', async () => {

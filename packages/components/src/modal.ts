@@ -136,6 +136,11 @@ export class Modal extends ViewBase {
 
   constructor() {
     super();
+    // A modal made outside a change detection (with a routed page, by `createComponent`) is in the
+    // tree before its `visible` binding has run, and a commit in between would read it as showing:
+    // the host presents it, empty, for that one commit. It starts hidden, and the binding's first
+    // value says whether it shows.
+    this.engine.setProp(this.node, 'visible', false);
     // RN's host claims any touch that reaches it, so nothing inside the modal can hand a
     // gesture to the screen underneath.
     const stop = inject(HostEngine).setResponder(this.node, {
