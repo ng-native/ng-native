@@ -165,7 +165,7 @@ describe('the route a presented page gets at the root', () => {
     );
     const stack = bar.children![0]!;
     assert.deepEqual(
-      { ...stack, children: undefined },
+      { ...Object.fromEntries(Object.entries(stack)), children: undefined },
       {
         path: '',
         pathMatch: undefined,
