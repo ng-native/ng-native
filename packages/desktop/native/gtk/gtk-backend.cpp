@@ -5,6 +5,12 @@
 #include "focus.h"
 #include "image-view.h"
 #include "menus.h"
+#if NGN_WEBKIT
+#include "system-access.h"
+#include "web-view.h"
+
+#include "ngn/library-glue.h"
+#endif
 #if NGN_GSTREAMER
 #include "camera.h"
 #include "video.h"
@@ -257,6 +263,20 @@ void describe(const ViewData &d, const std::string &hint) {
   }
 }
 
+#if NGN_WEBKIT
+// An RNCWebView's props, read by the library's glue, into its web view.
+void applyWebView(ViewData &d) {
+  auto &glue = libraryGlue();
+  if (!d.web || !d.props || !glue.webViewConfig) {
+    return;
+  }
+  if (auto config = glue.webViewConfig(*d.props)) {
+    // Into the widget the view has now, which a change of role trades for another.
+    applyWebSurface(*d.web, d.widget, *config);
+  }
+}
+#endif
+
 } // namespace
 
 void GtkBackend::createView(const ShadowView &view) {
@@ -300,6 +320,19 @@ void GtkBackend::createView(const ShadowView &view) {
       }
     });
 #endif
+#if NGN_WEBKIT
+  } else if (d->component == "RNCWebView") {
+    d->web = makeWebSurface(
+        sharedNavigationLocks(),
+        [this, tag = view.tag](const std::string &name, folly::dynamic payload) {
+          auto found = views_.find(tag);
+          ViewData *data = found != views_.end() ? viewData(found->second) : nullptr;
+          if (data && data->emitter) {
+            data->emitter->dispatchEvent(name, std::move(payload), facebook::react::RawEvent::Category::Discrete);
+          }
+        },
+        [](const std::string &url) { openUri(url, [](bool) {}); });
+#endif
   } else if (d->component == "RNSScreenStackHeaderConfig") {
     // What of a header shows is in the window's header bar: its subtree is neither drawn nor hit
     // in the content.
@@ -335,6 +368,9 @@ void GtkBackend::createView(const ShadowView &view) {
   if (auto camera = std::dynamic_pointer_cast<const CameraProps>(view.props); d->camera && camera) {
     applyCameraSurface(*d->camera, *camera);
   }
+#endif
+#if NGN_WEBKIT
+  applyWebView(*d);
 #endif
   if (view.tag == view.surfaceId) {
     if (auto it = surfaces_.find(view.surfaceId); it != surfaces_.end()) {
@@ -437,6 +473,9 @@ void GtkBackend::updateProps(const ShadowView &view) {
   if (auto camera = std::dynamic_pointer_cast<const CameraProps>(view.props); d->camera && camera) {
     applyCameraSurface(*d->camera, *camera);
   }
+#endif
+#if NGN_WEBKIT
+  applyWebView(*d);
 #endif
   if (GtkWidget *entry = searchEntry(view.tag); entry && view.props) {
     applySearchBar(entry, *view.props);
@@ -657,6 +696,11 @@ void GtkBackend::dispatchCommand(Tag tag, const std::string &name, const folly::
     }
     scrollViewCommand(*viewData(it->second), name, args);
     controlCommand(*viewData(it->second), name, args);
+#if NGN_WEBKIT
+    if (auto &web = viewData(it->second)->web) {
+      webSurfaceCommand(*web, name, args);
+    }
+#endif
   }
 }
 

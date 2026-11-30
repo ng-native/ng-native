@@ -8,6 +8,9 @@
 #include "focus.h"
 #include "scroll-view.h"
 #include "text-field.h"
+#if NGN_WEBKIT
+#include "web-view.h"
+#endif
 #if NGN_GSTREAMER
 #include "camera.h"
 #include "video.h"
@@ -100,6 +103,11 @@ void viewSizeAllocate(GtkWidget *widget, int width, int height, int) {
         gtk_widget_size_allocate(child, &all, -1);
 #if NGN_GSTREAMER
       } else if ((d->video && child == ngn::gtk::videoWidget(*d->video)) || (d->camera && child == ngn::gtk::cameraWidget(*d->camera))) {
+        GtkAllocation all{0, 0, width, height};
+        gtk_widget_size_allocate(child, &all, -1);
+#endif
+#if NGN_WEBKIT
+      } else if (d->web && child == ngn::gtk::webSurfaceWidget(*d->web)) {
         GtkAllocation all{0, 0, width, height};
         gtk_widget_size_allocate(child, &all, -1);
 #endif
@@ -379,6 +387,7 @@ void viewDispose(GObject *object) {
   ngn::gtk::destroyImage(*d);
   ngn::gtk::destroyScrollView(*d);
   d->video.reset();
+  d->web.reset();
   d->camera.reset();
   while (GtkWidget *child = gtk_widget_get_first_child(widget)) {
     gtk_widget_unparent(child);

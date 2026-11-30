@@ -121,7 +121,8 @@ hands them to one already running.
   and `libstdc++6`, under the names Debian 13 and Ubuntu 24.04 share. It recommends
   `gstreamer1.0-pipewire` (the camera's stream), and suggests `gstreamer1.0-plugins-bad` (AAC and
   HLS) rather than recommending it, since Debian's and Ubuntu's bad plugins depend on openh264, an
-  H.264 decoder. It has a `Maintainer`, from `--maintainer`.
+  H.264 decoder. A host that links WebKitGTK, as one built with `react-native-webview` does, adds
+  `libwebkitgtk-6.0-4`. It has a `Maintainer`, from `--maintainer`.
 - **`rpm`** is built by `rpmbuild` for each architecture, into `/usr`. It requires `gtk4` 4.10,
   `libadwaita` 1.4, `libsecret`, `glib-networking`, GStreamer 1.22 (`gstreamer1`,
   `gstreamer1-plugins-base`) and `gstreamer1-plugins-good`, recommends

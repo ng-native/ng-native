@@ -40,6 +40,7 @@ struct ScrollBox;
 class SvgImageHold;
 struct TextField;
 struct VideoSurface;
+struct WebSurface;
 
 struct ViewData {
   // The widget holding this data, which a view whose role changes trades for another.
@@ -72,6 +73,8 @@ struct ViewData {
   std::shared_ptr<CameraSurface> camera;
   // An `<expo-video>`'s picture and controls (video.h).
   std::shared_ptr<VideoSurface> video;
+  // An RNCWebView's web view (web-view.h), which fills the view.
+  std::shared_ptr<WebSurface> web;
   // An svg's document, which the core builds from the elements under it.
   std::shared_ptr<const SvgDocument> svg;
   // The images its last draw asked for, kept for it in the shared cache.

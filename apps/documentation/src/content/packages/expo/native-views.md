@@ -194,7 +194,7 @@ Fabric names are their own - whatever codegen produced from each library's spec 
 
 | Element                  | Library                                             | Notes                                                                        |
 | ------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `web-view`               | `react-native-webview`                              |                                                                              |
+| `web-view`               | `react-native-webview`                              | On macOS and Linux too. See below.                                           |
 | `slider`                 | `@react-native-community/slider`                    |                                                                              |
 | `date-time-picker`       | `@react-native-community/datetimepicker`            | iOS and macOS. See below.                                                    |
 | `picker` / `picker-item` | `@react-native-picker/picker`                       | Items are `<picker-item>` children.                                          |
@@ -218,6 +218,16 @@ a plain view and the desktop host's view registry reports it missing. Use `ui-sl
 `ui-picker` from `@expo/ui`, which are SwiftUI's slider and picker there, or for a picker a
 `<pressable>` whose [`[menu]`](/packages/components/menus#menus-on-a-press) lists the choices.
 `masked-view` is drawn by the desktop host itself, on macOS and Linux.
+
+`web-view` is the library's native view, so it takes the props and sends the events of that view
+and not of the library's React component: `newSource` for `source`, and `loadingStart`,
+`loadingFinish` and `loadingError` for `onLoadStart`, `onLoadEnd` and `onError`, each carrying the
+page's `url`, `title`, `loading`, `canGoBack` and `canGoForward`. `goBack`, `goForward`, `reload`
+and `stopLoading` are commands, sent with the engine's `dispatchCommand`. On iOS and the desktop a
+navigation waits until the app answers its `shouldStartLoadWithRequest` event through
+`RNCWebViewModule.shouldStartLoadWithLockIdentifier`. The desktop host draws it on macOS over
+WKWebView and on Linux over WebKitGTK, when the app has the library installed: see
+[Libraries compiled in](/packages/desktop/views#libraries-compiled-in).
 
 `date-time-picker` is the library's native view, not its React component, so it takes what the
 view does and not what the library's README lists: the date is `date`, in milliseconds, where the

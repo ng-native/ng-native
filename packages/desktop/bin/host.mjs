@@ -435,6 +435,9 @@ function hostBuildDir(sys, reactNative, build) {
         `from source: ${first} the first time for this app, then only what changed.`,
     );
   }
+  if (os === 'linux' && hostLibraries.some(({ name }) => name === 'react-native-webview')) {
+    warnWithoutWebKit(sys);
+  }
   return {
     dir: buildHost(
       sys,
@@ -445,6 +448,32 @@ function hostBuildDir(sys, reactNative, build) {
     ),
     prebuilt: false,
   };
+}
+
+/**
+ * Says so when a Linux host is about to compile `react-native-webview` in where pkg-config finds no
+ * WebKitGTK 6.0: the host builds without its web view (`native/gtk/CMakeLists.txt`), and the
+ * element would draw nothing with no word of why.
+ *
+ * @param {import('./toolchain.mjs').ToolRunner & { warn(line: string): void }} sys
+ */
+function warnWithoutWebKit(sys) {
+  let found = false;
+  try {
+    found =
+      sys.run('pkg-config', ['--exists', 'webkitgtk-6.0'], { capture: true, quiet: true })
+        .status === 0;
+  } catch {
+    // No pkg-config: the toolchain check says so.
+    return;
+  }
+  if (found) return;
+  sys.warn(
+    'react-native-webview is installed, but pkg-config finds no webkitgtk-6.0, so a <web-view> ' +
+      'draws nothing in this host. Install WebKitGTK 6.0 and its headers (libwebkitgtk-6.0-dev ' +
+      'on Debian or Ubuntu, webkitgtk6.0-devel on Fedora) and run this again. AlmaLinux 9 and ' +
+      'the other RHEL 9 rebuilds have no package of it.',
+  );
 }
 
 /**
