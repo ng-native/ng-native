@@ -840,19 +840,7 @@ void UpdatesClient::fetch(std::function<void(FetchResult)> done) {
     done(std::move(result));
   };
 
-  // Each asset in turn, from a kept update when one has it with the same hash, else the server.
-  // Holds `fetching` weakly, as `fetching` holds it: the request in flight keeps both alive.
-  fetching->step = [this, weak = std::weak_ptr<Fetching>(fetching), kept, download, finish, done] {
-    auto fetching = weak.lock();
-    if (!fetching) {
-      return;
-    }
-    if (fetching->next == fetching->manifest.assets.size()) {
-      finish(*fetching);
-      return;
-    }
-    const auto asset = fetching->manifest.assets[fetching->next++];
-    const auto path = fetching->paths.at(asset.key);
+  auto fromKept = [this, kept](const UpdateAsset &asset) -> std::optional<std::string> {
     for (const auto &folder : kept) {
       try {
         auto keptPaths = folly::parseJson(readFile(folder / "assets.json"));
@@ -862,27 +850,45 @@ void UpdatesClient::fetch(std::function<void(FetchResult)> done) {
         }
         auto bytes = readFile(folder / keptPath->asString());
         if (base64Url(crypto_->sha256(bytes)) == asset.hash) {
-          fetching->files.emplace_back(path, std::move(bytes));
-          fetching->step();
-          return;
+          return bytes;
         }
       } catch (const std::exception &) {
         // A kept update with no readable assets.json has nothing to give.
       }
     }
-    download(asset.url, "the asset " + asset.key, [this, fetching, asset, path, done](std::string bytes) {
-      auto hash = hashOrNothing(*crypto_, bytes);
-      if (!hash) {
-        done({.error = "the asset " + asset.key + " could not be hashed: the update was not kept"});
-        return;
+    return std::nullopt;
+  };
+
+  // Each asset in turn, from a kept update when one has it with the same hash, else the server.
+  // Holds `fetching` weakly, as `fetching` holds it: the request in flight keeps both alive.
+  fetching->step = [this, weak = std::weak_ptr<Fetching>(fetching), fromKept, download, finish, done] {
+    auto fetching = weak.lock();
+    if (!fetching) {
+      return;
+    }
+    while (fetching->next < fetching->manifest.assets.size()) {
+      const auto asset = fetching->manifest.assets[fetching->next++];
+      const auto path = fetching->paths.at(asset.key);
+      if (auto bytes = fromKept(asset)) {
+        fetching->files.emplace_back(path, std::move(*bytes));
+        continue;
       }
-      if (*hash != asset.hash) {
-        done({.error = "the asset " + asset.key + "'s hash is not the manifest's: the update was not kept"});
-        return;
-      }
-      fetching->files.emplace_back(path, std::move(bytes));
-      fetching->step();
-    });
+      download(asset.url, "the asset " + asset.key, [this, fetching, asset, path, done](std::string bytes) {
+        auto hash = hashOrNothing(*crypto_, bytes);
+        if (!hash) {
+          done({.error = "the asset " + asset.key + " could not be hashed: the update was not kept"});
+          return;
+        }
+        if (*hash != asset.hash) {
+          done({.error = "the asset " + asset.key + "'s hash is not the manifest's: the update was not kept"});
+          return;
+        }
+        fetching->files.emplace_back(path, std::move(bytes));
+        fetching->step();
+      });
+      return;
+    }
+    finish(*fetching);
   };
 
   download(found->launchUrl, "the launch asset", [this, fetching, done](std::string bytes) {
