@@ -245,6 +245,11 @@ export class Home {
       title: 'Sticky levels',
       blurb: 'three years of an agenda, the year, month and day pinned one under the other',
     },
+    {
+      path: '/sections',
+      title: 'Virtual sections',
+      blurb: 'contacts from A to Z on flattenSections, down or across, inverted or not',
+    },
     { path: '/modal', title: 'Modal', blurb: 'native presentation' },
     {
       path: '/regressions',
