@@ -8,8 +8,6 @@ summary: The battery level, charging state and Low Power Mode, as signals.
 `Battery` reports the level, charging state and power-saving mode, for the work an app should not
 be doing on 5%.
 
-<!-- platforms: Battery -->
-
 ## Install
 
 ```sh
@@ -70,3 +68,7 @@ On the web, and in a test that provides no fake, `level` reads `1`, `known` is `
 ## Reference
 
 <!-- api: Battery -->
+
+## Compatibility
+
+<!-- platforms: Battery -->

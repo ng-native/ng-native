@@ -48,9 +48,13 @@ describe('the platforms line on service pages', () => {
     );
   });
 
-  it('names only services that have a row', () => {
+  it('names only APIs that have a row', () => {
     const unknown = pages().flatMap((page) =>
-      page.marked.filter((name) => !supportRowOf(name)).map((name) => `${page.path}: ${name}`),
+      page.marked
+        .filter(
+          (name) => !supportRowOf(name) && !OS_SUPPORT.some((row) => row.covers.includes(name)),
+        )
+        .map((name) => `${page.path}: ${name}`),
     );
     assert.deepEqual(unknown, []);
   });

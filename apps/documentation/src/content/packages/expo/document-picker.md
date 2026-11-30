@@ -8,8 +8,6 @@ summary: Pick files with the system's own picker, and get nothing back when it i
 `DocumentPicker` opens the system's file picker, bound to `expo-document-picker`: the Files app's
 browser on iOS and the storage access framework on Android.
 
-<!-- platforms: DocumentPicker -->
-
 The options are the module's own, passed through unchanged. A canceled picker answers with no
 files rather than a result to unwrap, and the system picker needs no permission, so none is asked
 for.
@@ -107,3 +105,7 @@ On the web, and in a test that provides no fake, `pick()` resolves to an empty l
 ## Reference
 
 <!-- api: DocumentPicker -->
+
+## Compatibility
+
+<!-- platforms: DocumentPicker -->

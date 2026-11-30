@@ -195,3 +195,7 @@ when the prop changes, and otherwise stays as the user left it; the user folding
 `topSidebarSectionCollapse` with `{ collapsed }` to the section. An item with content is a custom
 row: its views sit in a cell of their own, which they fill, and a click on a pressable in it reaches
 the pressable while other clicks select the row.
+
+## Compatibility
+
+<!-- platforms: SplitView -->

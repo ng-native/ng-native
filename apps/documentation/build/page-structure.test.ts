@@ -52,6 +52,7 @@ const TAIL: readonly RegExp[] = [
   /^Working offline$/,
   /^Limits$/,
   /^Reference$/,
+  /^Compatibility$/,
 ];
 const rank = (heading: string) => TAIL.findIndex((pattern) => pattern.test(heading));
 
@@ -65,10 +66,29 @@ describe('page sections', () => {
     expect(wrong).toEqual([]);
   });
 
-  test('end with Reference where a page has one', () => {
+  test('place only Compatibility after Reference', () => {
     const wrong = pages
       .filter(({ text }) => sections(text).includes('Reference'))
-      .filter(({ text }) => sections(text).at(-1) !== 'Reference')
+      .filter(
+        ({ text }) =>
+          sections(text)
+            .filter((heading) => heading !== 'Compatibility')
+            .at(-1) !== 'Reference',
+      )
+      .map(({ file }) => file);
+    expect(wrong).toEqual([]);
+  });
+
+  test('put the compatibility grid in the last section', () => {
+    const wrong = pages
+      .filter(({ text }) => /^<!-- platforms: /m.test(text))
+      .filter(({ text }) => {
+        const headings = sections(text);
+        return (
+          headings.at(-1) !== 'Compatibility' ||
+          !/^## Compatibility\n\n<!-- platforms: /m.test(text)
+        );
+      })
       .map(({ file }) => file);
     expect(wrong).toEqual([]);
   });

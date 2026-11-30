@@ -6,8 +6,8 @@ summary: The platform's segmented control as a typed component, with the segment
 # Segmented control
 
 `<segmented-control>` is the native segmented control, typed for strict templates: UIKit's
-`UISegmentedControl` on iOS, and AppKit's on the desktop host with no library installed. It is iOS
-and macOS only.
+`UISegmentedControl` on iOS, AppKit's segmented control on macOS, and grouped GTK buttons on Linux.
+The desktop hosts need no community library.
 
 ## Install
 
@@ -65,3 +65,7 @@ The [native views](/packages/expo/native-views) page covers the other community 
 ## Reference
 
 <!-- api: SegmentedControl -->
+
+## Compatibility
+
+<!-- platforms: SegmentedControl -->

@@ -134,3 +134,7 @@ curl -X POST "https://fcm.googleapis.com/v1/projects/$PROJECT_ID/messages:send" 
 A response of `404` with `UNREGISTERED` means the installation is not registered: the app has not
 called `register()` yet, it called `unregister()`, or it was uninstalled, and the backend can drop
 that FID.
+
+## Compatibility
+
+<!-- platforms: FirebaseMessaging -->

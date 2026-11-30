@@ -2,9 +2,10 @@
  * What each desktop API and each macOS-only input does on each OS: the one source the support
  * table on the documentation site is drawn from, and that `os-support.test.ts` holds the code to.
  *
- * A cell is `yes`; `absent`, where `available()` is false and every call is inert; `ignored`, where
- * the input has no effect; `inert`, where an element draws nothing and calls nothing; or a few
- * words on what the OS does instead. It has no imports, so a build script can read it.
+ * A cell is `yes`; `absent`, where the feature does not work, and a service listed in `services` or
+ * `inert` has `available()` false, if it has one; `ignored`, where the input has no effect; `inert`,
+ * where an element draws nothing and calls nothing; or a few words on a condition, or on what the
+ * OS does instead where `fallbackOnly` lists it. It has no imports, so a build script can read it.
  */
 
 /** The OSes the table has a column for, iPadOS and iPhone apart. */
@@ -30,6 +31,8 @@ export interface OsSupportRow {
   readonly inert?: readonly string[];
   /** The services have no `available()`, such as a view: where absent, the row says only that. */
   readonly withoutAvailable?: true;
+  /** OSes where the cell describes a fallback without the feature. */
+  readonly fallbackOnly?: readonly SupportOs[];
   readonly on: Readonly<Record<SupportOs, string>>;
 }
 
@@ -57,6 +60,11 @@ const row = (
   on: { macos, linux, ipados, iphone, android, web },
   ...(services && { services }),
   ...(inert && { inert }),
+});
+
+const withFallback = (row: OsSupportRow, ...oses: SupportOs[]): OsSupportRow => ({
+  ...row,
+  fallbackOnly: oses,
 });
 
 /** On both desktop OSes, and nowhere else. */
@@ -144,22 +152,32 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
   row('`Dock`', ['Dock'], ['yes', 'absent', 'absent', 'absent', 'absent', 'absent'], {
     Dock: 'NgNativeDock',
   }),
-  row(
-    '`<split-view>`, `<sidebar>`',
-    ['SplitView', 'Sidebar', 'SidebarSection', 'SidebarItem', 'SidebarItemPath'],
-    [
-      'yes',
-      'AdwNavigationSplitView, a stack at compact widths',
-      'UISplitViewController, a stack at compact widths',
-      'stack root',
-      'list pane from 840dp, a stack below',
-      'two columns',
-    ],
+  withFallback(
+    row(
+      '`<split-view>`, `<sidebar>`',
+      ['SplitView', 'Sidebar', 'SidebarSection', 'SidebarItem', 'SidebarItemPath'],
+      [
+        'yes',
+        'AdwNavigationSplitView, a stack at compact widths',
+        'UISplitViewController, a stack at compact widths',
+        'stack root',
+        'list pane from 840dp, a stack below',
+        'two columns',
+      ],
+    ),
+    'iphone',
   ),
-  row(
-    '`<visual-effect>`',
-    ['VisualEffect'],
-    ['NSVisualEffectView', 'plain view', 'plain view', 'plain view', 'plain view', 'plain view'],
+  withFallback(
+    row(
+      '`<visual-effect>`',
+      ['VisualEffect'],
+      ['NSVisualEffectView', 'plain view', 'plain view', 'plain view', 'plain view', 'plain view'],
+    ),
+    'linux',
+    'ipados',
+    'iphone',
+    'android',
+    'web',
   ),
   row('`Processes`, `Processes.env`', ['Processes'], DESKTOP_ONLY, {
     Processes: 'NgNativeProcesses',
@@ -207,7 +225,7 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
   row(
     '`anchor` on `<modal>`',
     ['anchor'],
-    ['popover', 'popover', 'popover', 'ignored', 'ignored', 'ignored'],
+    ['popover', 'popover', 'ignored', 'ignored', 'ignored', 'ignored'],
   ),
   row(
     '`tooltip` on a view',
@@ -220,25 +238,86 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
     ['macOS 26 and later', 'yes', 'ignored', 'ignored', 'ignored', 'yes'],
   ),
   row('`<refresh-control>`', ['RefreshControl'], ['inert', 'inert', 'yes', 'yes', 'yes', 'inert']),
-  row(
-    '`<keyboard-dock>`, `<keyboard-avoiding-view>`',
-    ['KeyboardDock', 'KeyboardAvoidingView'],
-    ['plain view', 'plain view', 'yes', 'yes', 'yes', 'plain view'],
+  withFallback(
+    row(
+      '`<keyboard-dock>`, `<keyboard-avoiding-view>`',
+      ['KeyboardDock', 'KeyboardAvoidingView'],
+      ['plain view', 'plain view', 'yes', 'yes', 'yes', 'plain view'],
+    ),
+    'macos',
+    'linux',
+    'web',
+  ),
+  withFallback(
+    row(
+      '`<input-accessory-view>`',
+      ['InputAccessoryView'],
+      ['plain view', 'plain view', 'yes', 'yes', 'plain view', 'docked at the bottom'],
+    ),
+    'macos',
+    'linux',
+    'android',
+    'web',
+  ),
+  withFallback(
+    row(
+      '`<expo-glass>`',
+      ['ExpoGlass'],
+      [
+        'Liquid Glass from macOS 26, visual effect before it',
+        'plain view',
+        'Liquid Glass from iOS 26, plain view before it',
+        'Liquid Glass from iOS 26, plain view before it',
+        'plain view',
+        'plain view',
+      ],
+    ),
+    'linux',
+    'android',
+    'web',
+  ),
+  withFallback(
+    row(
+      '`<expo-glass-container>`',
+      ['ExpoGlassContainer'],
+      [
+        'plain view',
+        'plain view',
+        'iOS 26 and later',
+        'iOS 26 and later',
+        'plain view',
+        'plain view',
+      ],
+    ),
+    'macos',
+    'linux',
+    'android',
+    'web',
   ),
   row(
-    '`<input-accessory-view>`',
-    ['InputAccessoryView'],
-    ['plain view', 'plain view', 'yes', 'yes', 'plain view', 'docked at the bottom'],
+    '`<expo-live-photo>`',
+    ['ExpoLivePhoto'],
+    ['absent', 'absent', 'yes', 'yes', 'absent', 'absent'],
   ),
-  row(
-    '`<expo-glass>`, `<expo-glass-container>`',
-    [],
-    ['yes', 'plain view', 'iOS 26 and later', 'iOS 26 and later', 'plain view', 'plain view'],
+  withFallback(
+    row(
+      'Community `slider`, `picker`',
+      [],
+      [
+        'use `ui-slider` or `ui-picker` from `@expo/ui`',
+        'absent',
+        'yes',
+        'yes',
+        'yes',
+        'plain view',
+      ],
+    ),
+    'macos',
+    'web',
   ),
-  row(
-    'Community `slider`, `picker`, `masked-view`',
-    [],
-    ['absent: `ui-slider`, `ui-picker`', 'absent', 'yes', 'yes', 'yes', 'plain view'],
+  withFallback(
+    row('Community `masked-view`', [], ['yes', 'yes', 'yes', 'yes', 'yes', 'plain view']),
+    'web',
   ),
   row(
     '`HardwareBack`, `NavigationBar`',
@@ -263,6 +342,189 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
     ['absent', 'absent', 'yes', 'yes', 'yes', 'absent'],
     undefined,
     ['BackgroundTask', 'Brightness', 'DeviceOrientation'],
+  ),
+  row('`Sharing`', ['Sharing'], ['yes', 'absent', 'yes', 'yes', 'yes', 'absent']),
+  row(
+    '`Dialogs.tell()`, `Dialogs.confirm()`, `Dialogs.choose()`',
+    ['Dialogs'],
+    ['yes', 'yes', 'yes', 'yes', 'yes', 'absent'],
+  ),
+  row('`Dialogs.ask()`', ['ask'], ['yes', 'yes', 'yes', 'yes', 'absent', 'absent']),
+  row('`Dialogs.notify()`', ['notify'], ['absent', 'absent', 'absent', 'absent', 'yes', 'absent']),
+  withFallback(
+    row(
+      '`androidPermission()`',
+      ['androidPermission'],
+      [
+        'always granted',
+        'always granted',
+        'always granted',
+        'always granted',
+        'yes',
+        'always granted',
+      ],
+    ),
+    'macos',
+    'linux',
+    'ipados',
+    'iphone',
+    'web',
+  ),
+  row(
+    '`provideNativeKeyboard()`',
+    ['provideNativeKeyboard'],
+    [
+      'ignored',
+      'ignored',
+      'ignored',
+      'ignored',
+      'requires a development or release build',
+      'ignored',
+    ],
+  ),
+  row(
+    '`ongoingNotification()`',
+    ['ongoingNotification'],
+    [
+      'absent',
+      'absent',
+      'absent',
+      'absent',
+      'Live Updates on Android 16 and later when eligible',
+      'absent',
+    ],
+  ),
+  row(
+    '`liveActivity()`',
+    ['liveActivity'],
+    [
+      'absent',
+      'absent',
+      'iPadOS 17 and later, with `expo-widgets` configured',
+      'iOS 16.4 and later, with `expo-widgets` configured',
+      'absent',
+      'absent',
+    ],
+  ),
+  row(
+    '`widget()`',
+    ['widget'],
+    [
+      'absent',
+      'absent',
+      'iOS 16.4 and later, with `expo-widgets` configured',
+      'iOS 16.4 and later, with `expo-widgets` configured',
+      'absent',
+      'absent',
+    ],
+  ),
+  withFallback(
+    row(
+      '`<date-time-picker>`',
+      ['DateTimePicker'],
+      [
+        'yes',
+        'GTK calendar and time controls',
+        'requires the community date picker',
+        'requires the community date picker',
+        'use the library’s dialog API',
+        'absent',
+      ],
+    ),
+    'android',
+  ),
+  row(
+    '`<segmented-control>`',
+    ['SegmentedControl'],
+    [
+      'yes',
+      'GTK grouped buttons',
+      'requires the community segmented control',
+      'requires the community segmented control',
+      'absent',
+      'absent',
+    ],
+  ),
+  row(
+    '`<search-field>`',
+    ['SearchField'],
+    [
+      'yes',
+      'GtkSearchEntry',
+      'requires a development or release build',
+      'requires a development or release build',
+      'requires a development or release build',
+      'absent',
+    ],
+  ),
+  row(
+    '`<dom-component>`',
+    ['DomComponent'],
+    [
+      'embedded WebKit view',
+      'absent',
+      'yes',
+      'yes',
+      'requires a development or release build',
+      'absent',
+    ],
+  ),
+  row(
+    '`<ui-host>` and Expo UI controls',
+    ['UiHost'],
+    [
+      'SwiftUI, with exceptions listed in On macOS',
+      'absent',
+      'SwiftUI',
+      'SwiftUI',
+      'Jetpack Compose',
+      'absent',
+    ],
+  ),
+  row(
+    '`FirebaseMessaging`',
+    ['FirebaseMessaging'],
+    [
+      'absent',
+      'absent',
+      'requires a configured native build',
+      'requires a configured native build',
+      'requires a configured native build',
+      'absent',
+    ],
+  ),
+  withFallback(
+    row(
+      '`LayoutAnimation.animate()`',
+      ['LayoutAnimation'],
+      [
+        'yes',
+        'yes',
+        'yes',
+        'yes',
+        'requires a build with layout animations enabled',
+        'runs the change without animating',
+      ],
+    ),
+    'web',
+  ),
+  row(
+    '`<native-header-item>` bar buttons',
+    ['NativeHeaderItem'],
+    ['yes', 'yes', 'yes', 'yes', 'inert', 'inert'],
+  ),
+  row('`<native-search-bar>`', ['NativeSearchBar'], ['yes', 'yes', 'yes', 'yes', 'yes', 'inert']),
+  row(
+    '`NativeScript`',
+    ['NativeScript'],
+    [
+      'absent',
+      'absent',
+      'requires a native build',
+      'requires a native build',
+      'requires a native build',
+      'absent',
+    ],
   ),
   expoRow('AppInfo', 'NgNativeApplication', [
     'yes',
@@ -381,8 +643,8 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
     ...expoRow('MapView', 'NgNativeMaps', [
       'yes',
       'absent',
-      'iPadOS 17 and later, marker taps from 18',
-      'iOS 17 and later, marker taps from 18',
+      'iOS and iPadOS 17 and later, marker taps from 18',
+      'iOS and iPadOS 17 and later, marker taps from 18',
       'yes',
       'absent',
     ]),
@@ -391,8 +653,8 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
   expoRow('LanguageModel', 'NgNativeLocalLlm', [
     'macOS 26 and later, with Apple Intelligence on',
     'absent',
-    'iPadOS 26 and later, with Apple Intelligence on',
-    'iOS 26 and later, with Apple Intelligence on',
+    'iOS and iPadOS 26 and later, with Apple Intelligence on',
+    'iOS and iPadOS 26 and later, with Apple Intelligence on',
     'Gemini Nano, on the phones that ship it',
     'absent',
   ]),
@@ -413,14 +675,17 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
     'absent',
   ]),
   expoRow('Tracking', 'NgNativeTrackingTransparency', NOT_ON_LINUX),
-  expoRow('Watch', 'WatchConnectivity', [
-    'absent',
-    'absent',
-    'no watch to pair',
-    'yes',
-    'absent',
-    'absent',
-  ]),
+  withFallback(
+    expoRow('Watch', 'WatchConnectivity', [
+      'absent',
+      'absent',
+      'no watch to pair',
+      'yes',
+      'absent',
+      'absent',
+    ]),
+    'ipados',
+  ),
   expoRow('Foldable', 'ExpoHinge', [
     'absent',
     'absent',
@@ -483,9 +748,9 @@ export function supportRowOf(service: string): OsSupportRow | undefined {
 }
 
 /**
- * One line for a service's documentation page, drawn from its row: where it is available, with
- * the row's words where it is not a plain `yes`, and where it is absent. The documentation site
- * writes it under `<!-- platforms: Service -->`, so the page cannot disagree with the table.
+ * One line for a service, drawn from its row: where it is available, with the row's words where it
+ * is not a plain `yes`, and where it is absent. The documentation site draws a grid from the row
+ * instead.
  */
 export function platformsLine(service: string): string | undefined {
   const row = supportRowOf(service);

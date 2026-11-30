@@ -235,3 +235,7 @@ provide `WIDGET_EVENTS` to tap it. To check a `timeline`, give the stand-in an `
 well, which is called with the entries; one without it is written the signal's props alone. In
 Node, `createWidget` answers a stand-in that draws nothing, so a test can import the layout file as
 it is.
+
+## Compatibility
+
+<!-- platforms: widget -->

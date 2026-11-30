@@ -45,3 +45,7 @@ A dock rises only as far as the keyboard covers its bottom edge, so one that is 
 the window rises less, and one in a form sheet that react-native-screens raises with the keyboard
 is not lifted twice. A dock in a `<modal>` follows that window's keyboard. A modal's keyboard
 reaches `Keyboard.metrics` about 100 ms after React Native reports it.
+
+## Compatibility
+
+<!-- platforms: provideNativeKeyboard -->

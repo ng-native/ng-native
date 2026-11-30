@@ -17,8 +17,6 @@ app's actions there: a view that keeps an undo history of its own (a PencilKit c
 view from another library) keeps its window's while it has focus, and `clear()` leaves its actions
 alone.
 
-<!-- platforms: UndoStack -->
-
 On Android and in the web host there is no undo manager: `available()` is `false` and every call
 does nothing.
 
@@ -73,3 +71,7 @@ Edit > Undo and Edit > Redo, and `undoTitle` and `redoTitle` read what the menu 
 ## Reference
 
 <!-- api: UndoStack -->
+
+## Compatibility
+
+<!-- platforms: UndoStack -->

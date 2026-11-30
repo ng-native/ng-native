@@ -22,16 +22,17 @@
  * and lets one CSS rule pick between them, which is what makes the theme toggle instant instead
  * of a re-highlight of every block on the page.
  */
+import { lucideCheck, lucideX } from '@ng-icons/lucide';
 import fm from 'front-matter';
-import { Marked, type TokenizerAndRendererExtension } from 'marked';
+import { Lexer, Marked, type TokenizerAndRendererExtension } from 'marked';
 import { gfmHeadingId, getHeadingList } from 'marked-gfm-heading-id';
 import { bundledThemes, createHighlighter, type Highlighter } from 'shiki';
 import type { Plugin } from 'vite';
 import {
   OS_SUPPORT,
   SUPPORT_OSES,
-  platformsLine,
   supportRowOf,
+  type OsSupportRow,
 } from '@ng-native/device/os-support';
 import { pageLinks, pageUrl } from './page-links.ts';
 
@@ -156,43 +157,84 @@ function segments(body: string): DocBlock[] {
   return blocks;
 }
 
-/**
- * The per-OS support table, which `<!-- os-support -->` on a line of its own draws, as Markdown, drawn from `OS_SUPPORT` in `@ng-native/device`, the data
- * `os-support.test.ts` holds the code to.
- */
-function osSupportTable(): string {
-  const oses = Object.keys(SUPPORT_OSES) as (keyof typeof SUPPORT_OSES)[];
-  const line = (cells: readonly string[]) => `| ${cells.join(' | ')} |`;
-  return [
-    line(['API or input', ...oses.map((os) => SUPPORT_OSES[os])]),
-    line(['---', ...oses.map(() => '---')]),
-    ...OS_SUPPORT.map((row) => line([row.feature, ...oses.map((os) => row.on[os])])),
-  ].join('\n');
+const SUPPORT_COLUMNS = ['iphone', 'android', 'ipados', 'macos', 'linux', 'web'] as const;
+
+const SUPPORT_SYMBOLS = new Map([
+  ['yes', [lucideCheck, 'Available']],
+  ['absent', [lucideX, 'Unavailable']],
+]);
+
+/** Resolve service names and other API names against the same rows as the overview. */
+function supportRows(names: string): OsSupportRow[] {
+  const rows = names.split(',').map((name) => {
+    const api = name.trim();
+    const row = supportRowOf(api) ?? OS_SUPPORT.find((entry) => entry.covers.includes(api));
+    if (!row) throw new Error(`No row in OS_SUPPORT covers the API ${api}`);
+    return row;
+  });
+  return [...new Set(rows)];
 }
 
-/**
- * `<!-- platforms: Dock, Tray -->` on a line of its own: where a service's page says which OSes it
- * is on, drawn from the service's row in `OS_SUPPORT`. A service with no row fails the build, so a
- * page cannot carry a line the table does not back.
- */
-function platforms(_marker: string, services: string): string {
-  const lines = services.split(',').map((name) => {
-    const line = platformsLine(name.trim());
-    if (!line) throw new Error(`No row in OS_SUPPORT covers the service ${name.trim()}`);
-    return { line, feature: supportRowOf(name.trim())!.feature };
-  });
-  // Services that differ get a line each, named by every row that draws it, so a reader can tell
-  // them apart.
-  const features = new Map<string, Set<string>>();
-  for (const { line, feature } of lines) {
-    features.set(line, (features.get(line) ?? new Set()).add(feature));
-  }
-  if (features.size < 2) return [...features.keys()].join('');
-  return [...features]
-    .map(([line, rows]) =>
-      line.replace('**Platforms.**', `**Platforms of ${[...rows].join(', ')}.**`),
-    )
-    .join('\n\n');
+function supportGrid(
+  gridId: string,
+  rows: readonly OsSupportRow[],
+  overview: boolean,
+  inline: (markdown: string) => string,
+): string {
+  const splitIos = rows.some(
+    ({ on, fallbackOnly }) =>
+      on.iphone !== on.ipados ||
+      fallbackOnly?.includes('iphone') !== fallbackOnly?.includes('ipados'),
+  );
+  const columns = SUPPORT_COLUMNS.filter((os) => splitIos || os !== 'ipados').map((os) => ({
+    os,
+    name: !splitIos && os === 'iphone' ? 'iOS' : SUPPORT_OSES[os],
+  }));
+  const headers = columns
+    .map(({ os, name }) => `<th scope="col">${os === 'web' ? 'Web' : name}</th>`)
+    .join('');
+  const showFeatures = rows.length > 1;
+  const featureHeader = showFeatures
+    ? '<th scope="col"><span class="sr-only">API or input</span></th>'
+    : '';
+  const caption = showFeatures
+    ? 'Platform compatibility'
+    : `Platform compatibility for ${inline(rows[0]!.feature)}`;
+  const body = rows
+    .map((row, index) => {
+      const feature = inline(row.feature);
+      const cells = columns
+        .map(({ os, name }) => {
+          const value = row.on[os];
+          const status = SUPPORT_SYMBOLS.get(value);
+          if (status) {
+            return `<td><span class="os-status os-status--${value}" title="${status[1]}"><span aria-hidden="true">${status[0]}</span><span class="sr-only">${status[1]}</span></span></td>`;
+          }
+          if (value === 'ignored') return '<td>Ignored</td>';
+          if (value === 'inert') return '<td>Inert</td>';
+
+          const id = `os-support-${gridId}-${index}-${os}`;
+          const detail = inline(value);
+          const support = row.fallbackOnly?.includes(os) ? 'absent' : 'yes';
+          const [icon, availability] = SUPPORT_SYMBOLS.get(support)!;
+          const label = escapeHtml(
+            `Compatibility details for ${stripTags(feature)} on ${name}: ${availability}`,
+          );
+          const title = escapeHtml(stripTags(detail));
+          return `<td><button type="button" class="os-status os-status--${support} os-support-trigger" popovertarget="${id}" aria-label="${label}" aria-describedby="${id}" title="${title}"><span aria-hidden="true">${icon}</span></button><span id="${id}" class="os-support-detail" popover>${detail}</span></td>`;
+        })
+        .join('');
+      const rowHeader = showFeatures ? `<th scope="row">${feature}</th>` : '';
+      return `<tr>${rowHeader}${cells}</tr>`;
+    })
+    .join('');
+  return `<div class="os-support-scroll" role="region" aria-label="Platform compatibility table" tabindex="0">
+<table class="os-support-table${overview ? ' os-support-table--overview' : ''}">
+<caption class="sr-only">${caption}</caption>
+<thead><tr>${featureHeader}${headers}</tr></thead>
+<tbody>${body}</tbody>
+</table>
+</div>`;
 }
 
 /**
@@ -200,25 +242,31 @@ function platforms(_marker: string, services: string): string {
  * marker in a fenced or indented code block, at any depth of a list, stays as written, and one
  * that is a line of its own anywhere else is drawn from `OS_SUPPORT`.
  */
-const DOC_MARKERS: TokenizerAndRendererExtension = {
-  name: 'docMarker',
-  level: 'block',
-  // Only where a line starts, so a marker inside a paragraph stays a comment in it.
-  start(source) {
-    const at = /(?:^|\n) {0,3}<!--\s*(?:platforms:|os-support)/.exec(source);
-    return at ? at.index + (at[0].startsWith('\n') ? 1 : 0) : undefined;
-  },
-  tokenizer(source) {
-    const marker =
-      /^ {0,3}<!--\s*(?:platforms:\s*([A-Za-z, ]+?)|os-support)\s*-->[ \t]*(?:\n|$)/.exec(source);
-    if (!marker) return undefined;
-    const markdown = marker[1] === undefined ? osSupportTable() : platforms(marker[0], marker[1]);
-    return { type: 'docMarker', raw: marker[0], tokens: this.lexer.blockTokens(markdown, []) };
-  },
-  renderer(token) {
-    return this.parser.parse(token.tokens ?? []);
-  },
-};
+function docMarkers(blockIndex: number): TokenizerAndRendererExtension {
+  let gridIndex = 0;
+  return {
+    name: 'docMarker',
+    level: 'block',
+    // Only where a line starts, so a marker inside a paragraph stays a comment in it.
+    start(source) {
+      const at = /(?:^|\n) {0,3}<!--\s*(?:platforms:|os-support)/.exec(source);
+      return at ? at.index + (at[0].startsWith('\n') ? 1 : 0) : undefined;
+    },
+    tokenizer(source) {
+      const marker =
+        /^ {0,3}<!--\s*(?:platforms:\s*([A-Za-z, ]+?)|os-support)\s*-->[ \t]*(?:\n|$)/.exec(source);
+      if (!marker) return undefined;
+      const overview = marker[1] === undefined;
+      const rows = overview ? OS_SUPPORT : supportRows(marker[1]!);
+      return { type: 'docMarker', raw: marker[0], rows, overview };
+    },
+    renderer(token) {
+      return supportGrid(`${blockIndex}-${gridIndex++}`, token.rows, token.overview, (value) =>
+        this.parser.parseInline(Lexer.lexInline(value)),
+      );
+    },
+  };
+}
 
 /**
  * Parses synchronously on purpose. `marked-gfm-heading-id` keeps one heading list and one slugger
@@ -226,11 +274,11 @@ const DOC_MARKERS: TokenizerAndRendererExtension = {
  * an async parse that yielded between that reset and `getHeadingList()` would collect every other
  * page's headings into this page's contents column, and number its ids after theirs.
  */
-function render(source: string, headings: DocHeading[]): string {
+function render(source: string, headings: DocHeading[], blockIndex: number): string {
   // A Marked of its own for each page: `marked.use` would add to one shared instance every render.
   const instance = new Marked(
     gfmHeadingId(),
-    { extensions: [DOC_MARKERS] },
+    { extensions: [docMarkers(blockIndex)] },
     {
       async: false,
       gfm: true,
@@ -320,7 +368,7 @@ export function markdown(): Plugin {
       for (const block of segments(body)) {
         blocks.push(
           block.kind === 'html'
-            ? { kind: 'html', html: pageLinks(render(block.html, headings), url) }
+            ? { kind: 'html', html: pageLinks(render(block.html, headings, blocks.length), url) }
             : block,
         );
       }

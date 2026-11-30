@@ -10,8 +10,6 @@ into `expo-sqlite`, and both React. The database itself is a plain object with `
 the rest already on it, so what this rebuilds is the lifecycle: opened once, migrated before
 anything queries it, closed on request.
 
-<!-- platforms: database -->
-
 ## Install
 
 ```sh
@@ -172,3 +170,7 @@ needs Node 22.13 or later, where `node:sqlite` loads without a flag. The stand-i
 sorted, where `Storage`'s single-value model does not fit. [Working offline](/guide/offline) works
 through a full example: caching a feed here, refreshing it when [`Network`](/packages/expo/network)
 says there is a connection, and queuing writes made offline in a table of their own.
+
+## Compatibility
+
+<!-- platforms: database -->

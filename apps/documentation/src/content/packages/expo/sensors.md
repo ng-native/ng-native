@@ -8,8 +8,6 @@ summary: Accelerometer, gyroscope, magnetometer, device motion, barometer and li
 Six motion and environment sensors, bound to `expo-sensors`: `Accelerometer`, `Gyroscope`,
 `Magnetometer`, `DeviceMotion`, `Barometer` and `LightSensor`.
 
-<!-- platforms: Accelerometer, Gyroscope, Magnetometer, DeviceMotion, Barometer, LightSensor -->
-
 Each is an injection token for a `Sensor` typed by its reading, so all six share one API.
 
 ## Install
@@ -98,3 +96,7 @@ function that does nothing.
 ## Reference
 
 <!-- api: Sensor -->
+
+## Compatibility
+
+<!-- platforms: Accelerometer, Gyroscope, Magnetometer, DeviceMotion, Barometer, LightSensor -->

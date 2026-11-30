@@ -545,3 +545,7 @@ header at all, because it sits outside the navigation controller the header conf
 ## Reference
 
 <!-- api: NativeHeader -->
+
+## Compatibility
+
+<!-- platforms: NativeHeaderItem, NativeSearchBar -->

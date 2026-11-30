@@ -7,8 +7,6 @@ summary: Hold the screen on with a tag, for as long as something needs it and no
 
 `KeepAwake` holds the device's screen on, bound to `expo-keep-awake`.
 
-<!-- platforms: KeepAwake -->
-
 `hold()` always returns the function that releases it.
 
 ## Install
@@ -69,3 +67,7 @@ On the web, and in a test that provides no fake, `hold()` still tracks the tag i
 ## Reference
 
 <!-- api: KeepAwake -->
+
+## Compatibility
+
+<!-- platforms: KeepAwake -->

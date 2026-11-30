@@ -10,8 +10,6 @@ with the platform before anything is laid out, or the first paint is in the fall
 reflows when the real one lands. `loadFonts()` is the call an app makes before it mounts, wired to
 `expo-font`.
 
-<!-- platforms: Fonts -->
-
 ## Install
 
 ```sh
@@ -245,3 +243,7 @@ only the module knows, throws it.
 On the web, and in a test that provides no fake, `loadFonts()` resolves without registering
 anything, so text renders in the platform's fallback face rather than failing to mount.
 `inject(Fonts).available()` is `false`, `families()` is empty, and `has()` is always `false`.
+
+## Compatibility
+
+<!-- platforms: Fonts -->

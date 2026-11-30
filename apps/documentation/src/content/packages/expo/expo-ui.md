@@ -698,3 +698,7 @@ views](/packages/expo/native-views#without-the-module) describes. `nativeState()
 <!-- api: UiTimePickerDialog -->
 <!-- api: UiPicker -->
 <!-- api: UiBottomSheet -->
+
+## Compatibility
+
+<!-- platforms: UiHost -->

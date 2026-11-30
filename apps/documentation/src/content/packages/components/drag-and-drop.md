@@ -111,3 +111,7 @@ event after that. Links to the app's scheme arrive the same way.
 
 `userEvent.dropFiles(node, paths)` drags files onto a view and drops them. See
 [Testing on another OS](/packages/testing/testing-other-os).
+
+## Compatibility
+
+<!-- platforms: FileDrop -->

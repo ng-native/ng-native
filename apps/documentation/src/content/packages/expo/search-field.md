@@ -6,7 +6,8 @@ summary: The platform's own search field anywhere a view can go, such as a filte
 # Search field
 
 `<search-field>` is the system search field as a view of its own: UIKit's `UISearchBar` on iOS,
-AndroidX's `SearchView` on Android and AppKit's `NSSearchField` on macOS.
+AndroidX's `SearchView` on Android, AppKit's `NSSearchField` on macOS and GTK's `GtkSearchEntry`
+on Linux.
 [`<native-search-bar>`](/packages/router/header#search) is the one in a navigation bar; this one
 goes anywhere else, such as a bottom sheet, which has no navigation bar, a page, or the top of a
 list.
@@ -15,8 +16,8 @@ list.
 
 It comes with `@ng-native/expo`, whose native half draws it, so it needs an app built since
 `@ng-native/expo` was installed: `npx expo run:ios`, `npx expo run:android`, or a new EAS build.
-Expo Go cannot load it, so there it draws nothing and logs a warning in development. On macOS the
-desktop host draws it.
+Expo Go cannot load it, so there it draws nothing and logs a warning in development. The desktop
+hosts on macOS and Linux draw it.
 
 ## The smallest useful example
 
@@ -124,3 +125,7 @@ export class SavedFilter {
 ## Reference
 
 <!-- api: SearchField -->
+
+## Compatibility
+
+<!-- platforms: SearchField -->

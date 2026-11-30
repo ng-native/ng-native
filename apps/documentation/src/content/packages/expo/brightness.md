@@ -9,8 +9,6 @@ summary: Set and restore the app's own screen brightness, for a boarding pass or
 screens that have a genuine reason to change it - a boarding pass, a QR code - not for a system
 setting.
 
-<!-- platforms: Brightness -->
-
 It changes the app's own brightness only. For the system setting, use `expo-brightness` directly.
 
 ## Install
@@ -81,3 +79,7 @@ nothing and do not throw.
 ## Reference
 
 <!-- api: Brightness -->
+
+## Compatibility
+
+<!-- platforms: Brightness -->

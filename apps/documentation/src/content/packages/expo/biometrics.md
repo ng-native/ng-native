@@ -8,8 +8,6 @@ summary: Face ID, Touch ID and fingerprint unlock through one authenticate() cal
 `Biometrics` wraps `expo-local-authentication`: whether the device can authenticate the person in
 front of it, and the system prompt that does it.
 
-<!-- platforms: Biometrics -->
-
 ## Install
 
 ```sh
@@ -96,3 +94,7 @@ which fall back to reporting nothing. A lock that opens when its sensor is missi
 ## Reference
 
 <!-- api: Biometrics -->
+
+## Compatibility
+
+<!-- platforms: Biometrics -->

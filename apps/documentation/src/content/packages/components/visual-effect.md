@@ -38,8 +38,6 @@ a background of its own stays opaque.
 On Linux, iOS and Android it is a plain view, and none of the material's props reach native: give
 it a `background-color`, as above, for those, which macOS draws under the material.
 
-<!-- os-support -->
-
 ## Inputs
 
 - **`material`**: one of AppKit's materials, by the name of its `NSVisualEffectMaterial` case:
@@ -57,4 +55,10 @@ A behind-window material shows the desktop only where nothing opaque is above it
 leave the root and the views between it and the `<visual-effect>` without a background of their
 own on macOS.
 
+## Reference
+
 <!-- api: VisualEffect -->
+
+## Compatibility
+
+<!-- platforms: VisualEffect -->

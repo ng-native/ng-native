@@ -8,8 +8,6 @@ summary: Bundled images, downloaded before they are needed, as an Angular resour
 `assets(modules)` downloads the images a screen should not pop in with, and says when they are
 ready, so a splash screen or a skeleton knows when the wait is over.
 
-<!-- platforms: assets -->
-
 ## Install
 
 ```sh
@@ -75,3 +73,7 @@ module and the commands that fix it; see
 
 On the web, and in a test that provides no fake, the resource resolves to an empty list rather than
 throwing or rejecting.
+
+## Compatibility
+
+<!-- platforms: assets -->

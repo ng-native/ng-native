@@ -196,9 +196,9 @@ Fabric names are their own - whatever codegen produced from each library's spec 
 | ------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `web-view`               | `react-native-webview`                              |                                                                              |
 | `slider`                 | `@react-native-community/slider`                    |                                                                              |
-| `date-time-picker`       | `@react-native-community/datetimepicker`            | iOS and macOS. See below.                                                    |
+| `date-time-picker`       | `@react-native-community/datetimepicker`            | iOS, macOS and Linux. See below.                                             |
 | `picker` / `picker-item` | `@react-native-picker/picker`                       | Items are `<picker-item>` children.                                          |
-| `segmented-control`      | `@react-native-segmented-control/segmented-control` | iOS and macOS. See below.                                                    |
+| `segmented-control`      | `@react-native-segmented-control/segmented-control` | iOS, macOS and Linux. See below.                                             |
 | `masked-view`            | `@react-native-masked-view/masked-view`             | `maskElement` is a prop, not a child.                                        |
 | `pager-view`             | `react-native-pager-view`                           | The swipeable pager a tab layout is built on.                                |
 | `lottie-view`            | `lottie-react-native`                               |                                                                              |
@@ -252,8 +252,8 @@ export class DueDate {
 ```
 
 On Android the library has no view, only a module that opens a dialog, so the element commits as
-nothing there. Show the picker on iOS and macOS, and on Android open the library's dialog from a
-press with its own `DateTimePickerAndroid.open()`.
+nothing there. Show the picker on iOS, macOS and Linux, and on Android open the library's dialog
+from a press with its own `DateTimePickerAndroid.open()`.
 
 `skia-view`'s name is right, but worth being plain about: Skia's drawing model is React elements
 through a reconciler of its own, and none of that is reachable here. What the element takes is a
@@ -278,3 +278,7 @@ name, so check the name and the install first.
 <!-- api: DateTimePicker -->
 
 <!-- api: SegmentedControl -->
+
+## Compatibility
+
+<!-- platforms: ExpoGlass, ExpoGlassContainer, ExpoLivePhoto -->

@@ -12,8 +12,6 @@ works where the [on-device language model](/packages/expo/language-model) is una
 `@ng-native/expo`'s own native code on iOS, and the desktop host's on macOS. Android and the web
 have no Vision.
 
-<!-- platforms: TextRecognition -->
-
 ## Install
 
 Recognition itself needs nothing beyond `@ng-native/expo`. Its native half is in a development
@@ -199,3 +197,7 @@ const ocr = injectService(TextRecognition, {
 ## Reference
 
 <!-- api: TextRecognition -->
+
+## Compatibility
+
+<!-- platforms: TextRecognition -->

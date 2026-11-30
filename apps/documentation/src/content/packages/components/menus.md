@@ -195,3 +195,7 @@ fires `(press)`.
 <!-- api: PressMenu -->
 
 <!-- api: Shortcut -->
+
+## Compatibility
+
+<!-- platforms: MenuBar, Shortcut, ContextMenu -->

@@ -10,8 +10,6 @@ app can have several windows. They are one app:
 root services, the Router and change detection are shared, so a change in one window shows in every
 other. On iPhone and Android `AppWindows.available()` is `false` and `open` resolves to `null`.
 
-<!-- platforms: AppWindows -->
-
 ## The main window
 
 The root component `mount` is given renders in the main window, which opens at launch, as the app's
@@ -167,3 +165,7 @@ once the user opens it.
 <!-- api: AppWindows -->
 
 <!-- api: AppLifecycle -->
+
+## Compatibility
+
+<!-- platforms: AppWindows, titleBar, trafficLightPosition -->

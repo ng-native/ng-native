@@ -184,3 +184,7 @@ a tap on it counts as any other.
 ## Reference
 
 <!-- api: TextInput -->
+
+## Compatibility
+
+<!-- platforms: InputAccessoryView -->
