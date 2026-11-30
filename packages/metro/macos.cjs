@@ -143,10 +143,18 @@ function macosOverride(resolution, context, platform) {
 }
 
 /**
- * The transformer's params with the desktop Babel plugin added, for a desktop bundle, or as they
- * were. The plugin is told the OS, which React Native's iOS checks and `Platform.select` answer for.
+ * The transformer's params for a desktop bundle, or as they were for any other: the desktop Babel
+ * plugin added, told the OS, which React Native's iOS checks and `Platform.select` answer for, and
+ * the engine named as Hermes, which the desktop host runs.
  *
- * @template {{ options?: { platform?: string | null }, plugins?: unknown[] }} P
+ * Expo's CLI names the engine in the address of an iOS or Android bundle, and the preset compiles
+ * for the Hermes it names. Nothing names it for a desktop bundle, and the preset then compiles for
+ * an engine with no named capture groups: it numbers a regular expression's groups one literal at
+ * a time, so a pattern put together from several literals at run time (`marked`'s inline code,
+ * whose two alternatives each have a named group) ends with `\k<b>` pointing at the wrong group.
+ * An engine the request does name is kept.
+ *
+ * @template {{ options?: { platform?: string | null, customTransformOptions?: Record<string, unknown> }, plugins?: unknown[] }} P
  * @param {P} params
  * @returns {P}
  */
@@ -154,7 +162,11 @@ function withMacosPlugins(params) {
   const platform = params.options?.platform;
   if (!isDesktop(platform)) return params;
   const plugin = [require('./macos-babel.cjs'), { platform }];
-  return { ...params, plugins: [...(params.plugins ?? []), plugin] };
+  const custom = params.options?.customTransformOptions;
+  const options = custom?.engine
+    ? params.options
+    : { ...params.options, customTransformOptions: { ...custom, engine: 'hermes' } };
+  return { ...params, options, plugins: [...(params.plugins ?? []), plugin] };
 }
 
 /** The platform an `expo` command was asked for, from its arguments, or nothing. */

@@ -29,7 +29,12 @@ const { checkOutOfTreePlatforms, expoConfig, requestedPlatforms, withMacosPlugin
     checkOutOfTreePlatforms(expo: object | undefined, argv?: readonly string[]): void;
     expoConfig(projectRoot: string | undefined): object | undefined;
     requestedPlatforms(argv: readonly string[]): string[];
-    withMacosPlugins<P extends { options?: { platform?: string }; plugins?: unknown[] }>(
+    withMacosPlugins<
+      P extends {
+        options?: { platform?: string; customTransformOptions?: Record<string, unknown> };
+        plugins?: unknown[];
+      },
+    >(
       params: P,
     ): P;
   };
@@ -236,6 +241,42 @@ describe('the transformer on macOS', () => {
       'a',
       [plugin, { platform: 'macos' }],
     ]);
+  });
+
+  it('names Hermes as the engine of a desktop file, which no desktop request names', () => {
+    type Params = {
+      options: { platform: string; customTransformOptions?: Record<string, unknown> };
+    };
+    for (const platform of ['macos', 'linux']) {
+      const bare: Params = { options: { platform } };
+      const asked = { options: { platform, customTransformOptions: { dom: 'no' } } };
+      assert.deepEqual(withMacosPlugins(asked).options?.customTransformOptions, {
+        dom: 'no',
+        engine: 'hermes',
+      });
+      assert.equal(withMacosPlugins(bare).options.customTransformOptions?.['engine'], 'hermes');
+    }
+    // An engine the request names is kept, and no other platform is given one.
+    const named = { options: { platform: 'macos', customTransformOptions: { engine: 'jsc' } } };
+    assert.equal(withMacosPlugins(named).options, named.options);
+    const ios: Params = { options: { platform: 'ios' } };
+    assert.equal(withMacosPlugins(ios).options.customTransformOptions, undefined);
+  });
+
+  it('keeps a named capture group for that engine, where the preset numbers it for any other', () => {
+    // Two literals joined at run time, as marked builds its inline code pattern: numbered one
+    // literal at a time, both groups become 1 and the second back-reference names the first.
+    const source = 'export const a = /(?<a>x)\\k<a>/; export const b = /(?<b>y)\\k<b>/;';
+    const compiled = (engine: string | undefined) =>
+      babel.transformSync(source, {
+        filename: '/app/patterns.js',
+        babelrc: false,
+        configFile: false,
+        presets: [createRequire(require.resolve('expo/package.json')).resolve('babel-preset-expo')],
+        caller: { name: 'metro', platform: 'macos', engine, supportsStaticESM: true },
+      })?.code ?? '';
+    assert.match(compiled('hermes'), /\(\?<b>y\)\\k<b>/);
+    assert.doesNotMatch(compiled(undefined), /\(\?<b>y\)\\k<b>/);
   });
 });
 
