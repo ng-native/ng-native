@@ -228,10 +228,10 @@ const measure = <A extends unknown[]>(height: Height<A>, ...args: A): number =>
  * takes them.
  *
  * ponytail: no `horizontal` or `inverted`, no viewability events, and no `highlighted` on a
- * separator. No `keyExtractor` or `maintainVisibleContentPosition` either: rows are fixed height,
- * so there is no measured height for a key to carry across an insert. The host is a plain view
- * with the list filling it, where RN's host is the scroll view, so scroll-view props are not
- * taken.
+ * separator; sections built on `<virtual-list>` from `flattenSections` have the first three. No
+ * `keyExtractor` or `maintainVisibleContentPosition` either: rows are fixed height, so there is
+ * no measured height for a key to carry across an insert. The host is a plain view with the list
+ * filling it, where RN's host is the scroll view, so scroll-view props are not taken.
  */
 @Component({
   selector: 'section-list',
