@@ -284,7 +284,9 @@ describe('a list that holds its position, given rows above after a jump', () => 
 describe('a list scrolled in a handler that does not cut it short', () => {
   it('is not scrolled to the end of its footer again by a render', () =>
     withList(0, async ({ screen, host, sent }) => {
-      await fireEvent(host(), 'contentSizeChange', { width: 300, height: 1000 * ROW + 100 });
+      await fireEvent(host().children[0]!, 'layout', {
+        layout: { width: 300, height: 1000 * ROW + 100 },
+      });
       screen.list().scrollToEnd();
       screen.hold.set({ minIndexForVisible: 0 });
       await settle();

@@ -122,6 +122,10 @@ last scroll event said the list was.
 On Android, `<refresh-control>` becomes the scroll view's parent, as in React Native. The scroll
 view's inline layout style moves with it; class-based layout stays on the inner scroll view.
 
+**Workaround:** build the sections on `<virtual-list>` from `flattenSections`, for horizontal and
+inverted sections, viewability events and measured rows. See
+[Sections on a virtual list](/packages/components/lists#sections-on-a-virtual-list).
+
 ## Hot reload has a few full-reload cases
 
 Hot reload applies an edit to the running app, with its state and its current route, when the

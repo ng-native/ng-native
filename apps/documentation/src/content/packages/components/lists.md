@@ -332,6 +332,9 @@ its next page without a drag. Scrolling away from the end and back fires it agai
 failed to load is retried. `viewableItemsChanged` reports which rows are currently on screen by
 `itemVisiblePercentThreshold`, and reports again when the items change under them.
 
+The end is the end of the content: the header, the rows and the footer. `contentSizeChange` reports
+that size, as `<scroll-view>`'s does, each time the content is laid out at a new one.
+
 <!-- api: VirtualList -->
 
 ### Columns
@@ -471,6 +474,69 @@ and allows for a pinned header. `listHeader` and `listFooter` content, a `<refre
 It has no `horizontal` or `inverted` and no viewability events, a separator is not told
 `highlighted`, and its host is a plain view with the list filling it, so it takes no scroll-view
 props. It has no `keyExtractor` or `maintainVisibleContentPosition` either: rows are fixed height,
-so there is no measured height for a key to carry across an insert.
+so there is no measured height for a key to carry across an insert. Sections built on
+`<virtual-list>` itself have all of these but `highlighted` and the scroll-view props.
 
 <!-- api: SectionList -->
+
+### Sections on a virtual list
+
+`flattenSections` gives the rows `<section-list>` draws: for each section a header, its items, then
+a footer, each with its `kind` and the `context` its template would be given. Bound to a
+`<virtual-list>`'s `items`, they are sections that can do whatever a list can: a grid, a horizontal
+or inverted list, rows that size themselves, `keyExtractor`, `maintainVisibleContentPosition` and
+viewability events. `[virtualListStickyLevel]` pins the headers:
+
+```html
+<virtual-list
+  #list
+  [items]="rows()"
+  [estimatedItemHeight]="44"
+  [keyExtractor]="keyOf"
+  [virtualListStickyLevel]="levelOf"
+>
+  @for (row of list.window(); track row.key) {
+  <view [virtualListRow]="row" [class.header]="row.item.kind === 'header'">
+    <text>{{ labelOf(row.item) }}</text>
+  </view>
+  }
+</virtual-list>
+```
+
+```ts
+type Row = SectionRow<Contact, ContactSection>;
+
+protected readonly rows = computed(() => flattenSections<Contact, ContactSection>(this.sections()));
+protected readonly levelOf = (row: Row) => (row.kind === 'header' ? 0 : null);
+protected readonly keyOf = (row: Row) =>
+  row.kind === 'item' ? row.context.item.id : `${row.kind} ${row.context.section.key}`;
+protected readonly labelOf = (row: Row) =>
+  row.kind === 'item' ? row.context.item.name : row.kind === 'header' ? row.context.section.title : '';
+```
+
+The rows are new objects each time the sections change, so `keyExtractor` is what carries a
+row's measured height and slot across a change: key an item by its own id, and a header or
+footer by its section's. Every section has its footer row, drawn in or not, as in `SectionList`,
+so `rowGap` spaces it as it does any row.
+
+For a grid, `[virtualListFullLine]` gives each header and footer a line to itself, across the
+columns, whether the header pins or scrolls with the items:
+
+```html
+<virtual-list
+  #list
+  [items]="rows()"
+  [itemHeight]="heightOf"
+  [virtualListNumColumns]="3"
+  [virtualListFullLine]="isEdge"
+  [virtualListStickyLevel]="levelOf"
+></virtual-list>
+```
+
+```ts
+protected readonly isEdge = (row: Row) => row.kind !== 'item';
+```
+
+On a horizontal list the headers pin at the leading edge, and on an inverted one at the end the
+list starts from, as React Native's `invertStickyHeaders` does. A deeper level, such as a
+subsection's header at level 1, pins under its section's.

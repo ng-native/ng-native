@@ -25,6 +25,7 @@ import {
   nextFrame,
 } from '@ng-native/fabric';
 import { IN_FORM_SHEET } from '@ng-native/device';
+import type { Size } from './events.ts';
 import { HeightIndex } from './height-index.ts';
 import { type KeyboardShouldPersistTaps, dismissKeyboardOnTap } from './keyboard-taps.ts';
 import { RefreshControl } from './refresh-control.ts';
@@ -296,7 +297,7 @@ interface Span {
   // A refresh control comes first, as the scroll view's own child; see ScrollView.
   template: `
     <ng-content select="refresh-control" />
-    <view [style]="content()" collapsable="false">
+    <view [style]="content()" collapsable="false" (layout)="onContentLayout($event)">
       <view #header [style]="headerStyle()" (layout)="onHeaderLayout($event)"
         ><ng-content select="[listHeader]"
       /></view>
@@ -333,7 +334,6 @@ interface Span {
     '(scrollBeginDrag)': 'onDragBegin()',
     '(momentumScrollEnd)': 'onScrollEnd()',
     '(layout)': 'onLayout($event)',
-    '(contentSizeChange)': 'onContentSize($event)',
   },
 })
 export class VirtualList<T> extends ScrollViewProps {
@@ -415,6 +415,9 @@ export class VirtualList<T> extends ScrollViewProps {
    * after the list has scrolled away from the end and come back.
    */
   readonly endReached = output<{ distanceFromEnd: number }>();
+
+  /** The content's size changed: the header, the rows and the footer together, as `<scroll-view>` reports its own. */
+  readonly contentSizeChange = output<Size>();
 
   /** Which rows are on screen, and what changed since last time. */
   readonly viewableItemsChanged = output<{
@@ -1806,10 +1809,16 @@ export class VirtualList<T> extends ScrollViewProps {
     return true;
   }
 
-  protected onContentSize(event: NativeSyntheticEvent<{ width?: number; height?: number }>): void {
-    const size = event.nativeEvent;
-    this.contentSize = (this.horizontal() ? size?.width : size?.height) ?? 0;
+  /**
+   * The content view was laid out: its size is the scroll view's content size, footer and all, as
+   * ScrollView.js reads it. Native sends a scroll view no `contentSizeChange` of its own.
+   */
+  protected onContentLayout(event: NativeSyntheticEvent<{ layout?: Size }>): void {
+    const layout = event.nativeEvent?.layout;
+    if (!layout) return;
+    this.contentSize = this.horizontal() ? layout.width : layout.height;
     this.contentSizeFor = this.headerHeight() + this.extent();
+    this.contentSizeChange.emit({ width: layout.width, height: layout.height });
     this.checkEnd(this.headerHeight() + this.lastOffset);
   }
 

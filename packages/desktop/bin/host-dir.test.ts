@@ -68,7 +68,10 @@ describe('pruning the host build directories', () => {
       dir('build-live', live);
       dir('build-new');
       dir('app-gone', live, path.join(root, 'old-app'));
-      dir('app-live', path.join(root, 'old-native'), live);
+      // An app still there, built from an install an upgrade has since removed.
+      dir('app-upgraded', path.join(root, 'old-native'), live);
+      dir('app-live', live, live);
+      dir('app-new', undefined, live);
       // An upgrade's earlier React Native version has a cache of its own.
       mkdirSync(path.join(older, 'build-old', 'appkit-arm64-Debug'), { recursive: true });
       writeFileSync(
@@ -84,11 +87,24 @@ describe('pruning the host build directories', () => {
         },
       );
       assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(readdirSync(host).sort(), ['app-live', 'build-live', 'build-new']);
+      assert.deepEqual(readdirSync(host).sort(), [
+        'app-live',
+        'app-new',
+        'build-live',
+        'build-new',
+      ]);
       assert.deepEqual(readdirSync(older), []);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('gives an app that links native code a directory for each install of the native sources', () => {
+    const build = readFileSync(path.join(scripts, 'build.sh'), 'utf8');
+    assert.match(
+      build,
+      /host_dir="\$CACHE\/host\/app-\$\(printf '%s\\n%s' "\$app" "\$native_dir" \| shasum/,
+    );
   });
 
   it('runs before each build', () => {

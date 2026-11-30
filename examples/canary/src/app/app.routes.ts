@@ -231,6 +231,10 @@ export const routes: Routes = [
     loadComponent: () => import('./lists/sticky-levels.ts').then((m) => m.StickyLevelsPage),
   },
   {
+    path: 'sections',
+    loadComponent: () => import('./lists/sections.ts').then((m) => m.SectionsPage),
+  },
+  {
     path: 'components',
     loadComponent: () => import('./components/components.ts').then((m) => m.ComponentsPage),
   },

@@ -178,7 +178,7 @@ describe('windowed list, checking the end and what is on screen without a scroll
     instance.rows.set(['a', 'b', 'c']);
     await settle();
     await fireEvent(scrollView(), 'layout', { layout: { height: 800 } });
-    await fireEvent(scrollView(), 'contentSizeChange', { width: 300, height: 120 });
+    await fireEvent(scrollView().children[0]!, 'layout', { layout: { width: 300, height: 120 } });
     assert.equal(instance.ended, 1);
   });
 
@@ -208,7 +208,9 @@ describe('windowed list, checking the end and what is on screen without a scroll
     instance.rows.set(make(40));
     await settle();
     await fireEvent(scrollView(), 'layout', { layout: { height: VIEWPORT } });
-    await fireEvent(scrollView(), 'contentSizeChange', { width: 300, height: 40 * ITEM_HEIGHT });
+    await fireEvent(scrollView().children[0]!, 'layout', {
+      layout: { width: 300, height: 40 * ITEM_HEIGHT },
+    });
     assert.equal(instance.ended, 0, 'three viewports from the end');
     await fireEvent.scroll(scrollView(), { contentOffset: { y: 40 * ITEM_HEIGHT - VIEWPORT } });
     assert.equal(instance.ended, 1);
@@ -216,7 +218,9 @@ describe('windowed list, checking the end and what is on screen without a scroll
     instance.rows.set(make(50));
     await settle();
     assert.equal(instance.ended, 2, 'the new end is still within two viewports');
-    await fireEvent(scrollView(), 'contentSizeChange', { width: 300, height: 50 * ITEM_HEIGHT });
+    await fireEvent(scrollView().children[0]!, 'layout', {
+      layout: { width: 300, height: 50 * ITEM_HEIGHT },
+    });
     instance.rows.set(make(50, 'same'));
     await settle();
     assert.equal(instance.ended, 2, 'not again for the same count');
@@ -226,7 +230,9 @@ describe('windowed list, checking the end and what is on screen without a scroll
     instance.rows.set(make(40));
     await settle();
     await fireEvent(scrollView(), 'layout', { layout: { height: VIEWPORT } });
-    await fireEvent(scrollView(), 'contentSizeChange', { width: 300, height: 40 * ITEM_HEIGHT });
+    await fireEvent(scrollView().children[0]!, 'layout', {
+      layout: { width: 300, height: 40 * ITEM_HEIGHT },
+    });
     await fireEvent.scroll(scrollView(), { contentOffset: { y: 40 * ITEM_HEIGHT - VIEWPORT } });
     assert.equal(instance.ended, 1);
     instance.rows.set(make(80));
@@ -918,7 +924,7 @@ describe('windowed list options', () => {
       }
     ).list();
     const rows = list.items().length * ITEM_HEIGHT;
-    await fireEvent(host, 'contentSizeChange', { width: 300, height: rows });
+    await fireEvent(host.children[0]!, 'layout', { layout: { width: 300, height: rows } });
     // The header grows; native has not reported the content again yet.
     await fireEvent(host.children[0]!.children[0]!, 'layout', { layout: { height: 100 } });
     list.scrollToOffset({ offset: rows + 5000, animated: false });

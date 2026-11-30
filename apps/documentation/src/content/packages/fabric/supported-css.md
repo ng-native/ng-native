@@ -548,6 +548,14 @@ text decoration is drawn under the text inside the element that declares it, in 
 `text-decoration-color` or its text colour, as on the web. Android draws every line in the colour
 of the text it underlines, because its text has no decoration colour.
 
+`corner-shape: squircle` gives a rounded corner the continuous curve of Apple's own windows and
+controls, on iOS and on macOS; `round` is the circular corner every platform draws. It is React
+Native's `border-curve: continuous`, which works the same. Android and Linux have no such curve
+and keep round corners. On macOS it reaches a view whose corners share one radius and whose
+background and border the layer draws: a view with a visible border that does not clip its overflow
+has its border drawn under its children, in round corners. Any other shape, a bevel or a notch, is
+dropped with a warning.
+
 Scroll bars are the system's. `scrollbar-width: none` hides a scroll view's indicators on every
 OS, and on macOS `thin` draws the small scroll bar and `scrollbar-gutter: stable` keeps room for
 one when nothing overflows. On Linux `thin` narrows a classic scroll bar and the room it takes, and

@@ -141,6 +141,18 @@ TEST_CASE("a view with only a background and one radius stays on the layer") {
   CHECK_FALSE(box.drawn);
 }
 
+TEST_CASE("a continuous border curve reaches the layer's one radius, and no others") {
+  Box squircle(dynamic::object("borderRadius", 12)("borderCurve", "continuous")("backgroundColor", kRed), 100, 50);
+  CHECK(squircle.box().continuousCorners);
+  Box round(dynamic::object("borderRadius", 12)("backgroundColor", kRed), 100, 50);
+  CHECK_FALSE(round.box().continuousCorners);
+  // No radius, or corners that differ, have no single curve for the layer to take.
+  Box square(dynamic::object("borderCurve", "continuous")("backgroundColor", kRed), 100, 50);
+  CHECK_FALSE(square.box().continuousCorners);
+  Box uneven(dynamic::object("borderTopLeftRadius", 16)("borderCurve", "continuous")("backgroundColor", kRed), 100, 50);
+  CHECK_FALSE(uneven.box().continuousCorners);
+}
+
 TEST_CASE("corners with different radii draw the background in their shape") {
   Box b(dynamic::object("borderTopLeftRadius", 16)("borderBottomRightRadius", 4)("backgroundColor", kRed), 100, 50);
   auto box = b.box();

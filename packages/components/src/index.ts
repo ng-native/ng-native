@@ -128,6 +128,7 @@ export {
   SectionItem,
   SectionList,
   SectionSeparator,
+  flattenSections,
   type SectionContext,
   type SectionEdgeSeparatorContext,
   type SectionItemContext,
