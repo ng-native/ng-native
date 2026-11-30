@@ -16,6 +16,8 @@ import android.widget.EditText
  *
  * - A chord with a modifier reaches `dispatchKeyShortcutEvent` after the focused view has had it:
  *   a text input's own Ctrl-Z, X, C, V and A take it first. An app shortcut then fires.
+ * - A chord on a key a scroll view scrolls with is taken in `dispatchKeyEvent`, before the scroll
+ *   view has it, unless text is being edited: see `Shortcut.goesBeforeViews`.
  * - The Keyboard Shortcuts helper asks `onProvideKeyboardShortcuts`, which adds the app's.
  * - A press on a view with a `[contextMenu]` goes to `ContextMenuGesture` first.
  *
@@ -29,10 +31,24 @@ internal class MenuWindowCallback private constructor(
   private val contextMenus = ContextMenuGesture(activity) { event -> base.dispatchTouchEvent(event) }
   private val activity = activity
 
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.action != KeyEvent.ACTION_DOWN || MenuHost.send == null) {
+      return base.dispatchKeyEvent(event)
+    }
+    val editing = activity.currentFocus?.onCheckIsTextEditor() == true
+    val shortcut = MenuHost.shortcuts.firstOrNull { it.goesBeforeViews(editing) && it.matches(event) }
+      ?: return base.dispatchKeyEvent(event)
+    // A chord held down fires once, and its repeats are not the scroll view's either.
+    return event.repeatCount > 0 || fire(shortcut)
+  }
+
   override fun dispatchKeyShortcutEvent(event: KeyEvent): Boolean {
     if (base.dispatchKeyShortcutEvent(event)) return true
+    return fire(MenuHost.shortcuts.firstOrNull { it.matches(event) } ?: return false)
+  }
+
+  private fun fire(shortcut: Shortcut): Boolean {
     val send = MenuHost.send ?: return false
-    val shortcut = MenuHost.shortcuts.firstOrNull { it.matches(event) } ?: return false
     send(
       mapOf(
         "type" to "shortcut",

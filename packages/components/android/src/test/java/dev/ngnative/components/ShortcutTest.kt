@@ -70,6 +70,26 @@ class ShortcutTest {
   }
 
   @Test
+  fun goesBeforeAScrollViewOnlyOnAKeyItScrollsWith() {
+    val keys = listOf("ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Space")
+    for (key in keys) assertTrue(key, shortcut(key).goesBeforeViews(editing = false))
+    for (key in listOf("k", "Enter", "Tab", "Escape", "Delete", "F1")) {
+      assertFalse(key, shortcut(key).goesBeforeViews(editing = false))
+    }
+  }
+
+  @Test
+  fun leavesATextInputItsKeysAndAViewAKeyWithNoModifier() {
+    assertFalse(shortcut("ArrowDown").goesBeforeViews(editing = true))
+    assertFalse(shortcut("ArrowDown", ctrl = false).goesBeforeViews(editing = false))
+    assertTrue(shortcut("ArrowDown", ctrl = false, shift = true).goesBeforeViews(editing = false))
+    for ((meta, alt) in listOf(true to false, false to true)) {
+      val chord = Shortcut("s", "ArrowDown", false, meta, alt, shift = false, label = "", group = "")
+      assertTrue(chord.goesBeforeViews(editing = false))
+    }
+  }
+
+  @Test
   fun readsWhatSetShortcutsSends() {
     val sent = mapOf(
       "id" to "save",

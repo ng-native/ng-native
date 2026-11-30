@@ -54,6 +54,15 @@ internal class Shortcut(
   private val normalKey: String =
     if (key.equals("space", true) || key.equals("spacebar", true)) " " else key
 
+  /**
+   * Whether the chord is this shortcut's before the focused view and those around it: with a
+   * modifier, on a key a scroll view scrolls with. It takes Alt-Down for a jump to its end, so a
+   * shortcut heard after it would never fire. Not while `editing` text, which has its own use for
+   * these keys.
+   */
+  fun goesBeforeViews(editing: Boolean): Boolean =
+    !editing && (ctrl || meta || alt || shift) && keyCode() in SCROLLS
+
   /** The row in the Keyboard Shortcuts helper, or null for a key it has no way to show. */
   fun info(): KeyboardShortcutInfo? {
     val modifiers = (if (ctrl) KeyEvent.META_CTRL_ON else 0) or
@@ -123,6 +132,19 @@ internal class Shortcut(
       for (n in 1..12) put(KeyEvent.KEYCODE_F1 + n - 1, "F$n")
       for (n in 13..20) put(KeyEvent.KEYCODE_F13 + n - 13, "F$n")
     }
+
+    /** The keys a scroll view scrolls with. */
+    private val SCROLLS: Set<Int> = setOf(
+      KeyEvent.KEYCODE_DPAD_LEFT,
+      KeyEvent.KEYCODE_DPAD_RIGHT,
+      KeyEvent.KEYCODE_DPAD_UP,
+      KeyEvent.KEYCODE_DPAD_DOWN,
+      KeyEvent.KEYCODE_SPACE,
+      KeyEvent.KEYCODE_MOVE_HOME,
+      KeyEvent.KEYCODE_MOVE_END,
+      KeyEvent.KEYCODE_PAGE_UP,
+      KeyEvent.KEYCODE_PAGE_DOWN,
+    )
 
     /** The key `event` is, as `KeyboardEvent.key` names it, ignoring Shift: `k`, `,`, `Enter`. */
     fun keyName(event: KeyEvent): String? {
