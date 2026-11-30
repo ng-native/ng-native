@@ -95,6 +95,23 @@ async function settled(): Promise<void> {
   for (let turn = 0; turn < 5; turn++) await settle();
 }
 
+function paramsOf(name: string, seen: string[]) {
+  return (route: ActivatedRouteSnapshot) => !!seen.push(`${name} ${JSON.stringify(route.params)}`);
+}
+
+async function paramsAbove(library: (seen: string[]) => Partial<Route>, url: string) {
+  const seen: string[] = [];
+  const tab = await boot(library(seen));
+  await tab.router.navigateByUrl(url);
+  await settled();
+  const inTab = seen.splice(0);
+  cleanup();
+  const { navigation } = await boot(library(seen));
+  await navigation.present(url, { as: 'formSheet' });
+  await settled();
+  return { inTab, presented: seen };
+}
+
 describe('the routes above a page of another tab, presented over the one in front', () => {
   it("name the page with their title when it has none, as in the page's tab", async () => {
     const tab = await boot({ title: 'Library' });
@@ -172,6 +189,130 @@ describe('the routes above a page of another tab, presented over the one in fron
     await settled();
     assert.equal(router.url, '/home(presented:library/7)?sort=title');
     assert.equal(runs, 2, 'presented, again for the new query params');
+  });
+
+  it("give their guards and resolvers their own params, as in the page's tab", async () => {
+    const seen: (string | null)[] = [];
+    const album = (route: ActivatedRouteSnapshot) => {
+      seen.push(route.paramMap.get('id'));
+      return true;
+    };
+    const library: Partial<Route> = {
+      children: [
+        { path: '', component: mod['Library'] as Type<unknown> },
+        {
+          path: ':id',
+          canActivate: [album],
+          resolve: { album: (route: ActivatedRouteSnapshot) => route.paramMap.get('id') },
+          children: [
+            { path: '', component: mod['Album'] as Type<unknown> },
+            { path: 'track/:id', component: mod['Detail'] as Type<unknown> },
+          ],
+        },
+      ],
+    };
+    const page = (router: Router) => {
+      let route = router.routerState.snapshot.root.children.find(
+        (child) => child.outlet === 'presented',
+      );
+      while (route?.firstChild) route = route.firstChild;
+      return route;
+    };
+
+    const tab = await boot(library);
+    await tab.router.navigateByUrl('/library/7/track/3');
+    await settled();
+    assert.deepEqual(seen, ['7'], 'in the tab');
+    cleanup();
+
+    seen.length = 0;
+    const { navigation, router } = await boot(library);
+    await navigation.present('/library/7/track/3', { as: 'formSheet' });
+    await settled();
+    assert.equal(router.url, '/home(presented:library/7/track/3)');
+    assert.deepEqual(seen, ['7'], 'presented, the album id');
+    assert.equal(page(router)?.paramMap.get('id'), '3', "and the page's own id");
+    assert.equal(page(router)?.data['album'], '7', 'with the album its route resolved');
+  });
+
+  it('give their guards their own params again after the routes are reset', async () => {
+    const seen: (string | null)[] = [];
+    const library: Partial<Route> = {
+      children: [
+        { path: '', component: mod['Library'] as Type<unknown> },
+        {
+          path: ':id',
+          canActivate: [(route: ActivatedRouteSnapshot) => !!seen.push(route.paramMap.get('id'))],
+          children: [
+            { path: '', component: mod['Album'] as Type<unknown> },
+            { path: 'track/:id', component: mod['Detail'] as Type<unknown> },
+          ],
+        },
+      ],
+    };
+    const { navigation, router } = await boot(library);
+    await navigation.present('/library/7/track/3', { as: 'formSheet' });
+    await settled();
+    navigation.back();
+    await settled();
+    router.resetConfig([...router.config]);
+
+    seen.length = 0;
+    await navigation.present('/library/7/track/3', { as: 'formSheet' });
+    await settled();
+    assert.equal(router.url, '/home(presented:library/7/track/3)');
+    assert.deepEqual(seen, ['7']);
+  });
+
+  it("give their guards the matrix params of their own segment, as in the page's tab", async () => {
+    const { inTab, presented } = await paramsAbove(
+      (seen) => ({
+        children: [
+          { path: '', component: mod['Library'] as Type<unknown> },
+          {
+            path: ':id',
+            canActivate: [paramsOf('album', seen)],
+            children: [
+              { path: '', component: mod['Album'] as Type<unknown> },
+              { path: 'track/:id', component: mod['Detail'] as Type<unknown> },
+            ],
+          },
+        ],
+      }),
+      '/library/7;x=1/track/3',
+    );
+    assert.deepEqual(inTab, ['album {"id":"7","x":"1"}']);
+    assert.deepEqual(presented, inTab);
+  });
+
+  it("give each of three routes with a static segment in its path its own params, as in the page's tab", async () => {
+    const { inTab, presented } = await paramsAbove(
+      (seen) => ({
+        children: [
+          { path: '', component: mod['Library'] as Type<unknown> },
+          {
+            path: ':id',
+            canActivate: [paramsOf('album', seen)],
+            children: [
+              {
+                path: 'disc/:id',
+                canActivate: [paramsOf('disc', seen)],
+                children: [
+                  {
+                    path: 'track/:id',
+                    canActivate: [paramsOf('track', seen)],
+                    component: mod['Detail'] as Type<unknown>,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      '/library/1/disc/2/track/3',
+    );
+    assert.deepEqual(inTab, ['album {"id":"1"}', 'disc {"id":"2"}', 'track {"id":"3"}']);
+    assert.deepEqual(presented, inTab);
   });
 
   it('leave a page behind a canLoad guard to its own place, which runs the guard', async () => {

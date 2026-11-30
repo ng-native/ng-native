@@ -19,11 +19,14 @@ import {
   PRIMARY_OUTLET,
   RedirectCommand,
   Router,
+  RoutesRecognized,
   type CanDeactivate,
   type CanDeactivateFn,
   type CanMatchFn,
   type NavigationExtras,
+  type Params,
   type Route,
+  type RouterStateSnapshot,
   type Routes,
   type UrlTree,
 } from '@angular/router';
@@ -268,8 +271,38 @@ function presentedCopy(chain: readonly Route[]): Route {
     // Public fields only, so nothing Angular made for a route in its tab carries over.
     const own: Route =
       level === last ? keptOf(route, PAGE_FIELDS) : { ...keptAbove(route), children: [inside!] };
-    return { ...own, path: level ? '' : path, pathMatch: undefined, outlet: PRESENTED };
+    return {
+      ...own,
+      path: level ? '' : path,
+      pathMatch: undefined,
+      outlet: PRESENTED,
+      [PATH_IN_TAB]: route.path ?? '',
+    };
   }, undefined)!;
+}
+
+const PATH_IN_TAB = Symbol('path in the tab');
+
+function pathInTab(route: Route): string | undefined {
+  return (route as { [PATH_IN_TAB]?: string })[PATH_IN_TAB];
+}
+
+function paramsAsInTab(state: RouterStateSnapshot): void {
+  let route = state.root.children.find((child) => child.outlet === PRESENTED);
+  const segments = route?.url ?? [];
+  let params: Params = { ...route?.params };
+  let at = 0;
+  for (; route?.routeConfig; route = route.firstChild ?? undefined) {
+    const path = pathInTab(route.routeConfig);
+    if (path === undefined) return;
+    const parts = path ? path.split('/') : [];
+    const own = segments.slice(at, (at += parts.length));
+    const named = parts.flatMap((part, index) =>
+      part.startsWith(':') ? [[part.slice(1), own[index]!.path]] : [],
+    );
+    params = { ...params, ...Object.fromEntries(named), ...own.at(-1)?.parameters };
+    route.params = Object.freeze(params);
+  }
 }
 
 /**
@@ -346,7 +379,9 @@ function makesCopies(route: Route): boolean {
  *
  * Put back as each navigation starts, since `resetConfig` gives the router routes without it. The
  * copies a reset kept are taken out then, as they were made from routes the router may no longer
- * have, and each page is copied again the next time it is presented.
+ * have, and each page is copied again the next time it is presented. Once the router has matched a
+ * url, each route of a page's copy gets the params it has in the page's tab, so a route above the
+ * page never sees the page's value of a param they share.
  */
 export function copyPresentedPages(): void {
   const router = inject(Router);
@@ -360,6 +395,7 @@ export function copyPresentedPages(): void {
   // The router matches the routes it has as a navigation starts, after this event.
   const events = router.events.subscribe((event) => {
     if (event instanceof NavigationStart) keep();
+    if (event instanceof RoutesRecognized) paramsAsInTab(event.state);
   });
   inject(DestroyRef).onDestroy(() => events.unsubscribe());
 }
