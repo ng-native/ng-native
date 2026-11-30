@@ -1,6 +1,7 @@
 // Core Text layout (text-layout.mm) as measurement and drawing share it: attributes per fragment,
 // line heights, widths, justification, alignment and the direction a justified last line follows.
 #include "../text-layout.h"
+#include "ngn/text-box.h"
 
 #include <doctest/doctest.h>
 
@@ -466,4 +467,20 @@ TEST_CASE("-webkit-font-smoothing: antialiased draws thinner than the smoothed d
   CHECK(antialiased < smoothed);
   ink(ngn::FontSmoothing::None, &partial);
   CHECK(partial == 0);
+}
+
+TEST_CASE("A paragraph a fraction wider than its box draws the lines its box was measured for") {
+  auto string = stringOf({fragment("The copy for empty alert lists is done")});
+  ParagraphAttributes paragraph;
+  CGFloat natural = ngn::layoutText(string, paragraph, INFINITY).size.width;
+  // A quarter of a point short: measure wraps here, and the slack drawing adds would not.
+  CGFloat width = natural - 0.25;
+  auto measured = ngn::layoutText(string, paragraph, width);
+  REQUIRE(measured.lines.size() == 2);
+  REQUIRE(ngn::layoutText(string, paragraph, width + ngn::kTextBoxSlack).lines.size() == 1);
+  auto layOut = [&](double at) { return ngn::layoutText(string, paragraph, at); };
+
+  CHECK(ngn::layoutTextForBox(width, measured.size.height, layOut).lines.size() == 2);
+  // The same box one line high was measured where the text fitted: the slack keeps it on one.
+  CHECK(ngn::layoutTextForBox(width, measured.size.height / 2, layOut).lines.size() == 1);
 }

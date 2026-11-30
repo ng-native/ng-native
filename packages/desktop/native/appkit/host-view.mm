@@ -34,6 +34,7 @@
 #import "text-input-field.h"
 
 #include "text-layout.h"
+#include "ngn/text-box.h"
 
 #include "ngn/accessibility.h"
 #include "ngn/symbol.h"
@@ -870,8 +871,11 @@ static BOOL focusFromKeyboard() {
   const auto &data = state->getData();
   const auto &insets = _layout.contentInsets;
   CGFloat width = _layout.frame.size.width - insets.left - insets.right;
-  // A hair of slack, so the width Yoga rounded to the pixel lays out the same lines as measure.
-  auto layout = ngn::layoutText(data.attributedString, data.paragraphAttributes, width + 0.5);
+  CGFloat height = _layout.frame.size.height - insets.top - insets.bottom;
+  // The lines measure sized the box by, whatever Yoga rounded its width to (text-box.h).
+  auto layout = ngn::layoutTextForBox(width, height, [&](double at) {
+    return ngn::layoutText(data.attributedString, data.paragraphAttributes, at);
+  });
   // `-webkit-font-smoothing`, a desktop prop of the paragraph's (HostPlatformParagraphProps.h).
   const auto *desktop = dynamic_cast<const ngn::HasDesktopProps *>(_props.get());
   ngn::drawText(
