@@ -128,7 +128,9 @@ if [ -n "${NGN_DESKTOP_LINK:-}" ] && [ "$backend" != "none" ]; then
     done < <(tail -n +2 <<< "$linked")
     # The app is link.json's .expo/ng-native-desktop/..
     app="$(cd "$(dirname "$link")/../.." && pwd -P)"
-    host_dir="$CACHE/host/app-$(printf '%s' "$app" | shasum | cut -c1-12)"
+    # One for each install of the native sources too, as host-dir.sh's: CMake refuses a build
+    # directory configured from another, which is what an upgrade's old one is.
+    host_dir="$CACHE/host/app-$(printf '%s\n%s' "$app" "$native_dir" | shasum | cut -c1-12)"
     mkdir -p "$host_dir"
     echo "$app" > "$host_dir/app"
     link_args=(-DNGN_DESKTOP_LINK="$link" -DNGN_LINK_CODEGEN="$codegen")
