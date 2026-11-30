@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
+#include <iterator>
 
 namespace ngn {
 
@@ -23,8 +23,27 @@ void mergeInto(folly::dynamic &into, const folly::dynamic &from) {
 }
 
 std::optional<folly::dynamic> parse(const std::string &json) {
+  folly::json::serialization_opts opts;
+  opts.double_fallback = true;
   try {
-    return folly::parseJson(json);
+    return folly::parseJson(json, opts);
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+std::optional<std::string> merged(const std::string &stored, const std::string &incoming) {
+  auto into = parse(stored);
+  auto from = parse(incoming);
+  if (!into || !from) {
+    return std::nullopt;
+  }
+  if (!into->isObject() || !from->isObject()) {
+    return incoming;
+  }
+  mergeInto(*into, *from);
+  try {
+    return folly::toJson(*into);
   } catch (...) {
     return std::nullopt;
   }
@@ -56,25 +75,38 @@ std::string KeyValueStore::path(const std::string &db) const {
   return directory_ + "/" + name + "-" + hex + ".json";
 }
 
-std::map<std::string, std::string> &KeyValueStore::load(const std::string &db) {
+std::map<std::string, std::string> *KeyValueStore::load(const std::string &db) {
   auto it = dbs_.find(db);
   if (it != dbs_.end()) {
-    return it->second;
+    return &it->second;
   }
-  auto &values = dbs_[db];
-  std::ifstream in(path(db));
-  if (in) {
-    std::stringstream text;
-    text << in.rdbuf();
-    if (auto json = parse(text.str()); json && json->isObject()) {
-      for (const auto &[k, v] : json->items()) {
-        if (k.isString() && v.isString()) {
-          values[k.asString()] = v.asString();
-        }
-      }
+  std::error_code error;
+  std::string file = path(db);
+  if (!std::filesystem::exists(file, error)) {
+    return error ? nullptr : &dbs_[db];
+  }
+  std::ifstream in(file, std::ios::binary);
+  if (!in) {
+    return nullptr;
+  }
+  std::string text(std::istreambuf_iterator<char>(in), {});
+  if (in.bad()) {
+    return nullptr;
+  }
+  if (text.empty()) {
+    return &dbs_[db];
+  }
+  auto json = parse(text);
+  if (!json || !json->isObject()) {
+    return nullptr;
+  }
+  std::map<std::string, std::string> values;
+  for (const auto &[k, v] : json->items()) {
+    if (k.isString() && v.isString()) {
+      values[k.asString()] = v.asString();
     }
   }
-  return values;
+  return &(dbs_[db] = std::move(values));
 }
 
 bool KeyValueStore::save(const std::string &db, std::map<std::string, std::string> values) {
@@ -104,18 +136,21 @@ bool KeyValueStore::save(const std::string &db, std::map<std::string, std::strin
 
 std::vector<std::optional<std::string>> KeyValueStore::get(const std::string &db, const std::vector<std::string> &keys) {
   std::lock_guard lock(mutex_);
-  auto &values = load(db);
+  auto *values = load(db);
   std::vector<std::optional<std::string>> out;
   for (const auto &key : keys) {
-    auto it = values.find(key);
-    out.push_back(it == values.end() ? std::nullopt : std::optional<std::string>(it->second));
+    out.push_back(values && values->count(key) ? std::optional(values->at(key)) : std::nullopt);
   }
   return out;
 }
 
 bool KeyValueStore::set(const std::string &db, const std::vector<std::pair<std::string, std::optional<std::string>>> &values) {
   std::lock_guard lock(mutex_);
-  auto stored = load(db);
+  auto *loaded = load(db);
+  if (!loaded) {
+    return false;
+  }
+  auto stored = *loaded;
   for (const auto &[k, v] : values) {
     if (v) {
       stored[k] = *v;
@@ -128,24 +163,29 @@ bool KeyValueStore::set(const std::string &db, const std::vector<std::pair<std::
 
 bool KeyValueStore::merge(const std::string &db, const std::vector<std::pair<std::string, std::string>> &values) {
   std::lock_guard lock(mutex_);
-  auto stored = load(db);
+  auto *loaded = load(db);
+  if (!loaded) {
+    return false;
+  }
+  auto stored = *loaded;
   for (const auto &[k, v] : values) {
     auto it = stored.find(k);
-    auto incoming = parse(v);
-    auto existing = it == stored.end() ? std::nullopt : parse(it->second);
-    if (incoming && existing && incoming->isObject() && existing->isObject()) {
-      mergeInto(*existing, *incoming);
-      stored[k] = folly::toJson(*existing);
-    } else {
-      stored[k] = v;
+    auto value = it == stored.end() ? std::optional(v) : merged(it->second, v);
+    if (!value) {
+      return false;
     }
+    stored[k] = *value;
   }
   return save(db, std::move(stored));
 }
 
 bool KeyValueStore::remove(const std::string &db, const std::vector<std::string> &keys) {
   std::lock_guard lock(mutex_);
-  auto stored = load(db);
+  auto *loaded = load(db);
+  if (!loaded) {
+    return false;
+  }
+  auto stored = *loaded;
   for (const auto &k : keys) {
     stored.erase(k);
   }
@@ -155,8 +195,10 @@ bool KeyValueStore::remove(const std::string &db, const std::vector<std::string>
 std::vector<std::string> KeyValueStore::keys(const std::string &db) {
   std::lock_guard lock(mutex_);
   std::vector<std::string> out;
-  for (const auto &[k, _] : load(db)) {
-    out.push_back(k);
+  if (auto *values = load(db)) {
+    for (const auto &[k, _] : *values) {
+      out.push_back(k);
+    }
   }
   return out;
 }

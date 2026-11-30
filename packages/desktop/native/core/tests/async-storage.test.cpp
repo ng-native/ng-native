@@ -7,6 +7,7 @@
 #include <folly/json.h>
 
 #include <filesystem>
+#include <fstream>
 
 using folly::dynamic;
 
@@ -87,6 +88,69 @@ TEST_CASE("merge combines JSON objects recursively and replaces anything else") 
         folly::parseJson(R"({"name":"Ada","prefs":{"theme":"dark","size":2},"age":36})"));
   CHECK(values[1] == "2");
   CHECK(values[2] == R"({"a":1})");
+}
+
+TEST_CASE("merge keeps a stored object whose JSON folly reads differently from JSON.parse") {
+  TempDir dir;
+  ngn::KeyValueStore store(dir.path.string());
+  // An integer past int64, which JSON.parse reads as a number, merges like any other.
+  REQUIRE(store.set("db", {{"user", R"({"name":"Ada","id":9223372036854775808})"}}));
+  CHECK(store.merge("db", {{"user", R"({"age":36})"}}));
+  folly::json::serialization_opts asJavaScript;
+  asJavaScript.double_fallback = true;
+  auto merged = folly::parseJson(*store.get("db", {"user"})[0], asJavaScript);
+  CHECK(merged["name"] == "Ada");
+  CHECK(merged["id"] == 9223372036854775808.0);
+  CHECK(merged["age"] == 36);
+  // A lone surrogate, which Hermes's JSON.stringify writes for a string cut mid-emoji, fails the
+  // merge with nothing changed, stored or merged.
+  const std::string lone = R"({"name":"Ada","preview":"\ud83d"})";
+  REQUIRE(store.set("db", {{"user", lone}, {"other", R"({"a":1})"}}));
+  CHECK_FALSE(store.merge("db", {{"other", R"({"b":2})"}, {"user", R"({"age":36})"}}));
+  CHECK(store.get("db", {"user", "other"}) == std::vector<std::optional<std::string>>{lone, R"({"a":1})"});
+  CHECK_FALSE(store.merge("db", {{"other", lone}}));
+  CHECK(store.get("db", {"other"}) == std::vector<std::optional<std::string>>{R"({"a":1})"});
+  CHECK(ngn::KeyValueStore(dir.path.string()).get("db", {"user", "other"}) ==
+        std::vector<std::optional<std::string>>{lone, R"({"a":1})"});
+}
+
+TEST_CASE("the key-value store does not write over a database file it cannot read") {
+  TempDir dir;
+  REQUIRE(ngn::KeyValueStore(dir.path.string()).set("db", {{"a", "1"}, {"b", "2"}}));
+  std::filesystem::path file;
+  for (const auto &entry : std::filesystem::directory_iterator(dir.path)) {
+    file = entry.path();
+  }
+  auto contents = [&] {
+    std::ifstream in(file);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const std::string written = contents();
+
+  SUBCASE("cut short") {
+    std::filesystem::resize_file(file, written.size() - 3);
+    const std::string cut = contents();
+    ngn::KeyValueStore store(dir.path.string());
+    CHECK_FALSE(store.set("db", {{"c", "3"}}));
+    CHECK_FALSE(store.merge("db", {{"c", "3"}}));
+    CHECK_FALSE(store.remove("db", {"a"}));
+    CHECK(contents() == cut);
+  }
+  SUBCASE("unreadable") {
+    std::filesystem::permissions(file, std::filesystem::perms::none);
+    ngn::KeyValueStore store(dir.path.string());
+    bool saved = store.set("db", {{"c", "3"}});
+    std::filesystem::permissions(file, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    CHECK_FALSE(saved);
+    // Read again once it can be.
+    CHECK(store.get("db", {"a", "b", "c"}) == std::vector<std::optional<std::string>>{"1", "2", std::nullopt});
+  }
+  SUBCASE("empty, which holds nothing to lose") {
+    std::filesystem::resize_file(file, 0);
+    ngn::KeyValueStore store(dir.path.string());
+    CHECK(store.set("db", {{"c", "3"}}));
+    CHECK(store.keys("db") == std::vector<std::string>{"c"});
+  }
 }
 
 TEST_CASE("RNCAsyncStorage (2.x) and RNAsyncStorage's legacy calls (3.x) share one database") {
