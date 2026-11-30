@@ -162,7 +162,8 @@ export function layOutTree<T extends TreeNode>(
  * Lay out a committed tree in a screen-sized root view, and answer each node's box against the
  * screen. `measured` gives a node a size from its content, as a paragraph has, in place of
  * children: the width it takes with nothing limiting it, and its height at a width. `propsOf` gives
- * the props a node is laid out with, its committed ones unless said otherwise.
+ * the props a node is laid out with, its committed ones unless said otherwise, and `childrenOf` its
+ * children, in the order they are laid out.
  */
 export function layOutRects<T extends TreeNode>(
   nodes: readonly T[],
@@ -172,6 +173,7 @@ export function layOutRects<T extends TreeNode>(
   ) => ((width: number | undefined) => { width: number; height: number }) | undefined,
   conformance: 'classic' | 'strict' = 'classic',
   propsOf: (node: T) => Readonly<Record<string, unknown>> = (node) => node.props,
+  childrenOf: (node: T) => readonly T[] = (node) => node.children as T[],
 ): Map<T, Box> {
   const yoga = new Map<T, Node>();
   const build = (node: T): Node => {
@@ -187,7 +189,7 @@ export function layOutRects<T extends TreeNode>(
         measure(mode === MeasureMode.Undefined ? undefined : width),
       );
     } else {
-      (node.children as T[]).forEach((child, i) => created.insertChild(build(child), i));
+      childrenOf(node).forEach((child, i) => created.insertChild(build(child), i));
     }
     yoga.set(node, created);
     return created;
@@ -255,6 +257,22 @@ const JUSTIFY: Record<string, Justify> = {
   'space-around': Justify.SpaceAround,
   'space-evenly': Justify.SpaceEvenly,
 };
+
+/** The props Yoga reads from a view's, which is all that its style is. */
+export function layoutStyle(
+  props: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const read: Record<string, unknown> = {};
+  const style = new Proxy(props, {
+    get: (all, key: string) => {
+      const set = all[key] ?? undefined;
+      if (set !== undefined) read[key] = set;
+      return set;
+    },
+  });
+  apply(new Proxy({}, { get: () => () => undefined }) as Node, style);
+  return read;
+}
 
 /** A React Native style, as the Yoga setters React Native's own props call. */
 // eslint-disable-next-line complexity -- one flat case per layout prop

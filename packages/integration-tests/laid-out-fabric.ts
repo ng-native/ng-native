@@ -8,6 +8,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { FabricNode, FabricUIManager } from '@ng-native/fabric';
 import { createFakeFabric, type FakeFabric, type FakeFabricNode } from '@ng-native/testing';
+import { keptLayouts } from './kept-layouts.ts';
 import { layOutRects, type Box } from './layout.ts';
 
 export const SCREEN = { width: 400, height: 800 };
@@ -57,7 +58,8 @@ export function createLaidOutFabric(conformance: 'classic' | 'strict' = 'classic
  * answers, for a fabric made elsewhere. Each committed tree is laid out once, however many boxes
  * are read from it. `measureInWindow` answers the same box where `measure` says so, as a device
  * does for a view with no transform, and what a scroll view holds is moved by as far as a
- * `scrollTo` sent it asks where `scrolls` says so.
+ * `scrollTo` sent it asks where `scrolls` says so. A view whose children changed places and
+ * nothing else keeps the layout it had where `keeps` says so, as a device's does: see `keptLayouts`.
  */
 export function layOutFabric(
   fabric: FakeFabric,
@@ -66,10 +68,12 @@ export function layOutFabric(
     screen?: { width: number; height: number };
     measure?: boolean;
     scrolls?: boolean;
+    keeps?: boolean;
   } = {},
 ): LaidOutFabric {
   const laidOut = fabric as LaidOutFabric;
   const { conformance = 'classic', screen = SCREEN } = options;
+  const childrenOf = options.keeps ? keptLayouts(fabric) : undefined;
   let laidFrom: readonly FakeFabricNode[] | undefined;
   let laidIn = '';
   let laid: ReturnType<typeof layOutRects<FakeFabricNode>> | undefined;
@@ -95,7 +99,7 @@ export function layOutFabric(
     if (laidFrom !== fabric.committed || laidIn !== size || !laid) {
       laidFrom = fabric.committed;
       laidIn = size;
-      laid = layOutRects(fabric.committed, screen, paragraph, conformance, asLaidOut);
+      laid = layOutRects(fabric.committed, screen, paragraph, conformance, asLaidOut, childrenOf);
       if (scrolled.size) for (const node of fabric.committed) shift(laid, node, 0, 0);
     }
     return laid;

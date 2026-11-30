@@ -870,6 +870,12 @@ export interface EngineNode extends HostNode {
    */
   ordered?: boolean;
   /**
+   * Where each child of this node is as written, in the order their `order` last put them in, and
+   * whether the last time put them in another than the time before. Unset where none has one.
+   */
+  places?: readonly number[];
+  reordered?: boolean;
+  /**
    * A box in a line of a block, which is as wide as its content: the width that came to, read
    * back with the percentages inside it set aside, and whether it has to be read again. See
    * `settleFits`.
@@ -7151,6 +7157,8 @@ const ENGINE_NODE_FIELDS = {
   fixedTo: true,
   page: true,
   ordered: true,
+  places: true,
+  reordered: true,
   fit: true,
   fitMin: true,
   mayFit: true,
@@ -16612,6 +16620,7 @@ export class Engine implements HostEngine {
         previous.handle,
         propsPayload && this.processed(propsPayload, true),
         childrenChanged ? childHandles : null,
+        childrenChanged && changedPlaces(node, childHandles, previous.childHandles),
       );
       // A clone is the same view, so it keeps the tag it was created with, not the newest tag
       // handed out, which is some other node's.
@@ -16696,7 +16705,12 @@ export class Engine implements HostEngine {
     drawnOver(box, previous.drawn, drawn, CONTENT_KEYS);
     // All of it: the content's padding moves what it holds, and can resize the element.
     if (this.notesMoves) this.noteClone(node, payload, moved, childHandles, previous);
-    const inside = this.clonedFor(held.handle, someProps(content), moved ? childHandles : null);
+    const inside = this.clonedFor(
+      held.handle,
+      someProps(content),
+      moved ? childHandles : null,
+      moved && changedPlaces(node, childHandles, held.childHandles),
+    );
     const handle = this.clonedFor(
       previous.handle,
       someProps(box),
@@ -16731,7 +16745,12 @@ export class Engine implements HostEngine {
     const moved = this.childrenMoved(node, childHandles, held.childHandles);
     this.noteWrappedClone(node, payload, moved, childHandles, previous, held);
     const content = propsMoved ? splitWrapped(props, node.wrapper!.props).content : held.props;
-    const inside = this.clonedWrapper(held, content, moved ? childHandles : null);
+    const inside = this.clonedWrapper(
+      held,
+      content,
+      moved ? childHandles : null,
+      moved && changedPlaces(node, childHandles, held.childHandles),
+    );
     const around = [inside, ...beside];
     const aroundMoved = !sameHandles(around, previous.childHandles);
     const boxPayload = this.wrappedBox(node, viewName, previous, props, payload, aroundMoved);
@@ -16783,9 +16802,10 @@ export class Engine implements HostEngine {
     held: Inside,
     props: Record<string, unknown>,
     children: FabricNode[] | null,
+    reordered: boolean,
   ): FabricNode {
     const payload = props === held.props ? null : diffProps(held.props!, props);
-    return this.clonedFor(held.handle, payload, children);
+    return this.clonedFor(held.handle, payload, children, reordered);
   }
 
   private createWrapped(
@@ -16820,9 +16840,10 @@ export class Engine implements HostEngine {
     handle: FabricNode,
     props: Record<string, unknown> | null,
     children: FabricNode[] | null,
+    reordered = false,
   ): FabricNode {
     if (!props && !children) return handle;
-    return this.clone(handle, props && this.processed(props, true), children);
+    return this.clone(handle, props && this.processed(props, true), children, reordered);
   }
 
   private createScroller(
@@ -17053,7 +17074,7 @@ export class Engine implements HostEngine {
       handles.every((handle, i) => handle === line.handles[i]);
     if (was && same) return was;
     const handle = was
-      ? this.clone(was, changed, [...handles])
+      ? this.clone(was, changed, [...handles], changedPlaces(container, handles, line.handles))
       : this.fabric.createNode(
           nextTag(),
           line.text ? PARAGRAPH : 'View',
@@ -17133,17 +17154,29 @@ export class Engine implements HostEngine {
    * order of its own.
    */
   private inOrder(node: EngineNode, handles: FabricNode[]): FabricNode[] {
-    if (!node.ordered || isBlockContainer(readStyle(node, 'display'))) return handles;
+    const ordered = isBlockContainer(readStyle(node, 'display'))
+      ? null
+      : this.byOrder(node, handles);
+    const places = ordered?.map(({ i }) => i) ?? null;
+    node.reordered = !isSameOrder(node.places ?? null, places);
+    node.places = places ?? undefined;
+    return ordered?.map(({ handle }) => handle) ?? handles;
+  }
+
+  /** Children by their `order`, each with where it is as written, or null where none has one. */
+  private byOrder(
+    node: EngineNode,
+    handles: FabricNode[],
+  ): { handle: FabricNode; i: number }[] | null {
     const orders = new Map<FabricNode, number>();
     for (const child of node.childList) {
       const order = child.committed && Number(readStyle(child, 'order') ?? 0);
       if (order) orders.set(child.committed!.handle, order);
     }
-    if (!orders.size) return handles;
+    if (!orders.size) return null;
     return handles
       .map((handle, i) => ({ handle, order: orders.get(handle) ?? 0, i }))
-      .sort((a, b) => a.order - b.order || a.i - b.i)
-      .map((each) => each.handle);
+      .sort((a, b) => a.order - b.order || a.i - b.i);
   }
 
   /**
@@ -18755,18 +18788,33 @@ export class Engine implements HostEngine {
    * `children` is null when the child list is unchanged, in which case Fabric keeps the previous
    * revision's children and there is nothing to append.
    *
-   * Otherwise the clone is handed its children in the one call, as an array: a call into native
+   * Otherwise the clone is mostly handed its children in the one call, as an array: a call into native
    * for each of them is most of what cloning a box of hundreds costs, and each box over a change
    * is cloned on every commit. React Native's binding (`UIManagerBinding.cpp`, the one on iOS
    * and Android) reads an array there in every version the packages support, and takes it as the
    * second argument of three where there are props as well.
+   *
+   * Where they are `reordered` they are appended to it one at a time instead, as React's renderer
+   * appends them, which always lays the view out again. Handed over together, they are laid out
+   * again only where their number, or the layout style in some place, is not what it was
+   * (`YogaLayoutableShadowNode::updateYogaChildren`): which child is in each place is not asked, so
+   * rows alike in style stayed where they had been.
    */
   private clone(
     previous: FabricNode,
     props: Record<string, unknown> | null,
     children: FabricNode[] | null,
+    reordered = false,
   ): FabricNode {
     this.stats.clonedNodes++;
+
+    if (children !== null && reordered) {
+      const clone = props
+        ? this.fabric.cloneNodeWithNewChildrenAndProps(previous, [], props)
+        : this.fabric.cloneNodeWithNewChildren(previous, []);
+      for (const child of children) this.fabric.appendChild(clone, child);
+      return clone;
+    }
 
     if (children === null) return this.fabric.cloneNodeWithNewProps(previous, props!);
 
@@ -18778,6 +18826,29 @@ export class Engine implements HostEngine {
   private detach(child: EngineNode): void {
     if (child.parent) this.removeChild(child.parent, child);
   }
+}
+
+/**
+ * Whether two orders put children in the same places. None is each in its own, so an order that
+ * puts each in its own is the same as none.
+ */
+function isSameOrder(a: readonly number[] | null, b: readonly number[] | null): boolean {
+  if (a && b && a.length === b.length) return a.every((place, at) => place === b[at]);
+  return [a, b].every((places) => !places || places.every((place, at) => place === at));
+}
+
+/**
+ * Whether a node's children may be in other places with their number the same, which native does
+ * not see: its child list changed, or their `order` puts them in another, which changes no list.
+ */
+function changedPlaces(
+  node: EngineNode,
+  next: readonly FabricNode[],
+  previous: readonly FabricNode[],
+): boolean {
+  if (next.length !== previous.length) return false;
+  if (node.structureDirty) return true;
+  return node.reordered === true;
 }
 
 /**
