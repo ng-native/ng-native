@@ -158,6 +158,8 @@ class ImageCache {
   // The bytes kept for `key` where `policy` looks (memory first), or nothing.
   std::optional<std::pair<std::string, Hit>> find(const std::string &key, const std::string &policy);
   void store(const std::string &key, const std::string &bytes, const std::string &policy);
+  // Drops what is kept for `key`, in memory and on disk.
+  void forget(const std::string &key);
   void clearMemory();
   bool clearDisk();
   // The file `key`'s bytes are kept in on disk.
@@ -166,6 +168,7 @@ class ImageCache {
 
  private:
   void remember(const std::string &key, const std::string &bytes);
+  void dropFromMemory(const std::string &key);
   std::string folder_;
   size_t limit_;
   mutable std::mutex mutex_;
@@ -180,13 +183,15 @@ const char *cacheTypeName(ImageCache::Hit hit);
 // Reads `source`'s bytes: from the cache by its cacheKey (or uri) when `policy` keeps it, else
 // through `http` with its headers, then into the cache. `file:` and `data:` sources are read and
 // never cached, a file only inside the file boundary `files` draws (readableSource). Answers once,
-// on any thread: the bytes and the hit, or an error.
+// on any thread: the bytes and the hit, or an error. `done` returns whether the bytes decoded as an
+// image: fetched bytes go into the cache only when they did, and cached ones are dropped when they
+// did not, so a page answered in an image's place is not shown for it again.
 void loadImageBytes(
     const std::shared_ptr<Http> &http,
     const std::shared_ptr<ImageCache> &cache,
     const FileAccess *files,
     const ImageSourceRef &source,
     const std::string &policy,
-    std::function<void(std::string bytes, ImageCache::Hit hit, const std::string &error)> done);
+    std::function<bool(std::string bytes, ImageCache::Hit hit, const std::string &error)> done);
 
 } // namespace ngn
