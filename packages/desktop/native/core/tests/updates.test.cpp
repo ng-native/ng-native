@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <pthread.h>
 #include <unistd.h>
 #include <folly/json.h>
 
@@ -841,6 +842,49 @@ TEST_CASE("a fetch takes an asset the kept update has with the same hash from di
   CHECK(urls == std::vector<std::string>{"https://u.example/" + later + ".js", "https://u.example/assets/a1b2c3?v=new logo"});
   CHECK(read(f.dir / later / "assets/img/logo.png") == "new logo");
   CHECK(read(f.dir / later / "assets/_shared/icon@2x.png") == "icon bytes");
+}
+
+TEST_CASE("a fetch that takes many assets from the kept update in a row does not grow the stack with them") {
+  // The macOS network thread's stack, NSURLSession's delegate queue on a GCD worker.
+  constexpr size_t kStack = 512 * 1024;
+  constexpr int kAssets = 1500;
+  auto withAssets = [&](const std::string &id, const std::string &bundle) {
+    auto m = manifest(id, "1.0.0", bundle);
+    for (int i = 0; i < kAssets; i++) {
+      auto key = "asset" + std::to_string(i);
+      m["assets"].push_back(dynamic::object("key", key)("hash", hashOf(key))("fileExtension", ".png")("url", "https://u.example/" + key));
+    }
+    return m;
+  };
+  Fixture f;
+  auto client = f.client();
+  client->launch();
+  std::map<std::string, std::string> bodies{{"https://u.example/" + kAssetsId + ".js", "bundle v1"}};
+  for (int i = 0; i < kAssets; i++) {
+    bodies["https://u.example/asset" + std::to_string(i)] = "asset" + std::to_string(i);
+  }
+  REQUIRE(f.check(*client, kJson, folly::toJson(withAssets(kAssetsId, "bundle v1"))).isAvailable);
+  REQUIRE(fetchAll(f, *client, bodies).isNew);
+
+  // A JavaScript-only update: every asset is the kept one's, so none is downloaded.
+  const std::string later = "3b2c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
+  REQUIRE(f.check(*client, kJson, folly::toJson(withAssets(later, "bundle v2"))).isAvailable);
+  std::optional<ngn::UpdatesClient::FetchResult> result;
+  client->fetch([&](auto r) { result = std::move(r); });
+  pthread_attr_t attributes;
+  pthread_attr_init(&attributes);
+  pthread_attr_setstacksize(&attributes, kStack);
+  pthread_t thread;
+  auto answerLaunch = [](void *fixture) -> void * {
+    static_cast<Fixture *>(fixture)->answer(200, {{"content-type", "application/javascript"}}, "bundle v2");
+    return nullptr;
+  };
+  REQUIRE(pthread_create(&thread, &attributes, answerLaunch, &f) == 0);
+  pthread_join(thread, nullptr);
+  pthread_attr_destroy(&attributes);
+  REQUIRE(result);
+  CHECK(result->isNew);
+  CHECK(read(f.dir / later / ("assets/asset" + std::to_string(kAssets - 1) + ".png")) == "asset" + std::to_string(kAssets - 1));
 }
 
 TEST_CASE("a manifest whose asset key or extension is not part of a file name is refused") {
