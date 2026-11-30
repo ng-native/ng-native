@@ -272,6 +272,13 @@ export class NativePainter {
     const props = made({ type: 'props', props: { style: styleNode } });
     API.connectAnimatedNodes(styleNode, props);
     API.connectAnimatedNodeToView(props, tag);
+    // iOS's module updates its views as a value is set or an animation starts or stops, and only
+    // queues the rest (`queueFlushedOperationBlock` in `RCTNativeAnimatedTurboModule`). These
+    // values are made as they are to be, so none of them is set after: unless one is here, what
+    // the last graph drew stays until something else in the app is animated.
+    const [first] = leavesOf(values);
+    if (first) API.setAnimatedNodeValue(leaves.get(first[0])!, first[1]);
+    else API.setAnimatedNodeValue(made({ type: 'value', value: 0, offset: 0 }), 0);
     return {
       tag,
       shape,

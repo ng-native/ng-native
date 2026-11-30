@@ -225,6 +225,7 @@ export default tseslint.config(
       'packages/integration-tests/fabric-facade.test.ts',
       'packages/integration-tests/host-primitives.test.ts',
       'packages/integration-tests/layout-animation.test.ts',
+      'packages/integration-tests/native-paint-drawn.test.ts',
       'packages/integration-tests/native-props.test.ts',
       'packages/integration-tests/native-state.test.ts',
       'packages/integration-tests/web-parity.test.ts',
