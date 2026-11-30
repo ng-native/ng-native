@@ -1714,6 +1714,11 @@ function contentOf(declaration) {
   return word === 'none' || word === 'normal' ? 'none' : null;
 }
 
+function lightSide(rule) {
+  const declarations = schemeSide(rule.value.declarations, 'light');
+  return { ...rule, value: { ...rule.value, declarations } };
+}
+
 /** A rule with only its declarations that have a `light-dark()` in them, on their dark side. */
 function darkSide(rule) {
   const { declarations, importantDeclarations } = rule.value.declarations;
@@ -3861,7 +3866,7 @@ function compileCss(source, context = 'styles', options = {}) {
     }
     // light-dark(): the light rule, then a dark copy of what differs under the scheme's query,
     // ordered after every selector of this rule and before the next rule's.
-    styleVariant(schemeSide(rule, 'light'), (parts) => first + selectors.indexOf(parts), context);
+    styleVariant(lightSide(rule), (parts) => first + selectors.indexOf(parts), context);
     const before = rules.length;
     styleVariant(darkSide(rule), () => order - 0.5, context);
     for (let i = before; i < rules.length; i++) {
