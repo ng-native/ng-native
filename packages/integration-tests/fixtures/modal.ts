@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, ViewContainerRef, signal, viewChild } from '@angular/core';
 import { Image } from '../../components/src/image.ts';
 import { Text } from '../../components/src/text.ts';
 import { View } from '../../components/src/view.ts';
@@ -78,4 +78,32 @@ export class TopLevelModals {
 })
 export class ClosingModal {
   open = signal(true);
+}
+
+@Component({
+  selector: 'x-late-modal',
+  imports: [Modal, Text],
+  template: `<modal [visible]="open()"><text>late</text></modal>`,
+})
+export class LateModal {
+  open = signal(false);
+}
+
+/** Makes a component with a modal in it outside change detection, as a router outlet makes a page. */
+@Component({
+  selector: 'x-late-modal-host',
+  imports: [Text, View],
+  template: `
+    <view>
+      <text>screen</text>
+      <ng-container #outlet />
+    </view>
+  `,
+})
+export class LateModalHost {
+  private readonly outlet = viewChild.required('outlet', { read: ViewContainerRef });
+
+  add(): LateModal {
+    return this.outlet().createComponent(LateModal).instance;
+  }
 }
