@@ -7,6 +7,7 @@
 #include <folly/json.h>
 
 #include <filesystem>
+#include <fstream>
 
 using folly::dynamic;
 
@@ -87,6 +88,45 @@ TEST_CASE("merge combines JSON objects recursively and replaces anything else") 
         folly::parseJson(R"({"name":"Ada","prefs":{"theme":"dark","size":2},"age":36})"));
   CHECK(values[1] == "2");
   CHECK(values[2] == R"({"a":1})");
+}
+
+TEST_CASE("the key-value store does not write over a database file it cannot read") {
+  TempDir dir;
+  REQUIRE(ngn::KeyValueStore(dir.path.string()).set("db", {{"a", "1"}, {"b", "2"}}));
+  std::filesystem::path file;
+  for (const auto &entry : std::filesystem::directory_iterator(dir.path)) {
+    file = entry.path();
+  }
+  auto contents = [&] {
+    std::ifstream in(file);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const std::string written = contents();
+
+  SUBCASE("cut short") {
+    std::filesystem::resize_file(file, written.size() - 3);
+    const std::string cut = contents();
+    ngn::KeyValueStore store(dir.path.string());
+    CHECK_FALSE(store.set("db", {{"c", "3"}}));
+    CHECK_FALSE(store.merge("db", {{"c", "3"}}));
+    CHECK_FALSE(store.remove("db", {"a"}));
+    CHECK(contents() == cut);
+  }
+  SUBCASE("unreadable") {
+    std::filesystem::permissions(file, std::filesystem::perms::none);
+    ngn::KeyValueStore store(dir.path.string());
+    bool saved = store.set("db", {{"c", "3"}});
+    std::filesystem::permissions(file, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    CHECK_FALSE(saved);
+    // Read again once it can be.
+    CHECK(store.get("db", {"a", "b", "c"}) == std::vector<std::optional<std::string>>{"1", "2", std::nullopt});
+  }
+  SUBCASE("empty, which holds nothing to lose") {
+    std::filesystem::resize_file(file, 0);
+    ngn::KeyValueStore store(dir.path.string());
+    CHECK(store.set("db", {{"c", "3"}}));
+    CHECK(store.keys("db") == std::vector<std::string>{"c"});
+  }
 }
 
 TEST_CASE("RNCAsyncStorage (2.x) and RNAsyncStorage's legacy calls (3.x) share one database") {

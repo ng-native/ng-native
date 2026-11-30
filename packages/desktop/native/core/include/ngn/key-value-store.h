@@ -15,10 +15,12 @@ class KeyValueStore {
   explicit KeyValueStore(std::string directory);
 
   std::vector<std::optional<std::string>> get(const std::string &db, const std::vector<std::string> &keys);
-  // A null value removes its key. False when the file could not be written.
+  // A null value removes its key. False, with nothing changed, when the file could not be read or
+  // written.
   bool set(const std::string &db, const std::vector<std::pair<std::string, std::optional<std::string>>> &values);
   // Merges each value into the stored one as JSON objects, recursively; a value that is not an
-  // object, or a key with nothing stored, is set as it is.
+  // object, or a key with nothing stored, is set as it is. False, with nothing changed, when the
+  // file could not be read or written.
   bool merge(const std::string &db, const std::vector<std::pair<std::string, std::string>> &values);
   bool remove(const std::string &db, const std::vector<std::string> &keys);
   std::vector<std::string> keys(const std::string &db);
@@ -28,7 +30,7 @@ class KeyValueStore {
   static constexpr const char *kLegacy = "RCTAsyncLocalStorage";
 
  private:
-  std::map<std::string, std::string> &load(const std::string &db);
+  std::map<std::string, std::string> *load(const std::string &db);
   // Writes `values` as the database, and keeps them once written.
   bool save(const std::string &db, std::map<std::string, std::string> values);
   std::string path(const std::string &db) const;
