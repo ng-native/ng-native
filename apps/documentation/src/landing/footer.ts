@@ -34,7 +34,13 @@ import { LandingMark } from './mark.ts';
             <li><a class="hover:text-ng-red-ink" [routerLink]="links.sponsor">Sponsor</a></li>
             <li><a class="hover:text-ng-red-ink" [routerLink]="links.blog">Blog</a></li>
             <li>
-              <a class="footer-coralogix font-medium" [href]="links.coralogix">Coralogix</a>
+              <a
+                class="footer-coralogix font-medium"
+                [href]="links.coralogix"
+                target="_blank"
+                rel="noopener"
+                >Coralogix<span class="sr-only"> (opens in a new tab)</span></a
+              >
             </li>
           </ul>
         </nav>
@@ -43,7 +49,13 @@ import { LandingMark } from './mark.ts';
         <div
           class="flex flex-wrap items-center justify-between gap-3 border-t border-ink/15 pt-5 pb-7 text-[0.8125rem] text-graphite"
         >
-          <a class="flex items-center gap-2.5 hover:text-ink" [href]="links.coralogix">
+          <a
+            class="flex items-center gap-2.5 hover:text-ink"
+            [href]="links.coralogix"
+            target="_blank"
+            rel="noopener"
+            aria-label="An open-source project by Coralogix (opens in a new tab)"
+          >
             An open-source project by <cx-logo class="h-[1.125rem]" />
           </a>
           <span>© {{ year }} Coralogix</span>

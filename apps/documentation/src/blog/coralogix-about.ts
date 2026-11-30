@@ -29,8 +29,8 @@ import { CoralogixLogo } from '../landing/coralogix-logo.ts';
           </li>
         }
       </ul>
-      <a class="blog-about-link" [href]="links.coralogixRum">
-        Explore Coralogix for mobile
+      <a class="blog-about-link" [href]="links.coralogixRum" target="_blank" rel="noopener">
+        Explore Coralogix for mobile<span class="sr-only"> (opens in a new tab)</span>
         <svg class="size-3.5" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M5 11 11 5M6 5h5v5" />
         </svg>

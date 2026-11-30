@@ -8,12 +8,30 @@ summary: Report crashes, slow screens and sessions to Coralogix, named after you
 See how your app behaves on real devices: the crashes, slow screens and failed requests your users
 hit, and the session around each one. Angular Native renders through React Native's core, so apps
 report to Coralogix's Real User Monitoring through its React Native SDK, on iOS and Android:
-[coralogix.com/platform/rum](https://coralogix.com/platform/rum/?utm_source=ng-native&utm_medium=referral&utm_campaign=ng-native).
+<a target="_blank" rel="noopener"
+aria-label="coralogix.com/platform/rum (opens in a new tab)"
+href="https://coralogix.com/platform/rum/?utm_source=ng-native&amp;utm_medium=referral&amp;utm_campaign=ng-native">coralogix.com/platform/rum</a>.
 
 - **Crashes and errors**, native and JavaScript, with the steps that led to them.
 - **Mobile vitals**: cold and warm starts, slow and frozen frames, memory and CPU.
 - **Network requests**, linked to your backend's traces through a `traceparent` header.
 - **Session Replay**, with every piece of text masked by default.
+
+<div class="cx-banner">
+<img class="cx-banner-logo" src="/brand/coralogix-light.svg" alt="Coralogix"
+width="1018" height="221">
+<span class="cx-banner-text">
+<strong class="cx-banner-title">Try Coralogix free for 14 days</strong>
+Every feature, with no credit card required.
+</span>
+<a
+class="cx-banner-link" target="_blank" rel="noopener"
+aria-label="Start free trial (opens in a new tab)"
+href="https://coralogix.com/freetrialsignup/?utm_source=ng-native&amp;utm_medium=referral&amp;utm_campaign=ng-native">
+Start free trial
+<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5" /></svg>
+</a>
+</div>
 
 ## Install the SDK
 
@@ -67,7 +85,9 @@ AppRegistry.registerRunnable('main', ({ rootTag }) => {
 On iOS the SDK reports every request the app makes. On Android it reports `fetch` calls, but not
 `HttpClient` from `provideNativeHttpClient()`, which sends over `XMLHttpRequest`, unless the app
 applies the SDK's optional Gradle plugin; its
-[README](https://www.npmjs.com/package/@coralogix/react-native-plugin) covers adding it.
+<a target="_blank" rel="noopener"
+aria-label="README (opens in a new tab)"
+href="https://www.npmjs.com/package/@coralogix/react-native-plugin">README</a> covers adding it.
 
 ## Name screens after routes
 
@@ -160,5 +180,7 @@ from a staging build show nothing sensitive, then relax them.
 
 The SDK's reference covers sampling, ignoring errors and URLs, custom spans and timing
 measurements:
-[@coralogix/react-native-plugin](https://www.npmjs.com/package/@coralogix/react-native-plugin).
+<a target="_blank" rel="noopener"
+aria-label="@coralogix/react-native-plugin (opens in a new tab)"
+href="https://www.npmjs.com/package/@coralogix/react-native-plugin">@coralogix/react-native-plugin</a>.
 [Deployment](/guide/deployment) covers the release builds you will be monitoring.

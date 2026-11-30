@@ -185,6 +185,9 @@ import { DocsTheme } from './theme.ts';
             <a
               class="mb-2 flex items-center gap-2 transition-colors hover:text-fg"
               [href]="coralogix"
+              target="_blank"
+              rel="noopener"
+              aria-label="An open-source project by Coralogix (opens in a new tab)"
             >
               An open-source project by <cx-logo class="h-4" />
             </a>

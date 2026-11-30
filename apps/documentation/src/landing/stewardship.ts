@@ -27,7 +27,7 @@ import { LandingReveal } from './reveal.ts';
               it. Everything happens in the open: in the issues, the discussions and every release.
             </p>
             <div class="mt-7 flex flex-wrap items-center gap-x-7 gap-y-4">
-              <a class="steward-star" [href]="links.github">
+              <a class="steward-star" [href]="links.github" target="_blank" rel="noopener">
                 <svg class="size-[15px]" viewBox="0 0 16 16" aria-hidden="true">
                   <path fill="currentColor" [attr.d]="githubMark" />
                 </svg>
@@ -39,21 +39,31 @@ import { LandingReveal } from './reveal.ts';
                       d="M8 .8l2.2 4.6 5 .6-3.7 3.5.9 5L8 12.1 3.6 14.5l.9-5L.8 6l5-.6z"
                     />
                   </svg>
-                  {{ community.stars }}<span class="sr-only"> stars</span>
-                </span>
-              </a>
-              <a class="steward-quiet" [href]="links.discussions">
+                  {{ community.stars }}<span class="sr-only"> stars</span> </span
+                ><span class="sr-only"> (opens in a new tab)</span></a
+              >
+              <a class="steward-quiet" [href]="links.discussions" target="_blank" rel="noopener">
                 Discussions
                 <svg class="size-3" viewBox="0 0 16 16" aria-hidden="true">
-                  <path [attr.d]="outArrow" fill="none" stroke="currentColor" stroke-width="1.6" />
-                </svg>
-              </a>
-              <a class="steward-quiet" [href]="links.releases">
+                  <path
+                    [attr.d]="outArrow"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                  /></svg
+                ><span class="sr-only"> (opens in a new tab)</span></a
+              >
+              <a class="steward-quiet" [href]="links.releases" target="_blank" rel="noopener">
                 Releases
                 <svg class="size-3" viewBox="0 0 16 16" aria-hidden="true">
-                  <path [attr.d]="outArrow" fill="none" stroke="currentColor" stroke-width="1.6" />
-                </svg>
-              </a>
+                  <path
+                    [attr.d]="outArrow"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                  /></svg
+                ><span class="sr-only"> (opens in a new tab)</span></a
+              >
             </div>
           </div>
         </div>
@@ -61,7 +71,12 @@ import { LandingReveal } from './reveal.ts';
         <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           @for (person of maintainers; track person.github; let i = $index) {
             <li landingReveal [style.--i]="i">
-              <a class="steward-card" [href]="'https://github.com/' + person.github">
+              <a
+                class="steward-card"
+                [href]="'https://github.com/' + person.github"
+                target="_blank"
+                rel="noopener"
+              >
                 <img
                   class="steward-avatar"
                   [src]="avatar(person.github)"
@@ -88,13 +103,13 @@ import { LandingReveal } from './reveal.ts';
                       stroke="currentColor"
                       stroke-width="1.6"
                     />
-                  </svg>
-                </span>
-              </a>
+                  </svg> </span
+                ><span class="sr-only"> (opens in a new tab)</span></a
+              >
             </li>
           }
           <li landingReveal [style.--i]="maintainers.length">
-            <a class="steward-card" [href]="links.contributors">
+            <a class="steward-card" [href]="links.contributors" target="_blank" rel="noopener">
               <span class="flex h-14 items-center pl-2.5" aria-hidden="true">
                 @for (handle of community.avatars; track handle) {
                   <img
@@ -120,29 +135,25 @@ import { LandingReveal } from './reveal.ts';
                 All contributors
                 <svg class="steward-arrow size-[13px]" viewBox="0 0 16 16" aria-hidden="true">
                   <path [attr.d]="outArrow" fill="none" stroke="currentColor" stroke-width="1.6" />
-                </svg>
-              </span>
-            </a>
+                </svg> </span
+              ><span class="sr-only"> (opens in a new tab)</span></a
+            >
           </li>
         </ul>
 
         <!-- The one product mention, framed as useful to the reader. -->
-        <div class="steward-banner" landingReveal>
+        <div class="cx-banner" landingReveal>
           <cx-logo class="h-[22px]" tone="light" />
-          <span class="hidden w-px self-stretch bg-[#f4f4f5]/12 sm:block" aria-hidden="true"></span>
-          <p class="min-w-0 flex-[1_1_26rem] text-[0.9375rem] leading-[1.6] text-[#f4f4f5]/70">
-            <strong class="mb-0.5 block text-base font-semibold text-[#f4f4f5]"
-              >Shipping an Angular Native app?</strong
-            >
+          <p class="cx-banner-text">
+            <strong class="cx-banner-title">Shipping an Angular Native app?</strong>
             See crashes, slow screens and real user sessions next to your backend's logs and traces,
             with Coralogix.
           </p>
-          <a class="steward-explore" [href]="links.coralogixRum">
+          <a class="cx-banner-link" [href]="links.coralogixRum" target="_blank" rel="noopener">
             Explore Coralogix
-            <svg class="size-3.5" viewBox="0 0 16 16" aria-hidden="true">
-              <path [attr.d]="outArrow" fill="none" stroke="currentColor" stroke-width="1.6" />
-            </svg>
-          </a>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path [attr.d]="outArrow" /></svg
+            ><span class="sr-only"> (opens in a new tab)</span></a
+          >
         </div>
       </div>
     </section>
@@ -250,34 +261,6 @@ import { LandingReveal } from './reveal.ts';
     }
     .steward-card:hover .steward-arrow {
       opacity: 1;
-    }
-    .steward-banner {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 1rem 1.5rem;
-      padding: 1.375rem 1.75rem;
-      border-radius: 0.75rem;
-      border: 1px solid rgb(62 207 142 / 0.18);
-      background:
-        radial-gradient(80% 220% at 100% 0%, rgb(19 233 137 / 0.12), rgb(19 233 137 / 0) 60%),
-        #111113;
-    }
-    .steward-explore {
-      flex: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.625rem 1rem;
-      border-radius: 0.5rem;
-      border: 1px solid rgb(62 207 142 / 0.45);
-      color: #3ecf8e;
-      font-size: 0.9375rem;
-      font-weight: 600;
-      transition: background-color 150ms;
-    }
-    .steward-explore:hover {
-      background: rgb(62 207 142 / 0.1);
     }
     .steward :focus-visible {
       outline-color: #f4f4f5;

@@ -343,62 +343,94 @@
   text-decoration-color: var(--brand);
 }
 
-/* A link to another page drawn as a card, with Coralogix's mark: Deployment's pointer to Monitoring. */
-.prose a.doc-link-card {
+/*
+ * Coralogix's banner: the logo, a title and a line of text, and a link. The home page, Monitoring
+ * and Deployment share it. Dark in both themes. The link's selector outranks `.prose a`.
+ */
+.cx-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.875rem;
-  margin: 1.25rem 0 0.5rem;
-  padding: 1rem 1.125rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.5rem;
-  font-weight: 400;
-  text-decoration: none;
-  transition: border-color 150ms;
+  gap: 1rem 1.5rem;
+  padding: 1.375rem 1.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(62 207 142 / 0.18);
+  background:
+    radial-gradient(80% 220% at 100% 0%, rgb(19 233 137 / 0.12), rgb(19 233 137 / 0) 60%), #111113;
 }
 
-.prose a.doc-link-card:hover {
-  color: var(--fg-primary);
-  border-color: var(--border-strong);
-}
-
-.doc-link-card-dot {
+.cx-banner-logo {
   flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 50%;
-  background: radial-gradient(circle, #13e989 0 72%, #86ffc9 72%);
+  width: auto;
+  height: 22px;
 }
 
-.doc-link-card-body {
-  flex: 1;
+.cx-banner-text {
+  flex: 1 1 26rem;
   min-width: 0;
+  padding-left: 1.5rem;
+  border-left: 1px solid rgb(244 244 245 / 0.12);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: rgb(244 244 245 / 0.7);
 }
 
-.doc-link-card-title {
+.prose > div > * + .cx-banner {
+  margin-top: 1.5rem;
+}
+
+/* The docs' column is narrower than the home page, and still fits the banner on one row. */
+.prose .cx-banner-text {
+  flex-basis: 14rem;
+}
+
+.cx-banner .cx-banner-title {
   display: block;
+  margin-bottom: 0.125rem;
+  font-size: 1rem;
   font-weight: 600;
-  color: var(--fg-primary);
-  line-height: 1.4;
-}
-
-.doc-link-card-text {
-  display: block;
-  margin-top: 0.125rem;
-  font-size: 0.875rem;
   line-height: 1.5;
-  color: var(--fg-tertiary);
+  color: #f4f4f5;
 }
 
-.doc-link-card-cta {
+.cx-banner a.cx-banner-link {
   flex: none;
-  font-size: 0.875rem;
-  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(62 207 142 / 0.45);
+  color: #3ecf8e;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.6;
+  text-decoration: none;
+  transition: background-color 150ms;
+}
+
+.cx-banner a.cx-banner-link:hover {
+  background: rgb(62 207 142 / 0.1);
+}
+
+.cx-banner-link svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cx-banner :focus-visible {
+  outline-color: #f4f4f5;
 }
 
 @media (width < 40rem) {
-  .doc-link-card-cta {
-    display: none;
+  .cx-banner-text {
+    padding-left: 0;
+    border-left: 0;
   }
 }
 

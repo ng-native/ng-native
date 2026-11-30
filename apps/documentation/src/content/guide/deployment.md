@@ -143,16 +143,20 @@ For screenshots, review information and first submissions, see Expo's guides:
 Once the app is in people's hands, report crashes and slow screens so you see problems before your
 reviews do. Angular Native apps report to Coralogix through its React Native SDK.
 
-<a class="doc-link-card" href="/guide/monitoring">
-<span class="doc-link-card-dot" aria-hidden="true"></span>
-<span class="doc-link-card-body">
-<span class="doc-link-card-title">Monitoring with Coralogix</span>
-<span class="doc-link-card-text">
+<div class="cx-banner">
+<img class="cx-banner-logo" src="/brand/coralogix-light.svg" alt="Coralogix"
+width="1018" height="221">
+<span class="cx-banner-text">
+<strong class="cx-banner-title">Monitoring with Coralogix</strong>
 Install the SDK, name screens after routes and report Angular's errors.
 </span>
-</span>
-<span class="doc-link-card-cta">Read the guide →</span>
+<a
+class="cx-banner-link"
+href="/guide/monitoring">
+Read the guide
+<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M9 4.5 12.5 8 9 11.5" /></svg>
 </a>
+</div>
 
 ## macOS
 

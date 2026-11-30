@@ -74,8 +74,10 @@ If you've built something with Angular Native, I'd love to see it. Star the repo
 discussions, or pick up a good first issue.
 
 <div class="blog-actions">
-  <a class="landing-button" data-kind="primary" href="https://github.com/ng-native/ng-native"
-    >Star on GitHub</a>
-  <a class="landing-button" data-kind="secondary"
-    href="https://github.com/ng-native/ng-native/discussions">Join the discussions</a>
+<a class="landing-button" data-kind="primary" target="_blank" rel="noopener"
+aria-label="Star on GitHub (opens in a new tab)"
+href="https://github.com/coralogix/ng-native">Star on GitHub</a>
+<a class="landing-button" data-kind="secondary" target="_blank" rel="noopener"
+aria-label="Join the discussions (opens in a new tab)"
+href="https://github.com/coralogix/ng-native/discussions">Join the discussions</a>
 </div>

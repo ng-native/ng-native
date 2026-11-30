@@ -143,7 +143,9 @@ import { BLOG_POSTS, postDate, type BlogPost } from './posts.ts';
                 </svg>
                 RSS feed
               </a>
-              <a class="blog-follow-link" [href]="links.releases">GitHub releases</a>
+              <a class="blog-follow-link" [href]="links.releases" target="_blank" rel="noopener"
+                >GitHub releases<span class="sr-only"> (opens in a new tab)</span></a
+              >
             </div>
           </div>
         </div>
