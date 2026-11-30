@@ -502,8 +502,12 @@ TEST_CASE("Keyboard Shortcuts is a window over the app's, listing each group's k
     }
     CHECK(at("Save <now>") < at("<Control>s"));
     CHECK(at("File & Edit") < at("Notes"));
+    // Closed before its parent goes: a dialog left showing keeps the parent's window on the
+    // screen, and that window takes the keys the tests after this one play.
+    ngn::gtk::adwFunction<void (*)(GtkWidget *)>("adw_dialog_force_close")(window);
     g_object_unref(window);
     gtk_window_destroy(GTK_WINDOW(parent));
+    settle();
     return;
   }
   CHECK(std::string(G_OBJECT_TYPE_NAME(window)) == "GtkShortcutsWindow");
