@@ -116,8 +116,10 @@ TEST_CASE("a scroll view's props carry the scroll bar properties, and are still 
   auto props = descriptor.cloneProps(
       parserContext,
       nullptr,
-      RawProps(folly::dynamic::object("scrollbarWidth", "thin")("scrollbarGutter", "stable")("scrollEnabled", false)));
+      RawProps(folly::dynamic::object("scrollbarWidth", "thin")("scrollbarGutter", "stable")("scrollbarsHidden", true)(
+          "scrollEnabled", false)));
   CHECK(ngn::desktopProps(*props).scrollbarWidth == ngn::ScrollbarWidth::Thin);
+  CHECK(ngn::desktopProps(*props).scrollbarsHidden);
   CHECK(ngn::desktopProps(*props).scrollbarGutter == ngn::ScrollbarGutter::Stable);
   CHECK_FALSE(static_cast<const ScrollViewProps &>(*props).scrollEnabled);
 
@@ -126,7 +128,7 @@ TEST_CASE("a scroll view's props carry the scroll bar properties, and are still 
   CHECK(ngn::desktopProps(*none).scrollbarGutter == ngn::ScrollbarGutter::Stable);
 
   auto reset = descriptor.cloneProps(
-      parserContext, none, RawProps(folly::dynamic::object("scrollbarWidth", nullptr)("scrollbarGutter", "auto")));
+      parserContext, none, RawProps(folly::dynamic::object("scrollbarWidth", nullptr)("scrollbarGutter", "auto")("scrollbarsHidden", false)));
   CHECK(ngn::desktopProps(*reset) == ngn::DesktopProps{});
   CHECK(descriptor.getComponentName() == std::string("ScrollView"));
 }

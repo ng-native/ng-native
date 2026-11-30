@@ -410,6 +410,19 @@ TEST_CASE("a scroll view's gutter follows the desktop switching scroll bars, and
   CHECK_FALSE(gtk_widget_has_css_class(box->scrolled, "ngn-thin-scrollbars"));
   CHECK(ngn::ScrollerGutters::shared().get(2).right == doctest::Approx(regular));
 
+  // scrollbar-color: transparent transparent leaves the bar and its gutter, undrawn; auto draws it
+  // again.
+  ngn::DesktopProps hidden;
+  hidden.scrollbarsHidden = true;
+  views.backend->updateDesktopProps(MountedViews::kSurface, 2, hidden);
+  settleScrollers(views, box);
+  GtkWidget *bar = gtk_scrolled_window_get_vscrollbar(GTK_SCROLLED_WINDOW(box->scrolled));
+  CHECK(gtk_widget_get_opacity(bar) == doctest::Approx(0));
+  CHECK(ngn::ScrollerGutters::shared().get(2).right == doctest::Approx(regular));
+  views.backend->updateDesktopProps(MountedViews::kSurface, 2, ngn::DesktopProps{});
+  settleScrollers(views, box);
+  CHECK(gtk_widget_get_opacity(bar) == doctest::Approx(1));
+
   // Overlay again: no gutter.
   g_object_set(settings, "gtk-overlay-scrolling", TRUE, nullptr);
   views.settle();

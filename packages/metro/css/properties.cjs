@@ -2112,6 +2112,7 @@ const TRANSLATORS = new Map([
   ['cursor', cursor],
   ['scrollbar-width', scrollbarWidth],
   ['scrollbar-gutter', scrollbarGutter],
+  ['scrollbar-color', scrollbarColor],
   ['corner-shape', cornerShape],
   ['font-weight', fontWeight],
 ]);
@@ -2196,6 +2197,24 @@ function scrollbarWidth(property, value, out) {
   out.scrollbarWidth = word;
   out.showsVerticalScrollIndicator = word !== 'none';
   out.showsHorizontalScrollIndicator = word !== 'none';
+}
+
+/**
+ * `scrollbar-color`, for a desktop host: `auto` draws the system's scroll bar, and
+ * `transparent transparent` keeps it and its strip but draws neither, which is how a page shows a
+ * scroll bar on hover without its content moving. The system colours a scroll bar, so no other
+ * colour is taken.
+ */
+function scrollbarColor(property, value, out) {
+  const words = Array.isArray(value) ? value : [value];
+  const hidden = words.length === 2 && words.every((word) => word === 'transparent');
+  if (!hidden && !(words.length === 1 && words[0] === 'auto')) {
+    throw new CssUnsupported(
+      `${property} takes auto, or transparent transparent to hide a scroll bar and keep its room. The system colours a scroll bar.`,
+    );
+  }
+  // Not `scrollbarColor`: a prop named as a colour is read as one on its way to native.
+  out.scrollbarsHidden = hidden;
 }
 
 /**

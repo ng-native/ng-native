@@ -46,6 +46,7 @@ DesktopProps parseDesktopProps(const PropsParserContext &context, const DesktopP
       .scrollbarWidth = convertRawProp(context, rawProps, "scrollbarWidth", source.scrollbarWidth, ScrollbarWidth::Auto),
       .scrollbarGutter =
           convertRawProp(context, rawProps, "scrollbarGutter", source.scrollbarGutter, ScrollbarGutter::Auto),
+      .scrollbarsHidden = convertRawProp(context, rawProps, "scrollbarsHidden", source.scrollbarsHidden, false),
       .onDoubleClick = convertRawProp(context, rawProps, "onDoubleClick", source.onDoubleClick, false),
       .onContextMenu = convertRawProp(context, rawProps, "onContextMenu", source.onContextMenu, false),
       .onWheel = convertRawProp(context, rawProps, "onWheel", source.onWheel, false),

@@ -56,6 +56,8 @@ struct DesktopProps {
   // ScrollView only.
   ScrollbarWidth scrollbarWidth{ScrollbarWidth::Auto};
   ScrollbarGutter scrollbarGutter{ScrollbarGutter::Auto};
+  // CSS's `scrollbar-color: transparent transparent`: the scroll bars keep their place, undrawn.
+  bool scrollbarsHidden{false};
   // Whether a binding listens for the element event, which is then sent to the view.
   bool onDoubleClick{false};
   bool onContextMenu{false};

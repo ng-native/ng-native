@@ -371,6 +371,11 @@ void updateScrollers(ViewData &view) {
     }
     remeasureAfterFrames(box);
   }
+  // `scrollbar-color: transparent transparent`: the scroll bars stay, with a classic one's strip,
+  // undrawn.
+  double opacity = view.desktop.scrollbarsHidden ? 0 : 1;
+  gtk_widget_set_opacity(gtk_scrolled_window_get_vscrollbar(GTK_SCROLLED_WINDOW(box->scrolled)), opacity);
+  gtk_widget_set_opacity(gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(box->scrolled)), opacity);
   auto style = scrollerStyle(box->scrolled);
   auto gutter = scrollerGutter(style, style == ScrollerStyle::Legacy ? classicScrollerWidth(box->scrolled) : 0, visibility);
   // Recorded only once there is a state to update, so a gutter is never recorded that no layout
