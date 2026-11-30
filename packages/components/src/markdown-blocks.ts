@@ -380,7 +380,8 @@ export function blockKey(block: MarkdownBlock): number {
  * `next`, with every part of it that equals the same part of `previous` replaced by that part, so
  * a block that did not change is the object drawn already and is not drawn again. The two are
  * matched from each end, so a block added or removed in the middle leaves those either side of it
- * kept; what is left between is matched by position.
+ * kept; what is left between is matched by position. Only that last match keeps a part that
+ * changed, so no part of `previous` is matched with two of `next` and no two blocks share a key.
  */
 export function shareBlocks(
   previous: readonly MarkdownBlock[] | undefined,
@@ -401,26 +402,31 @@ function shareArray(previous: readonly unknown[], next: readonly unknown[]): rea
   const out = next.slice();
   // Each pair is compared once: the passes below meet at the same position, and comparing a
   // changed block again in each of them made a nested one cost three times as much a level.
-  const compared = new Set<number>();
+  const compared = new Map<number, unknown>();
   const shareAt = (was: number, at: number): unknown => {
-    if (was === at) {
-      if (compared.has(at)) return out[at];
-      compared.add(at);
-    }
-    return (out[at] = share(previous[was], out[at]));
+    if (was !== at) return share(previous[was], next[at]);
+    if (!compared.has(at)) compared.set(at, share(previous[at], next[at]));
+    return compared.get(at);
+  };
+  const keepAt = (was: number, at: number): boolean => {
+    const kept = shareAt(was, at);
+    if (kept !== previous[was]) return false;
+    out[at] = kept;
+    return true;
   };
   let start = 0;
-  while (start < out.length && start < previous.length) {
-    if (shareAt(start, start) !== previous[start]) break;
-    start++;
-  }
+  while (start < out.length && start < previous.length && keepAt(start, start)) start++;
   let end = 0;
-  while (end < out.length - start && end < previous.length - start) {
-    const was = previous.length - 1 - end;
-    if (shareAt(was, out.length - 1 - end) !== previous[was]) break;
+  while (
+    end < out.length - start &&
+    end < previous.length - start &&
+    keepAt(previous.length - 1 - end, out.length - 1 - end)
+  ) {
     end++;
   }
-  for (let i = start; i < out.length - end && i < previous.length - end; i++) shareAt(i, i);
+  for (let i = start; i < out.length - end && i < previous.length - end; i++) {
+    out[i] = shareAt(i, i);
+  }
   const same = out.length === previous.length && out.every((one, i) => one === previous[i]);
   return same ? previous : out;
 }

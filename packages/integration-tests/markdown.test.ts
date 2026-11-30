@@ -684,6 +684,18 @@ describe('a block that did not change', () => {
     assert.equal(blocks()[1]!.reactTag, first!.reactTag, 'First is the same view, moved');
     assert.equal(blocks()[2]!.reactTag, second!.reactTag, 'Second is the same view, moved');
   });
+
+  it('keeps its native view when the block before it, which replaced another, is removed', async () => {
+    const image = (name: string) => `![${name}](https://example.com/${name}.png)`;
+    const { blocks, app, screen } = await show(image('x'));
+    screen.source.set(`${image('a')}\n\n${image('b')}`);
+    await app.detectChanges();
+    const b = blocks()[1]!;
+    screen.source.set(image('b'));
+    await app.detectChanges();
+    assert.equal(blocks().length, 1);
+    assert.equal(blocks()[0]!.reactTag, b.reactTag, 'b is the same view');
+  });
 });
 
 describe('streaming', () => {
@@ -707,6 +719,22 @@ describe('streaming', () => {
   const texts = (nodes: FakeFabricNode[]) => nodes.map((node) => textOf(node));
   const json = (tokens: readonly Token[]) => JSON.parse(JSON.stringify(tokens)) as unknown;
   const blocksOf = (tokens: readonly Token[]) => tokens.filter((one) => one.type !== 'space');
+
+  it('gives a paragraph that grew and the one started after it keys of their own', async () => {
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void warned.push(args.map(String).join(' '));
+    try {
+      const { blocks } = await stream('Hello', ' world.\n\nSecond', ' para.\n\nThird');
+      assert.deepEqual(texts(blocks()), ['Hello world.', 'Second para.', 'Third']);
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepEqual(
+      warned.filter((one) => one.includes('NG0955')),
+      [],
+    );
+  });
 
   it('holds back an unclosed code span until it closes', async () => {
     const { blocks, feed } = await stream('Run ', '`cx5');
