@@ -69,6 +69,37 @@ foreach(dir ${rn_dirs})
 endforeach()
 add_library(yoga ALIAS yogacore)
 
+# PointerHoverTracker::getLatestNode answers a raw pointer to the newest clone of a hovered node
+# and lets go of the shared_ptr it came from. Only the tree's current revision then owns the node,
+# so a commit from another thread frees it while its leave event is still being dispatched, and
+# the read of its props crashes (#2020). The build compiles a copy that keeps those clones until
+# the tracker's next event; the patterns must match, or the build stops.
+set(_pht_dir ${REACT_COMMON_DIR}/react/renderer/uimanager)
+file(READ ${_pht_dir}/PointerHoverTracker.cpp _pht)
+set(_pht_using "using EventPath = PointerHoverTracker::EventPath;")
+set(_pht_latest "auto newestTarget = uiManager.getNewestCloneOfShadowNode(node);\n    return newestTarget.get();")
+set(_pht_old "void PointerHoverTracker::markAsOld() {")
+foreach(_pht_from IN ITEMS "${_pht_using}" "${_pht_latest}" "${_pht_old}")
+  string(FIND "${_pht}" "${_pht_from}" _pht_at)
+  if(_pht_at EQUAL -1)
+    message(FATAL_ERROR "PointerHoverTracker.cpp no longer reads as cmake/react-native.cmake expects: ${_pht_from}")
+  endif()
+endforeach()
+# Pointer events are processed on the JavaScript thread, one at a time: the clones of one event are
+# done with by the time the next marks its tracker old.
+string(REPLACE "${_pht_using}"
+    "${_pht_using}\n\nstatic thread_local std::vector<std::shared_ptr<const ShadowNode>> ngnLatestNodes;" _pht "${_pht}")
+string(REPLACE "${_pht_latest}"
+    "auto newestTarget = uiManager.getNewestCloneOfShadowNode(node);\n    if (newestTarget != nullptr) {\n      ngnLatestNodes.push_back(newestTarget);\n    }\n    return newestTarget.get();" _pht "${_pht}")
+string(REPLACE "${_pht_old}" "${_pht_old}\n  ngnLatestNodes.clear();" _pht "${_pht}")
+file(WRITE ${CMAKE_BINARY_DIR}/generated/PointerHoverTracker.cpp.in "${_pht}")
+configure_file(${CMAKE_BINARY_DIR}/generated/PointerHoverTracker.cpp.in ${CMAKE_BINARY_DIR}/generated/PointerHoverTracker.cpp COPYONLY)
+get_target_property(_phts react_renderer_uimanager SOURCES)
+list(FILTER _phts EXCLUDE REGEX "/uimanager/PointerHoverTracker.cpp$")
+list(APPEND _phts ${CMAKE_BINARY_DIR}/generated/PointerHoverTracker.cpp)
+set_target_properties(react_renderer_uimanager PROPERTIES SOURCES "${_phts}")
+target_include_directories(react_renderer_uimanager PRIVATE ${_pht_dir})
+
 # The core implements TextLayoutManager (src/text-layout-manager.cpp) over a backend's
 # TextMeasurer, so React Native's stub leaves the build and its header stays.
 get_target_property(_tlm react_renderer_textlayoutmanager SOURCES)
