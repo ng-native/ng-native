@@ -280,6 +280,7 @@ export async function presentedCommands(router: Router, path: string): Promise<u
   // Parsed, so the routes are matched against decoded segments and the escapes are written once.
   const parsed = primarySegments(router, path);
   const segments = parsed.map((segment) => segment.path);
+  dropCopiesOfReset(router);
   const config = router.config;
   const chain = await chainTo(config, segments);
   // Routes reset while lazy children loaded: the copy is made from the routes the router has.
@@ -296,14 +297,14 @@ export async function presentedCommands(router: Router, path: string): Promise<u
     // The router matches the copies in their order, so they keep the one their routes have in the
     // tab, not the one their pages were presented in: `library/:id` presented before `library/new`
     // would take `/library/new` too. All of them come before the route that makes a missing one.
-    precedence.set(copy, order);
     const after = router.config.findIndex((route) => {
-      const other = precedence.get(route);
+      const other = orderOf(route);
       return route.outlet === PRESENTED && other !== undefined && comesBefore(order, other);
     });
     const at = after === -1 ? router.config.findIndex(makesCopies) : after;
-    if (at === -1) router.config.push(copy);
-    else router.config.splice(at, 0, copy);
+    const placed: Copy = { ...copy, [ORDER]: order };
+    if (at === -1) router.config.push(placed);
+    else router.config.splice(at, 0, placed);
   }
   return [{ outlets: { [PRESENTED]: parsed.flatMap(segmentCommands) } }];
 }
@@ -343,11 +344,14 @@ function makesCopies(route: Route): boolean {
  * the app's own `navigateByUrl` or `navigate`. The router matches every one of them, so a route
  * kept last in the outlet makes the copy, and only when no copy took the url.
  *
- * Put back as each navigation starts, since `resetConfig` gives the router routes without it.
+ * Put back as each navigation starts, since `resetConfig` gives the router routes without it. The
+ * copies a reset kept are taken out then, as they were made from routes the router may no longer
+ * have, and each page is copied again the next time it is presented.
  */
 export function copyPresentedPages(): void {
   const router = inject(Router);
   const keep = () => {
+    dropCopiesOfReset(router);
     if (router.config.some(makesCopies)) return;
     // Children, so routes read back from the router pass `resetConfig`'s checks. It has no page.
     router.config.push({ path: '**', outlet: PRESENTED, canMatch: [copyThenMatch], children: [] });
@@ -360,8 +364,25 @@ export function copyPresentedPages(): void {
   inject(DestroyRef).onDestroy(() => events.unsubscribe());
 }
 
-/** Where each copy's routes sit in the tab: see `orderIn`. */
-const precedence = new WeakMap<Route, readonly number[]>();
+const ORDER = Symbol('order in the tab');
+
+/** A page's copy in the presented outlet. */
+type Copy = Route & { readonly [ORDER]: readonly number[] };
+
+function orderOf(route: Route): readonly number[] | undefined {
+  return (route as Partial<Copy>)[ORDER];
+}
+
+const copiedInto = new WeakMap<Router, Routes>();
+
+function dropCopiesOfReset(router: Router): void {
+  const config = router.config;
+  if (copiedInto.get(router) === config) return;
+  copiedInto.set(router, config);
+  for (let at = config.length - 1; at >= 0; at--) {
+    if (orderOf(config[at]!)) config.splice(at, 1);
+  }
+}
 
 /**
  * The index of each route of `chain` among its siblings, from the root: the order the router tries

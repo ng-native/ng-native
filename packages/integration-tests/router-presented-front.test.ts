@@ -104,6 +104,77 @@ describe('a page of another tab presented after the routes are reset', () => {
     await settle();
     assert.equal(router.url, '/home(presented:library/8)');
   });
+
+  /** The app's routes with `library` as the Library tab's route, or without that tab. */
+  const tabs = (library?: Route): Routes => [
+    {
+      path: '',
+      component: mod['Bar'] as Type<unknown>,
+      children: [
+        { path: '', pathMatch: 'full', redirectTo: 'home' },
+        { path: 'home', component: mod['Home'] as Type<unknown> },
+        ...(library ? [library] : []),
+      ],
+    },
+  ];
+
+  /** Present `/library/7` and dismiss it, which leaves its copy in the routes. */
+  async function presentedOnce() {
+    const app = await boot();
+    await app.navigation.present('/library/7', { as: 'formSheet' });
+    await settle();
+    app.navigation.back();
+    await settle();
+    await settle();
+    assert.equal(app.router.url, '/home');
+    return app;
+  }
+
+  it('is the page its url names when the routes read back from the router are reset', async () => {
+    const { router, navigation } = await presentedOnce();
+    router.resetConfig([...router.config]);
+
+    await navigation.present('/library/8', { as: 'formSheet' });
+    await settle();
+    assert.equal(router.url, '/home(presented:library/8)');
+    assert.ok(screen.queryByText('album'), 'the album, not an empty sheet');
+    navigation.back();
+    await settle();
+    await settle();
+
+    await navigation.present('/library/new', { as: 'formSheet' });
+    await settle();
+    assert.equal(router.url, '/home(presented:library/new)');
+    assert.ok(screen.queryByText('new album'), 'the page of library/new');
+    assert.equal(screen.queryByText('album'), null, 'not the album with id "new"');
+  });
+
+  it('runs the routes the tab was given in the reset, not those it had', async () => {
+    const { router, navigation } = await presentedOnce();
+    const library: Route = {
+      path: 'library',
+      component: mod['TabStack'] as Type<unknown>,
+      children: [{ path: ':id', component: mod['Detail'] as Type<unknown> }],
+    };
+    router.resetConfig([...tabs(library), ...router.config.slice(1)]);
+
+    await navigation.present('/library/8', { as: 'formSheet' });
+    await settle();
+    assert.equal(router.url, '/home(presented:library/8)');
+    assert.ok(screen.queryByText('detail'), 'the page the tab has now');
+    assert.equal(screen.queryByText('album'), null, 'not the one it had');
+  });
+
+  it('is not presented once the reset took its route away', async () => {
+    const { router } = await presentedOnce();
+    router.resetConfig([...tabs(), ...router.config.slice(1)]);
+
+    await assert.rejects(
+      router.navigateByUrl('/home(presented:library/7)'),
+      /NG04002: Cannot match any routes\. URL Segment: 'library\/7'/,
+    );
+    assert.equal(router.url, '/home');
+  });
 });
 
 describe('a page of another tab presented while the routes are reset', () => {

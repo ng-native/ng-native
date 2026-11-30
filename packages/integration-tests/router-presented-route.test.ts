@@ -153,7 +153,7 @@ describe('the route a presented page gets at the root', () => {
     ]);
     const bar = router.config.at(-1) as Route;
     assert.deepEqual(
-      { ...bar, children: undefined },
+      { ...Object.fromEntries(Object.entries(bar)), children: undefined },
       {
         path: 'invoices/:id',
         pathMatch: undefined,
