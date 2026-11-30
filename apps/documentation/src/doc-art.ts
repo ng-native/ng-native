@@ -16,12 +16,19 @@ export const DOC_ART = [
   'lists',
   'text',
   'image',
+  'markdown',
   'activity-indicator',
   'input',
   'switch',
   'pressable',
+  'native-button',
   'gestures',
+  'interaction-tracking',
   'modal',
+  'menus',
+  'sidebar',
+  'visual-effect',
+  'drag-and-drop',
   'animation',
 ] as const;
 
@@ -76,6 +83,14 @@ export type DocArtName = (typeof DOC_ART)[number];
           <path d="M14 45l11-12 8 8 6-6 11 10" class="ink" />
           <circle cx="43" cy="24" r="4" class="red" />
         }
+        @case ('markdown') {
+          <path d="M15 11l-2 13M22 11l-2 13M11 15h13M10 20h13" class="red" />
+          <path d="M30 17.5h24" class="ink" />
+          <circle cx="13" cy="35" r="1.5" class="ink-fill" />
+          <circle cx="13" cy="44" r="1.5" class="ink-fill" />
+          <circle cx="13" cy="53" r="1.5" class="ink-fill" />
+          <path d="M20 35h30M20 44h22M20 53h27" class="ink faint" />
+        }
         @case ('activity-indicator') {
           @for (spoke of spokes; track spoke.angle) {
             <path
@@ -100,11 +115,28 @@ export type DocArtName = (typeof DOC_ART)[number];
           <circle cx="38" cy="32" r="9" class="red faint" />
           <circle cx="38" cy="32" r="3" class="red-fill" />
         }
+        @case ('native-button') {
+          <rect x="12" y="12" width="40" height="17" rx="4" class="ink" />
+          <path d="M25 20.5h14" class="ink" />
+          <rect x="12" y="36" width="40" height="17" rx="8.5" class="red" />
+          <path d="M25 44.5h14" class="red" />
+        }
         @case ('gestures') {
           <circle cx="26" cy="38" r="3" class="red-fill" />
           <circle cx="38" cy="26" r="3" class="red-fill" />
           <path d="M22 42l-8 8M14 44v6h6" class="ink" />
           <path d="M42 22l8-8M44 14h6v6" class="ink" />
+        }
+        @case ('interaction-tracking') {
+          <rect x="6" y="10" width="22" height="44" rx="5" class="ink" />
+          <circle cx="17" cy="32" r="6.5" class="red faint" />
+          <circle cx="17" cy="32" r="2.5" class="red-fill" />
+          <path d="M32 32h5" class="ink faint" />
+          <circle cx="43" cy="18" r="2" class="ink faint" />
+          <circle cx="43" cy="32" r="2" class="red" />
+          <circle cx="43" cy="46" r="2" class="ink faint" />
+          <path d="M49 18h9M49 46h7" class="ink faint" />
+          <path d="M49 32h10" class="red" />
         }
         @case ('modal') {
           <rect x="18" y="6" width="28" height="52" rx="6" class="ink" />
@@ -112,6 +144,35 @@ export type DocArtName = (typeof DOC_ART)[number];
           <path d="M21 53V35a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4v18" class="red" />
           <path d="M29 35h6" class="red" />
           <path d="M23 26h18" class="ink faint" />
+        }
+        @case ('menus') {
+          <path d="M14 12h10" class="red" />
+          <path d="M31 12h8M46 12h8" class="ink faint" />
+          <rect x="10" y="19" width="38" height="36" rx="4" class="ink" />
+          <path d="M16 27h15" class="ink" />
+          <path d="M16 35h12M39 35h3" class="red" />
+          <path d="M10 41.5h38" class="ink faint" />
+          <path d="M16 48.5h17" class="ink" />
+        }
+        @case ('sidebar') {
+          <rect x="8" y="12" width="48" height="40" rx="4" class="ink" />
+          <path d="M26 12v40" class="ink" />
+          <path d="M13 19h8M13 37h8M13 44h6" class="ink faint" />
+          <rect x="12" y="24.5" width="10" height="7" rx="2" class="red" />
+          <path d="M32 21h18M32 29h18M32 37h11" class="ink faint" />
+        }
+        @case ('visual-effect') {
+          <path d="M24 40A14 14 0 1 1 37.86 24" class="ink" />
+          <path d="M37.86 24A14 14 0 0 1 24 40" class="ink faint dashed" />
+          <rect x="24" y="24" width="32" height="28" rx="4" class="red" />
+        }
+        @case ('drag-and-drop') {
+          <path
+            d="M19 8H10a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V15zM19 8v7h7"
+            class="ink"
+          />
+          <rect x="31" y="27" width="26" height="28" rx="4" class="red dashed" />
+          <path d="M17 37v4a4 4 0 0 0 4 4h22M39 41l4 4-4 4" class="ink" />
         }
         @case ('animation') {
           <path d="M38 17h-7M40 22h-10" class="red faint" />

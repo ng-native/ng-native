@@ -1,6 +1,7 @@
 ---
 title: Drag and drop
 summary: Files, text and urls dragged onto a view, and a view dragged out, on macOS, Linux and iPad.
+art: drag-and-drop
 ---
 
 # Drag and drop

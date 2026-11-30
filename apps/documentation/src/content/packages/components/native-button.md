@@ -1,6 +1,7 @@
 ---
 title: Native button
 summary: <native-button>, the platform's own button on macOS and iOS, and a drawn one on Android.
+art: native-button
 ---
 
 # Native button

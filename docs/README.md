@@ -67,8 +67,9 @@ reference, with a package's overview at `packages/<name>.md` and its detail page
   ```
 
   `title` and `summary` are required. The summary is one sentence saying what the page gets you.
-  `art` is optional, sets the drawing at the top of a component page, and must be one of the names
-  in `DOC_ART` in `apps/documentation/src/doc-art.ts`.
+  `art` sets the drawing at the top of a page. Each page in `packages/components/` needs one, which
+  `page-structure.test.ts` checks, and it is optional elsewhere. It must be one of the names in
+  `DOC_ART` in `apps/documentation/src/doc-art.ts`, so a new component page adds its drawing there.
 
 - **Heading.** The `#` heading repeats the `title`. Sections are `##`.
 - **Links.** Between pages, use the absolute route without an extension:

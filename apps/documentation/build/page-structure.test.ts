@@ -110,3 +110,16 @@ describe('page sections', () => {
     expect(pages.filter(({ text }) => /^```bash$/m.test(text)).map(({ file }) => file)).toEqual([]);
   });
 });
+
+describe('component pages', () => {
+  test('open with a drawing that doc-art.ts draws', () => {
+    const source = fs.readFileSync(path.join(import.meta.dirname, '../src/doc-art.ts'), 'utf8');
+    const drawn = new Set([...source.matchAll(/@case \('([\w-]+)'\)/g)].map((match) => match[1]));
+    const components = pages.filter(({ file }) => file.includes('packages/components/'));
+    expect(components.length).toBeGreaterThan(0);
+    const wrong = components
+      .filter(({ text }) => !drawn.has(/^art: (\S+)$/m.exec(text.split('\n---\n')[0]!)?.[1] ?? ''))
+      .map(({ file }) => file);
+    expect(wrong).toEqual([]);
+  });
+});

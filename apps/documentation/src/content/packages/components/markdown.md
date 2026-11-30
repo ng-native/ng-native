@@ -1,6 +1,7 @@
 ---
 title: Markdown
 summary: Draw Markdown as native text and views, with links and images held to safe schemes.
+art: markdown
 ---
 
 # Markdown

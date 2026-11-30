@@ -1,6 +1,7 @@
 ---
 title: Visual effect
 summary: A view in one of macOS's translucent materials, with the desktop showing through it.
+art: visual-effect
 ---
 
 # Visual effect

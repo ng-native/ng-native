@@ -1,6 +1,7 @@
 ---
 title: Sidebar and split view
 summary: A sidebar beside the content, native on macOS and iPad, two columns or a stack elsewhere.
+art: sidebar
 ---
 
 # Sidebar and split view
