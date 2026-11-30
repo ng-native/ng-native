@@ -203,7 +203,10 @@ TEST_CASE("loadImageBytes fetches with the source's headers once, then answers f
   auto cache = std::make_shared<ngn::ImageCache>(folder.path.string(), 1 << 20);
   ngn::ImageSourceRef source{.uri = "https://example.com/a.png?token=1", .headers = {{"Authorization", "Bearer x"}}, .cacheKey = "a"};
   std::vector<std::tuple<std::string, ngn::ImageCache::Hit, std::string>> answers;
-  auto record = [&](std::string bytes, ngn::ImageCache::Hit hit, const std::string &error) { answers.emplace_back(bytes, hit, error); };
+  auto record = [&](std::string bytes, ngn::ImageCache::Hit hit, const std::string &error) {
+    answers.emplace_back(bytes, hit, error);
+    return true;
+  };
   ngn::loadImageBytes(http, cache, nullptr, source, "memory-disk", record);
   REQUIRE(http->sent.size() == 1);
   CHECK(http->sent[0]->request.headers == ngn::Headers{{"Authorization", "Bearer x"}});
@@ -229,6 +232,40 @@ TEST_CASE("loadImageBytes fetches with the source's headers once, then answers f
   CHECK(std::get<2>(answers.back()) == "content://x is not a file, data or http(s) uri");
 }
 
+TEST_CASE("loadImageBytes keeps only bytes that are an image, and drops kept bytes that are not") {
+  Folder folder;
+  auto http = std::make_shared<ngn::testing::FakeHttp>();
+  ngn::ImageSourceRef source{.uri = "https://example.com/a.png"};
+  std::vector<std::pair<std::string, ngn::ImageCache::Hit>> answers;
+  // A stand-in decoder: an image is bytes that start "PNG".
+  auto decode = [&](std::string bytes, ngn::ImageCache::Hit hit, const std::string &) {
+    answers.emplace_back(bytes, hit);
+    return bytes.starts_with("PNG");
+  };
+  {
+    auto cache = std::make_shared<ngn::ImageCache>(folder.path.string(), 1 << 20);
+    // A captive portal's page, answered 200.
+    ngn::loadImageBytes(http, cache, nullptr, source, "memory-disk", decode);
+    serve(*http, 0, "<html>sign in</html>");
+    CHECK_FALSE(cache->find(source.uri, "memory-disk"));
+  }
+  // After a relaunch the image is fetched again, and kept once it is one.
+  auto cache = std::make_shared<ngn::ImageCache>(folder.path.string(), 1 << 20);
+  ngn::loadImageBytes(http, cache, nullptr, source, "disk", decode);
+  REQUIRE(http->sent.size() == 2);
+  serve(*http, 1, "PNG");
+  ngn::loadImageBytes(http, cache, nullptr, source, "disk", decode);
+  CHECK(http->sent.size() == 2);
+  CHECK(answers.back() == std::pair{std::string("PNG"), ngn::ImageCache::Hit::Disk});
+  // Kept bytes that are not an image, as an earlier version kept them, are dropped once read.
+  cache->store(source.uri, "<html>sign in</html>", "memory-disk");
+  ngn::loadImageBytes(http, cache, nullptr, source, "memory-disk", decode);
+  CHECK(answers.back() == std::pair{std::string("<html>sign in</html>"), ngn::ImageCache::Hit::Memory});
+  CHECK_FALSE(cache->find(source.uri, "memory-disk"));
+  ngn::loadImageBytes(http, cache, nullptr, source, "memory-disk", decode);
+  CHECK(http->sent.size() == 3);
+}
+
 TEST_CASE("loadImageBytes reads an <expo-image> file source only inside the file boundary") {
   Folder folder;
   Folder outside;
@@ -236,7 +273,10 @@ TEST_CASE("loadImageBytes reads an <expo-image> file source only inside the file
   auto cache = std::make_shared<ngn::ImageCache>((folder.path / "images").string(), 1 << 20);
   ngn::FileAccess files({.cache = folder.path.string()}, dynamic::array());
   std::vector<std::string> errors;
-  auto record = [&](std::string, ngn::ImageCache::Hit, const std::string &error) { errors.push_back(error); };
+  auto record = [&](std::string, ngn::ImageCache::Hit, const std::string &error) {
+    errors.push_back(error);
+    return true;
+  };
 
   auto secret = (outside.path / "secret.png").string();
   for (const auto &uri : {secret, ngn::fileUri(secret), "FILE://" + secret, "file://localhost" + secret}) {
@@ -275,6 +315,7 @@ TEST_CASE("a load answered late shows nothing once the source changed or went aw
         if (loads.current(turn)) {
           shown.push_back(bytes);
         }
+        return true;
       });
     }
   };

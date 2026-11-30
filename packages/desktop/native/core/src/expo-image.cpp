@@ -436,13 +436,17 @@ std::optional<std::pair<std::string, ImageCache::Hit>> ImageCache::find(const st
   return std::nullopt;
 }
 
-void ImageCache::remember(const std::string &key, const std::string &bytes) {
-  std::lock_guard lock(mutex_);
+void ImageCache::dropFromMemory(const std::string &key) {
   if (auto found = byKey_.find(key); found != byKey_.end()) {
     bytes_ -= found->second->second.size();
     recent_.erase(found->second);
     byKey_.erase(found);
   }
+}
+
+void ImageCache::remember(const std::string &key, const std::string &bytes) {
+  std::lock_guard lock(mutex_);
+  dropFromMemory(key);
   if (bytes.size() > limit_) {
     return;
   }
@@ -466,6 +470,15 @@ void ImageCache::store(const std::string &key, const std::string &bytes, const s
     // A write that fails publishes nothing, and leaves an entry already there as it was.
     replaceFile(diskPath(key), bytes);
   }
+}
+
+void ImageCache::forget(const std::string &key) {
+  {
+    std::lock_guard lock(mutex_);
+    dropFromMemory(key);
+  }
+  std::error_code ignored;
+  std::filesystem::remove(diskPath(key), ignored);
 }
 
 void ImageCache::clearMemory() {
@@ -503,7 +516,7 @@ void loadImageBytes(
     const FileAccess *files,
     const ImageSourceRef &source,
     const std::string &policy,
-    std::function<void(std::string, ImageCache::Hit, const std::string &)> done) {
+    std::function<bool(std::string, ImageCache::Hit, const std::string &)> done) {
   std::string url;
   std::shared_ptr<FileAccess::Use> use;
   bool remote = source.uri.rfind("http://", 0) == 0 || source.uri.rfind("https://", 0) == 0;
@@ -525,7 +538,9 @@ void loadImageBytes(
   auto key = source.cacheKey.empty() ? source.uri : source.cacheKey;
   if (remote && cache) {
     if (auto found = cache->find(key, policy)) {
-      done(std::move(found->first), found->second, "");
+      if (!done(std::move(found->first), found->second, "")) {
+        cache->forget(key);
+      }
       return;
     }
   }
@@ -538,10 +553,9 @@ void loadImageBytes(
       done("", ImageCache::Hit::None, error);
       return;
     }
-    if (remote && cache) {
+    if (done(body, ImageCache::Hit::None, "") && remote && cache) {
       cache->store(key, body, policy);
     }
-    done(std::move(body), ImageCache::Hit::None, "");
   });
 }
 

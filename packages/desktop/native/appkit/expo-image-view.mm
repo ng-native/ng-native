@@ -95,11 +95,13 @@ struct Shown {
   auto url = source->uri;
   ngn::loadImageBytes(gHttp, gCache, ngn::viewFileAccess().get(), *source, policy, [weakSelf, generation, url](std::string bytes, ngn::ImageCache::Hit hit, const std::string &error) {
     auto decoded = error.empty() ? ngn::appkit::decodeImage(bytes) : std::nullopt;
+    bool image = decoded.has_value();
     auto shared = std::make_shared<std::optional<ngn::appkit::DecodedImage>>(std::move(decoded));
-    std::string why = !error.empty() ? error : (*shared ? "" : url + " is not an image");
+    std::string why = !error.empty() ? error : (image ? "" : url + " is not an image");
     dispatch_async(dispatch_get_main_queue(), ^{
       [weakSelf show:shared generation:generation hit:hit url:url error:why];
     });
+    return image;
   });
 }
 
@@ -117,7 +119,7 @@ struct Shown {
   auto wanted = *source;
   ngn::loadImageBytes(gHttp, gCache, ngn::viewFileAccess().get(), wanted, policy, [weakSelf, wanted](std::string bytes, ngn::ImageCache::Hit, const std::string &error) {
     if (!error.empty()) {
-      return;
+      return false;
     }
     auto decoded = std::make_shared<std::optional<ngn::appkit::DecodedImage>>(ngn::appkit::decodeImage(bytes));
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -128,6 +130,7 @@ struct Shown {
       view->_placeholder.set(CGImageRetain((*decoded)->image));
       [view setNeedsDisplay:YES];
     });
+    return decoded->has_value();
   });
 }
 
