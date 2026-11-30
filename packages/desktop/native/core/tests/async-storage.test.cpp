@@ -90,6 +90,30 @@ TEST_CASE("merge combines JSON objects recursively and replaces anything else") 
   CHECK(values[2] == R"({"a":1})");
 }
 
+TEST_CASE("merge keeps a stored object whose JSON folly reads differently from JSON.parse") {
+  TempDir dir;
+  ngn::KeyValueStore store(dir.path.string());
+  // An integer past int64, which JSON.parse reads as a number, merges like any other.
+  REQUIRE(store.set("db", {{"user", R"({"name":"Ada","id":9223372036854775808})"}}));
+  CHECK(store.merge("db", {{"user", R"({"age":36})"}}));
+  folly::json::serialization_opts asJavaScript;
+  asJavaScript.double_fallback = true;
+  auto merged = folly::parseJson(*store.get("db", {"user"})[0], asJavaScript);
+  CHECK(merged["name"] == "Ada");
+  CHECK(merged["id"] == 9223372036854775808.0);
+  CHECK(merged["age"] == 36);
+  // A lone surrogate, which Hermes's JSON.stringify writes for a string cut mid-emoji, fails the
+  // merge with nothing changed, stored or merged.
+  const std::string lone = R"({"name":"Ada","preview":"\ud83d"})";
+  REQUIRE(store.set("db", {{"user", lone}, {"other", R"({"a":1})"}}));
+  CHECK_FALSE(store.merge("db", {{"other", R"({"b":2})"}, {"user", R"({"age":36})"}}));
+  CHECK(store.get("db", {"user", "other"}) == std::vector<std::optional<std::string>>{lone, R"({"a":1})"});
+  CHECK_FALSE(store.merge("db", {{"other", lone}}));
+  CHECK(store.get("db", {"other"}) == std::vector<std::optional<std::string>>{R"({"a":1})"});
+  CHECK(ngn::KeyValueStore(dir.path.string()).get("db", {"user", "other"}) ==
+        std::vector<std::optional<std::string>>{lone, R"({"a":1})"});
+}
+
 TEST_CASE("the key-value store does not write over a database file it cannot read") {
   TempDir dir;
   REQUIRE(ngn::KeyValueStore(dir.path.string()).set("db", {{"a", "1"}, {"b", "2"}}));

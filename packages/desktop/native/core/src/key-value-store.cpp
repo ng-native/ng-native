@@ -23,8 +23,27 @@ void mergeInto(folly::dynamic &into, const folly::dynamic &from) {
 }
 
 std::optional<folly::dynamic> parse(const std::string &json) {
+  folly::json::serialization_opts opts;
+  opts.double_fallback = true;
   try {
-    return folly::parseJson(json);
+    return folly::parseJson(json, opts);
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+std::optional<std::string> merged(const std::string &stored, const std::string &incoming) {
+  auto into = parse(stored);
+  auto from = parse(incoming);
+  if (!into || !from) {
+    return std::nullopt;
+  }
+  if (!into->isObject() || !from->isObject()) {
+    return incoming;
+  }
+  mergeInto(*into, *from);
+  try {
+    return folly::toJson(*into);
   } catch (...) {
     return std::nullopt;
   }
@@ -151,14 +170,11 @@ bool KeyValueStore::merge(const std::string &db, const std::vector<std::pair<std
   auto stored = *loaded;
   for (const auto &[k, v] : values) {
     auto it = stored.find(k);
-    auto incoming = parse(v);
-    auto existing = it == stored.end() ? std::nullopt : parse(it->second);
-    if (incoming && existing && incoming->isObject() && existing->isObject()) {
-      mergeInto(*existing, *incoming);
-      stored[k] = folly::toJson(*existing);
-    } else {
-      stored[k] = v;
+    auto value = it == stored.end() ? std::optional(v) : merged(it->second, v);
+    if (!value) {
+      return false;
     }
+    stored[k] = *value;
   }
   return save(db, std::move(stored));
 }

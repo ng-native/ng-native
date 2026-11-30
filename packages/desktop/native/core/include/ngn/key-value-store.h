@@ -19,8 +19,9 @@ class KeyValueStore {
   // written.
   bool set(const std::string &db, const std::vector<std::pair<std::string, std::optional<std::string>>> &values);
   // Merges each value into the stored one as JSON objects, recursively; a value that is not an
-  // object, or a key with nothing stored, is set as it is. False, with nothing changed, when the
-  // file could not be read or written.
+  // object, or a key with nothing stored, is set as it is. False, with nothing changed, when a
+  // stored value or the one merged into it cannot be read as JSON, or the file could not be read
+  // or written.
   bool merge(const std::string &db, const std::vector<std::pair<std::string, std::string>> &values);
   bool remove(const std::string &db, const std::vector<std::string> &keys);
   std::vector<std::string> keys(const std::string &db);
