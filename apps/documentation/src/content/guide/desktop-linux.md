@@ -6,9 +6,9 @@ summary: The same Angular app as a native Linux app with GTK and libadwaita view
 # Build for Linux
 
 An Angular Native app runs on Linux as a native app: GTK 4 and libadwaita views drawn by the
-[desktop host](/packages/desktop), React Native's C++ core and Hermes, with no web view. It is the
-same app, the same APIs and the same tests as the [Mac's](/guide/desktop). This page is what
-Linux adds: setting up, testing from a Mac, and packaging.
+[desktop host](/packages/desktop), React Native's C++ core and Hermes, with no web view. [Build for
+desktop](/guide/desktop) covers what it shares with macOS. This page is what Linux adds: setting
+up, testing from a Mac, and packaging.
 
 ## Start
 
