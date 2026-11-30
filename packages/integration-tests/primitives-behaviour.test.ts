@@ -548,11 +548,25 @@ describe('virtual list', () => {
     assert.equal(instance.ends.length, 1);
   });
 
+  it("takes the content size from its content view's layout, the event native sends, and reports it", async () => {
+    const { fabric, instance } = await boot<{ ends: number[]; sizes: object[] }>('Listing');
+    const list = flatten(fabric.committed).find((n) => n.viewName === 'ScrollView')!;
+    await fireEvent(list, 'layout', { layout: { height: 100 } });
+    // A hundred rows of ten points, and a header and a footer of sixty between them.
+    await fireEvent(list.children[0]!, 'layout', { layout: { width: 300, height: 1060 } });
+    assert.deepEqual(instance.sizes, [{ width: 300, height: 1060 }]);
+    // The rows end 200 points on, within the two viewports that ask for more; the footer's end does not.
+    await fireEvent(list, 'scroll', { contentOffset: { y: 700 } });
+    assert.deepEqual(instance.ends, [], 'the footer is part of the distance to the end');
+    await fireEvent(list, 'scroll', { contentOffset: { y: 800 } });
+    assert.deepEqual(instance.ends, [160]);
+  });
+
   it('measures the end from the content size native reports, when it has one', async () => {
     const { fabric, instance } = await boot<{ ends: number[] }>('Listing');
     const list = flatten(fabric.committed).find((n) => n.viewName === 'ScrollView')!;
     await fireEvent(list, 'layout', { layout: { height: 100 } });
-    await fireEvent(list, 'contentSizeChange', { width: 300, height: 5000 });
+    await fireEvent(list.children[0]!, 'layout', { layout: { width: 300, height: 5000 } });
     await fireEvent(list, 'scroll', { contentOffset: { y: 800 } });
     assert.deepEqual(instance.ends, [], 'four thousand points from the end native measured');
   });

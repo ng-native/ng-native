@@ -332,6 +332,9 @@ its next page without a drag. Scrolling away from the end and back fires it agai
 failed to load is retried. `viewableItemsChanged` reports which rows are currently on screen by
 `itemVisiblePercentThreshold`, and reports again when the items change under them.
 
+The end is the end of the content: the header, the rows and the footer. `contentSizeChange` reports
+that size, as `<scroll-view>`'s does, each time the content is laid out at a new one.
+
 <!-- api: VirtualList -->
 
 ### Columns
