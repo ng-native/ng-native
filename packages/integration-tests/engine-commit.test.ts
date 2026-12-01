@@ -473,6 +473,8 @@ describe('a clone with new children', () => {
     s.engine.insertBefore(s.box, at('b'), null);
     s.engine.commit();
     assert.deepEqual(s.inBox(), ['d', 'a', 'c', 'b']);
+    // As many as before, in other places: appended, which lays them out again. No other change is.
+    assert.equal(s.appended(), 4);
     s.engine.removeChild(s.box, at('a'));
     s.engine.removeChild(s.box, at('c'));
     s.engine.commit();
@@ -483,6 +485,6 @@ describe('a clone with new children', () => {
     s.engine.removeChild(s.box, at('b'));
     s.engine.commit();
     assert.deepEqual(s.inBox(), []);
-    assert.equal(s.appended(), 0);
+    assert.equal(s.appended(), 4);
   });
 });
