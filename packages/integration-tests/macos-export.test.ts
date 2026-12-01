@@ -10,7 +10,7 @@
  * what is checked is what the code does, not what its text looks like.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   mkdtempSync,
   readFileSync,
@@ -115,10 +115,13 @@ before(() => {
 });
 after(() => rmSync(root, { recursive: true, force: true }));
 
-/** The bundle `expo export -p macos` writes, as JavaScript rather than Hermes bytecode. */
-function exportMacos(mode: 'dev' | 'release'): string {
+/**
+ * The bundle `expo export -p macos` writes, as JavaScript rather than Hermes bytecode, and what the
+ * export printed.
+ */
+function exportMacos(mode: 'dev' | 'release'): { bundle: string; log: string } {
   const out = path.join(root, `out-${mode}`);
-  execFileSync(
+  const { status, stdout, stderr } = spawnSync(
     process.execPath,
     [
       expoCli,
@@ -132,14 +135,16 @@ function exportMacos(mode: 'dev' | 'release'): string {
     ],
     {
       cwd: root,
-      stdio: 'pipe',
+      encoding: 'utf8',
       env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_MACOS_PROBE: 'set' },
     },
   );
+  const log = `${stdout}${stderr}`;
+  assert.equal(status, 0, log);
   const dir = path.join(out, '_expo/static/js/macos');
   const [bundle] = readdirSync(dir).filter((name) => name.endsWith('.js'));
   assert.ok(bundle, `no macos bundle in ${dir}`);
-  return readFileSync(path.join(dir, bundle), 'utf8');
+  return { bundle: readFileSync(path.join(dir, bundle), 'utf8'), log };
 }
 
 /**
@@ -200,10 +205,19 @@ for (const mode of ['release', 'dev'] as const) {
   describe(`expo export -p macos, ${mode}`, () => {
     let app: { probe: Probe; calls: string[] };
     let updated: { probe: Probe; calls: string[] };
+    let log: string;
     before(() => {
-      const bundle = exportMacos(mode);
+      const exported = exportMacos(mode);
+      log = exported.log;
+      const { bundle } = exported;
       app = run(bundle);
       updated = run(bundle, { [LOGO_HASH]: UPDATE_LOGO });
+    });
+
+    it("takes Expo's files by the paths its package.json exports", () => {
+      // Metro warns that Expo's own package.json is invalid when a path gets `.js` twice.
+      assert.match(log, /Bundled/);
+      assert.doesNotMatch(log, /invalid package\.json/);
     });
 
     it("shows the app Platform.OS as 'macos'", () => {

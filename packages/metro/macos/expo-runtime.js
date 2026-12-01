@@ -15,15 +15,15 @@ import { installGlobal } from 'expo/internal/install-global';
 
 installGlobal(
   'TextDecoderStream',
-  () => require('expo/build/winter/TextDecoderStream.js').TextDecoderStream,
+  () => require('expo/build/winter/TextDecoderStream').TextDecoderStream,
 );
 installGlobal(
   'TextEncoderStream',
-  () => require('expo/build/winter/TextDecoderStream.js').TextEncoderStream,
+  () => require('expo/build/winter/TextDecoderStream').TextEncoderStream,
 );
-installGlobal('URL', () => require('expo/build/winter/url.js').URL);
-installGlobal('URLSearchParams', () => require('expo/build/winter/url.js').URLSearchParams);
-installGlobal('DOMException', () => require('expo/build/winter/DOMException.js').DOMException);
+installGlobal('URL', () => require('expo/build/winter/url').URL);
+installGlobal('URLSearchParams', () => require('expo/build/winter/url').URLSearchParams);
+installGlobal('DOMException', () => require('expo/build/winter/DOMException').DOMException);
 installGlobal('structuredClone', () => require('@ungap/structured-clone').default);
 
 const useRnFetch =
