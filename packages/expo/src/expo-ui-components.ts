@@ -2047,7 +2047,7 @@ export class UiBottomSheet {
     {
       factory: () =>
         optional(() => {
-          const core = require('expo-modules-core') as typeof import('expo-modules-core');
+          const core = require('expo') as typeof import('expo');
           const module = core.requireOptionalNativeModule<{
             ViewPrototypes?: Record<string, UiBottomSheetViewFunctions>;
           }>('ExpoUI');

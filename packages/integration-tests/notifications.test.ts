@@ -607,8 +607,9 @@ describe('where expo-notifications will not load: Expo Go on Android', () => {
     host['require'] = (id: string) => {
       required.push(id);
       if (id === 'react-native') return { Platform: { OS: platform } };
-      if (id === 'expo') return { isRunningInExpoGo: () => expoGo };
-      if (id === 'expo-modules-core') return { requireOptionalNativeModule: () => ({}) };
+      if (id === 'expo') {
+        return { isRunningInExpoGo: () => expoGo, requireOptionalNativeModule: () => ({}) };
+      }
       if (id === 'expo-notifications') return module;
       throw new Error(`Cannot find module '${id}'`);
     };

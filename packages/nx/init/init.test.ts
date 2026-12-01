@@ -101,7 +101,7 @@ describe('init', () => {
       'react-dom',
       'react-native',
     ]);
-    assert.equal(devDependencies.expo, '~58.0.16');
+    assert.equal(devDependencies.expo, '~58.1.0');
     assert.equal(devDependencies.react, '19.3.0');
     assert.equal(devDependencies['react-dom'], '19.3.0');
     assert.equal(devDependencies['react-native'], '0.88.1');

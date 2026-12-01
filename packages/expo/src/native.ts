@@ -224,7 +224,7 @@ const NATIVE_MODULES: Readonly<Record<string, string>> = {
 function nativeHalfMissing(module: string, platform: ModulePlatform | null): boolean {
   const name = NATIVE_MODULES[module];
   if (!name || platform === null || platform === 'web') return false;
-  const core = optional(() => require('expo-modules-core') as typeof import('expo-modules-core'));
+  const core = optional(() => require('expo') as typeof import('expo'));
   return core !== null && !core.requireOptionalNativeModule(name);
 }
 
@@ -450,7 +450,7 @@ export function viewFunctions<T>(
   viewName: string,
   options?: ModuleOptions,
 ): T | null {
-  const core = optional(() => require('expo-modules-core') as typeof import('expo-modules-core'));
+  const core = optional(() => require('expo') as typeof import('expo'));
   const found = expoModule(
     module,
     () => core?.requireOptionalNativeModule<{ ViewPrototypes?: Record<string, T> }>(nativeModule),

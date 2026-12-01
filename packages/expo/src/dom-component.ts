@@ -105,10 +105,9 @@ export class DomComponent {
         // Expo's own resolution, so a page is found wherever Expo would look for a DOM
         // component's: the dev server, the app's `www.bundle`, or a downloaded update.
         const base = optional(() => require('expo/src/dom/base') as { getBaseURL(): string });
-        const core = optional(
-          () => require('expo-modules-core') as typeof import('expo-modules-core'),
-        );
-        const module = core?.requireOptionalNativeModule<{
+        // In a browser `expo` is a module with nothing in it.
+        const core = optional(() => require('expo') as Partial<typeof import('expo')>);
+        const module = core?.requireOptionalNativeModule?.<{
           ViewPrototypes?: Record<string, WebViewFunctions>;
         }>('ExpoDomWebViewModule');
         return {

@@ -51,6 +51,21 @@ describe('native modules', () => {
     });
   }
 
+  it('@ng-native/expo leaves expo-modules-core to expo, which pins its version', () => {
+    // npm installs the newest `expo-modules-core` a peer range allows beside the one `expo` depends
+    // on, and an app then bundles both.
+    assert.ok('expo' in (manifest('packages/expo').peerDependencies ?? {}));
+    assert.ok(!('expo-modules-core' in (manifest('packages/expo').peerDependencies ?? {})));
+    const src = `${root}packages/expo/src`;
+    const imports = readdirSync(src).filter(
+      (file) =>
+        file.endsWith('.ts') &&
+        !file.endsWith('.generated.ts') &&
+        /['"]expo-modules-core['"]/.test(readFileSync(`${src}/${file}`, 'utf8')),
+    );
+    assert.deepEqual(imports, []);
+  });
+
   it('the template installs what its own app renders', () => {
     const app = readFileSync(`${root}template/src/app/app.ts`, 'utf8');
     const deps = manifest('template').dependencies ?? {};

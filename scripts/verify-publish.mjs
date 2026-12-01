@@ -576,9 +576,10 @@ function addNativeLibrary(workspace, app) {
 /**
  * What has to be in a workspace once: a second `@angular/core` or `react-native` fails at runtime,
  * far from the cause, and a second `expo` means part of the build is on another SDK, as Metro's
- * Babel transformer once was in a pnpm workspace.
+ * Babel transformer once was in a pnpm workspace. A second `expo-modules-core` puts the JavaScript of
+ * one version over the native code of another.
  */
-const ONE_COPY = ['@angular/core', 'react', 'react-native', 'expo'];
+const ONE_COPY = ['@angular/core', 'react', 'react-native', 'expo', 'expo-modules-core'];
 
 function assertOneCopy(workspace, pm) {
   for (const name of ONE_COPY) {

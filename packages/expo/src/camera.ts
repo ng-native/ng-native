@@ -92,9 +92,7 @@ export class Camera {
     'angular-native.cameraSource',
     {
       factory: () => {
-        const core = optional(
-          () => require('expo-modules-core') as typeof import('expo-modules-core'),
-        );
+        const core = optional(() => require('expo') as typeof import('expo'));
         const module = expoModule(
           'expo-camera',
           () =>
@@ -281,7 +279,7 @@ export function microphonePermission(): Permission {
  * microphone, which AVFoundation asks about once for both.
  */
 function cameraPermissions(): CameraPermissions | null {
-  const core = optional(() => require('expo-modules-core') as typeof import('expo-modules-core'));
+  const core = optional(() => require('expo') as typeof import('expo'));
   return expoModule(
     'expo-camera',
     () => core?.requireOptionalNativeModule<CameraPermissions>('ExpoCamera'),

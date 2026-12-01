@@ -402,7 +402,7 @@ function withoutNativeHalf<T>(
   const host = globalThis as Record<string, unknown>;
   host['require'] = (id: string) => {
     if (id === 'react-native') return { Platform: { OS: platform } };
-    if (id === 'expo-modules-core') {
+    if (id === 'expo') {
       return { requireOptionalNativeModule: (name: string) => (present(name) ? {} : null) };
     }
     evaluated.push(id);
@@ -500,7 +500,7 @@ describe('loadFonts without expo-font', () => {
     host['require'] = (id: string) => {
       evaluated.push(id);
       if (id === 'react-native') return { Platform: { OS: 'ios' } };
-      if (id === 'expo-modules-core') return { requireOptionalNativeModule: () => null };
+      if (id === 'expo') return { requireOptionalNativeModule: () => null };
       throw new Error(`Cannot find native module 'ExpoFontLoader'`);
     };
     let loading: Promise<void> | undefined;
@@ -535,7 +535,7 @@ describe('loadFonts without expo-font', () => {
     const host = globalThis as Record<string, unknown>;
     host['require'] = (id: string) => {
       if (id === 'react-native') return { Platform: { OS: 'web' } };
-      if (id === 'expo-modules-core') return { requireOptionalNativeModule: () => null };
+      if (id === 'expo') return { requireOptionalNativeModule: () => null };
       if (id === 'expo-font') {
         return {
           loadAsync: async (map: unknown) => void loaded.push(map),
