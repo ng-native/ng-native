@@ -500,6 +500,10 @@ whichever view it is inside.
   CSS colours the sheet the same way, from a class, a stylesheet, a Tailwind utility or `[style]`,
   and follows a token or a theme change. The input wins over CSS. With neither, the system draws
   the sheet as it does by default.
+- **`scrimColor`** - the colour of the scrim that dims the screen behind the sheet, **on Android
+  only**: Compose's `scrimColor`, for example a stronger scrim in dark mode or behind a sheet
+  opened from another one. Unset, Material's default scrim. **iOS has no equivalent**: SwiftUI
+  has no scrim colour for a sheet, so iOS takes no notice of it.
 - **`interactiveDismissDisabled`** - the user cannot dismiss the sheet, and only setting `open`
   false closes it. On iOS this is SwiftUI's `interactiveDismissDisabled`: a swipe down takes the
   sheet to its smallest detent and no further, and a tap outside it does nothing. On Android a

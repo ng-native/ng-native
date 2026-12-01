@@ -30,6 +30,7 @@ export type UiBottomSheetPresentedEvent = NativeSyntheticEvent<{ readonly isPres
     '[fitToContents]': 'fitToContents()',
     '[showDragHandle]': 'showDragHandle()',
     '[containerColor]': 'containerColor()',
+    '[scrimColor]': 'scrimColor()',
     '[skipPartiallyExpanded]': 'skipPartiallyExpanded()',
     '[sheetGesturesEnabled]': 'sheetGesturesEnabled()',
     '[properties]': 'properties()',
@@ -44,6 +45,8 @@ export class UiBottomSheetView {
   readonly showDragHandle = input<boolean>();
   /** Compose: the sheet's colour behind its content. A colour prop, so the engine converts it. */
   readonly containerColor = input<unknown>();
+  /** Compose: the colour that dims the screen behind the sheet. A colour prop, as above. */
+  readonly scrimColor = input<unknown>();
   /** Compose: the sheet opens at its full height rather than resting at half the screen's. */
   readonly skipPartiallyExpanded = input<boolean>();
   /** Compose: whether the sheet can be dragged, between its heights and down to dismiss it. */
