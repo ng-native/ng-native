@@ -14,8 +14,14 @@ npm test           # the example test in src/app/app.test.ts, in Node with no ap
 npm run typecheck
 npm run package    # dist/macos/my-app.app, or dist/linux/ on Linux
 npm run package -- --format dmg   # a signed, notarised .dmg; --format mas for the Mac App Store
-npm run package -- --os linux --format deb   # a .deb; --format app, rpm or flatpak too
+npm run package -- --os linux --format deb --maintainer "Ada Lovelace <ada@example.com>"
+npm run package -- --os linux --format rpm --license MIT   # --format app or flatpak too
 ```
+
+Every Linux package needs an `expo.description` in `app.json`, saying what the app does. A `deb`, an
+`rpm` and a Flatpak need `expo.ios.bundleIdentifier` too, such as `com.example.myapp`. A `deb` takes
+`--maintainer`, and an `rpm` and a Flatpak take `--license`. See
+https://ng-native.com/guide/desktop-linux#package-the-app.
 
 To run tests inside the app, on real native views, run the `macos` or `linux` Vitest project,
 which starts Metro and opens the app itself (`src/app/app.device.ts` is the example):
