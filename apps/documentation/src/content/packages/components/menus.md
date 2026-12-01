@@ -95,8 +95,10 @@ not have throws when the shortcut is read, with the name it is probably a misspe
 
 On Android a shortcut works from a hardware keyboard once it has a modifier (Ctrl, Alt, Shift or
 Meta), and Meta-/ lists it in the Keyboard Shortcuts helper by its `shortcutLabel`, under the app's
-name. While a `<modal>` is open, the keyboard goes to the modal's own window, and on Android the
-app's shortcuts do not fire there yet.
+name. While text is being edited on Android, a shortcut with a modifier on an arrow key, `Space`,
+`Home`, `End`, `PageUp` or `PageDown` fires only where neither the text input nor a scroll view
+around it takes the key. While a `<modal>` is open, the keyboard goes to the modal's own window, and
+on Android the app's shortcuts do not fire there yet.
 
 ## Context menus
 

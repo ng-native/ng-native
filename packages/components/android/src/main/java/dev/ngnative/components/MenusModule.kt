@@ -13,7 +13,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * Android draws no menu bar, so `setMenuBar` is not here and `menuBar` is false: `Menus` sends the
  * bar's shortcuts with every `[shortcut]` through `setShortcuts`. A hardware keyboard's chord reaches
  * them through the window's key-shortcut dispatch, after a focused view has had it, so a text input
- * keeps Ctrl-Z, X, C, V and A; the Keyboard Shortcuts helper (Meta-/) lists them by group.
+ * keeps Ctrl-Z, X, C, V and A, or before any view on a key a scroll view scrolls with
+ * (`Shortcut.goesBeforeViews`); the Keyboard Shortcuts helper (Meta-/) lists them by group.
  *
  * `setContextMenu` keeps each `[contextMenu]` by its view's `nativeID`, since React Native's view
  * drops a `contextMenu` prop it does not know. A long press or a right-click on the view opens it
