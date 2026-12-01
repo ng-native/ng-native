@@ -1141,7 +1141,10 @@ async function manualApp(dir, { newestSdk = false } = {}) {
 
   writeFileSync(path.join(app, 'metro.config.js'), file('metro.config.js'));
   const manifest = readJson(path.join(app, 'app.json'));
-  manifest.expo.plugins = [...(manifest.expo.plugins ?? []), ...json('{\n  "expo"').expo.plugins];
+  const { plugins, ...settings } = json('{\n  "expo"').expo;
+  Object.assign(manifest.expo, settings, {
+    plugins: [...(manifest.expo.plugins ?? []), ...plugins],
+  });
   writeJson(path.join(app, 'app.json'), manifest);
   const tsconfig = JSON.parse(file('tsconfig.json'));
   Object.assign(tsconfig, json('{\n  "angularCompilerOptions"'));

@@ -30,3 +30,11 @@ it("starts the app from src/main.ts, as the template's package.json does", () =>
   assert.match(start, /^rm App\.tsx index\.ts$/m);
   assert.match(start, /^npm pkg set main=src\/main\.ts$/m);
 });
+
+it("gives app.json the Expo Router root the template's has, so Expo does not name one", () => {
+  const block = /^```json\n(\{\n {2}"expo"[\s\S]*?)^```$/m.exec(guide)?.[1];
+  assert.ok(block, 'the guide has no app.json block');
+  const { expo } = JSON.parse(read('template/app.json'));
+  assert.ok(expo.extra.router.root, 'the template names no router root');
+  assert.deepEqual(JSON.parse(block).expo.extra?.router, expo.extra.router);
+});
