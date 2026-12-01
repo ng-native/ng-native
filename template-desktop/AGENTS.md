@@ -25,7 +25,9 @@ npx vitest --project linux   # the same in GTK: on Linux, or on a Mac in the ngn
 npm run typecheck
 npm run package     # the .app on a Mac, an app folder and .tar.gz on Linux
 npm run package -- --format dmg   # a signed, notarised download; --format mas for the Mac App Store
-npm run package -- --os linux --format deb   # --format rpm or flatpak too
+# a Linux package needs expo.description, and a deb, rpm or flatpak expo.ios.bundleIdentifier
+npm run package -- --os linux --format deb --maintainer "Ada Lovelace <ada@example.com>"
+npm run package -- --os linux --format rpm --license MIT   # flatpak takes --license too
 ```
 
 `src/main.ts` mounts the root component, `src/app/app.ts`. Run `npm test` and `npm run typecheck` after a
