@@ -81,6 +81,7 @@ import {
 } from '@ng-native/fabric';
 import { calmLoadingBanner, type LoadingBanner } from './dev-loading-view.ts';
 import { installHotEpoch } from './hot-epoch.ts';
+import { afterLogBoxStops, watchLogBoxSurface } from './logbox-surface.ts';
 import { onSurfaceStop } from './surface-stop.ts';
 
 /**
@@ -1271,6 +1272,7 @@ function warnIfGlobalStylesIsNull(options: EngineOptions): void {
  * An app that sets its own is left alone: it will have a better reason string than this one.
  */
 function installReloadHook(): void {
+  watchLogBoxSurface();
   reloadMetroThroughExpo();
   const scope = globalThis as { __angularNativeReload?: () => void };
   if (scope.__angularNativeReload) return;
@@ -1281,11 +1283,14 @@ function installReloadHook(): void {
  * Reload once the router has left its history with the dev server, for the app that comes back
  * to open on the page this one was showing. The router sets the hook, in development; with no
  * router there is nothing to wait for. A history that could not be left is no reason not to reload.
+ * Then once LogBox's own surface has stopped, which an Android reload would otherwise leave
+ * running on the instance it destroys: see `afterLogBoxStops`.
  */
 function afterParking(reload: () => void): void {
+  const stopped = () => afterLogBoxStops(reload);
   const park = (globalThis as { __angularNativePark?: () => Promise<void> }).__angularNativePark;
-  if (!park) return reload();
-  void park().then(reload, reload);
+  if (!park) return stopped();
+  void park().then(stopped, stopped);
 }
 
 /** Longer than any history takes to go back through; an app is never left out of sight. */
@@ -1336,7 +1341,7 @@ function reloadThroughExpo(
     if (fellBack) return;
     fellBack = true;
     console.error(`[angular-native] Expo's reload ${why}; reloading through React Native.`, error);
-    reactNative();
+    afterLogBoxStops(reactNative);
   };
   expo(reason).then(
     () => setTimeout(() => fallBack('did nothing'), STILL_HERE),
