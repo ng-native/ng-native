@@ -45,6 +45,7 @@ const packages: Record<string, Partial<Installed>> = {
   '@ng-native/icons': { version: '0.2.0', peers: ['@angular/core', 'react-native-svg'] },
   'react-native-svg': { version: '15.15.1', native: true },
   '@angular/core': { version: '22.1.4' },
+  '@ng-native/testing': { version: '0.2.0', native: true },
 };
 
 /**
@@ -121,6 +122,88 @@ describe('sync-native-modules', () => {
     assert.deepEqual(result.outOfSyncDetails, [
       'apps/mobile/package.json needs expo-haptics: packages/ui imports it.',
     ]);
+  });
+
+  describe('a module only files that never run in the app import', () => {
+    /** The library `ui` as `@ng-native/nx:library` writes it, and the files given. */
+    function withFiles(imports: string[], files: Record<string, string>) {
+      const tree = setUp({ ui: imports });
+      for (const [file, content] of Object.entries(files)) {
+        tree.write(`packages/ui/${file}`, content);
+      }
+      return tree;
+    }
+
+    it("leaves out what a generated library's tests and Vitest config import", async () => {
+      const tree = withFiles(['@ng-native/testing'], {
+        'src/lib/ui.ts': "import { Component } from '@angular/core';",
+        'src/lib/ui.test.ts': "import { render } from '@ng-native/testing';",
+        'vitest.config.mts': "import { ngNative } from '@ng-native/testing/vitest';",
+      });
+      assert.deepEqual(await syncNativeModules(tree), {});
+      assert.ok(!('@ng-native/testing' in appDependencies(tree)));
+    });
+
+    for (const file of ['src/lib/ui.spec.tsx', 'src/test-setup.ts', 'vite.config.mts']) {
+      it(`leaves out what ${file} alone imports, config plugin and required peers too`, async () => {
+        const tree = withFiles(['expo-font', '@ng-native/icons'], {
+          [file]: "import * as Font from 'expo-font';\nimport { Icon } from '@ng-native/icons';",
+        });
+        assert.deepEqual(await syncNativeModules(tree), {});
+        assert.equal(appPlugins(tree), undefined);
+      });
+    }
+
+    for (const [how, code] of [
+      ['an import', "import * as Haptics from 'expo-haptics';"],
+      ['a subpath', 'export * from "expo-haptics/build/Haptics";'],
+      ['a require', "const haptics = require('expo-haptics');"],
+      ['a lazy import', 'const haptics = import(`expo-haptics`);'],
+    ] as const) {
+      it(`lists one the library's own code takes with ${how} as well`, async () => {
+        const tree = withFiles(['expo-haptics'], {
+          'src/lib/ui.ts': code,
+          'src/lib/ui.test.ts': "import * as Haptics from 'expo-haptics';",
+        });
+        await syncNativeModules(tree);
+        assert.equal(appDependencies(tree)['expo-haptics'], '57.0.3');
+      });
+    }
+
+    for (const [file, why] of [
+      ['src/lib/ui.config.ts', "a config of the library's own, as Angular names an app's"],
+      ['src/lib/ui.device.ts', 'a test that runs inside the app'],
+    ] as const) {
+      it(`lists one only ${file} imports, ${why}`, async () => {
+        const tree = withFiles(['expo-haptics'], { [file]: "import 'expo-haptics';" });
+        await syncNativeModules(tree);
+        assert.equal(appDependencies(tree)['expo-haptics'], '57.0.3');
+      });
+    }
+
+    it('does not take a longer package name for the module', async () => {
+      const tree = withFiles(['expo-font'], {
+        'src/lib/ui.ts': "import 'expo-font-extra';",
+        'src/lib/ui.test.ts': "import 'expo-font';",
+      });
+      assert.deepEqual(await syncNativeModules(tree), {});
+    });
+
+    it('lists one another library imports in its own code', async () => {
+      const tree = setUp({ ui: ['expo-haptics'], tokens: ['expo-haptics'] });
+      tree.write('packages/ui/src/ui.test.ts', "import 'expo-haptics';");
+      tree.write('packages/tokens/src/tokens.ts', "import 'expo-haptics';");
+      const { outOfSyncDetails } = await syncNativeModules(tree);
+      assert.deepEqual(outOfSyncDetails, [
+        'apps/mobile/package.json needs expo-haptics: packages/tokens imports it.',
+      ]);
+    });
+
+    it('lists one no file names, which the project graph took from a package.json', async () => {
+      const tree = withFiles(['expo-haptics'], { 'src/lib/ui.ts': 'export {};' });
+      await syncNativeModules(tree);
+      assert.equal(appDependencies(tree)['expo-haptics'], '57.0.3');
+    });
   });
 
   it('finds one a library imports through another library', async () => {

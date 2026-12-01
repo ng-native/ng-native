@@ -22,7 +22,9 @@
  * A native module is a package with an Expo module config or a native project of its own, as
  * Expo's autolinking finds them. It counts when a library imports it, and when a package a
  * library imports peers on it without marking the peer optional, as `@ng-native/icons` does on
- * `react-native-svg`.
+ * `react-native-svg`. A package only the library's Node tests and tools' config files name does not
+ * count, since neither is in the app: the project graph does not say which file an import is in, so
+ * the library's files are read for that.
  */
 const { existsSync, readdirSync, readFileSync } = require('node:fs');
 const nodePath = require('node:path');
@@ -35,9 +37,19 @@ const {
   readProjectConfiguration,
   updateJson,
   updateProjectConfiguration,
+  visitNotIgnoredFiles,
 } = require('@nx/devkit');
 
 const SYNC_GENERATOR = '@ng-native/nx:sync-native-modules';
+
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
+
+/**
+ * A file, by its path in its library, that is never in an app's bundle: a test, its setup, or a
+ * tool's config, which is at the library's root. Not any `.config` file: Angular names an app's own
+ * providers `app.config.ts`. Nor `.device`, which are tests that run inside the app.
+ */
+const NOT_IN_APP = /(?:\.(?:test|spec)|(?:^|\/)test-setup|^[^/]+\.config)\.[cm]?[jt]sx?$/;
 
 /** Whether the package in `dir` has native code Expo's autolinking links. */
 function isNativeModule(dir) {
@@ -127,6 +139,33 @@ function importsOf(graph, project) {
     .filter(Boolean);
 }
 
+/**
+ * Answers whether only tests and config files in the project at `root` name a package. One that no
+ * file names is not such a package: the graph also reads dependencies from a `package.json`.
+ *
+ * @param {import('@nx/devkit').Tree} tree
+ * @param {string} root
+ * @returns {(pkg: string) => boolean}
+ */
+function outsideAppOnly(tree, root) {
+  /** @type {{ inApp: boolean, text: string }[] | undefined} */
+  let files;
+  return (pkg) => {
+    if (!files) {
+      const read = [];
+      visitNotIgnoredFiles(tree, root, (file) => {
+        if (!SOURCE_FILE.test(file)) return;
+        const inApp = !NOT_IN_APP.test(nodePath.posix.relative(root, file));
+        read.push({ inApp, text: tree.read(file, 'utf-8') ?? '' });
+      });
+      files = read;
+    }
+    const names = ["'", '"', '`'].flatMap((quote) => [`${quote}${pkg}${quote}`, `${quote}${pkg}/`]);
+    const naming = files.filter(({ text }) => names.some((name) => text.includes(name)));
+    return naming.length > 0 && naming.every(({ inApp }) => !inApp);
+  };
+}
+
 /** Whether the project is an Angular Native app: an Expo app that runs on `@ng-native/platform`. */
 function isNativeApp(tree, root) {
   const manifest = joinPathFragments(root, 'package.json');
@@ -156,10 +195,15 @@ function needed(tree, graph, name) {
       const range = root[pkg] ?? own[pkg] ?? info.version;
       modules.set(pkg, { library: libraryRoot, via, range, plugin: info.plugin });
     };
+    const notInApp = outsideAppOnly(tree, libraryRoot);
     for (const pkg of importsOf(graph, library)) {
       const info = workspace.installed(pkg, from);
+      const peers = (info?.peers ?? []).map((peer) => [peer, workspace.installed(peer, info.dir)]);
+      // Only a package that would add something is worth reading the library's files for.
+      if (!info?.native && !peers.some(([, peer]) => peer?.native)) continue;
+      if (notInApp(pkg)) continue;
       add(pkg, info);
-      for (const peer of info?.peers ?? []) add(peer, workspace.installed(peer, info.dir), pkg);
+      for (const [peer, peerInfo] of peers) add(peer, peerInfo, pkg);
     }
   }
   return modules;

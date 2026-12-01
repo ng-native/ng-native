@@ -138,14 +138,16 @@ so there the gap shows only for a module from outside the SDK. A library that is
 the app lists has its `dependencies` and required peers linked, and not its `devDependencies` or
 optional peers.
 
-The generator registers `@ng-native/nx:sync-native-modules`, a sync generator, on the app's
-`start`, `export` and `prebuild` targets. Before any of them runs, it adds to the app's
-`package.json` each native module its libraries import that it does not list, and the module's
-config plugin to `app.json` where Expo does not apply it on its own. `nx sync` applies the same
-changes by hand, and `nx sync:check` fails when there are any to make, for CI. It only adds: a
-module stays listed when no library imports it any more. An `@ng-native/expo` service reaches its
-module only when it is injected, so list those modules in the app yourself, as each module's page
-says. `npx expo install --check` checks the versions of the app's own dependencies only.
+The generator registers `@ng-native/nx:sync-native-modules`, a sync generator, on the app's `start`,
+`export` and `prebuild` targets. Before any of them runs, it adds to the app's `package.json` each
+native module its libraries import that it does not list, and the module's config plugin to
+`app.json` where Expo does not apply it on its own. A module that only a library's Node tests
+(`.test` and `.spec` files), their `test-setup` file or a config file at its root import is left
+out; a `.device` test runs in the app, so its imports count. `nx sync` applies the same changes by
+hand, and `nx sync:check` fails when there are any to make, for CI. It only adds: a module stays
+listed when no library imports it any more. An `@ng-native/expo` service reaches its module only
+when it is injected, so list those modules in the app yourself, as each module's page says. `npx
+expo install --check` checks the versions of the app's own dependencies only.
 
 ## An @nx/angular workspace
 
