@@ -219,9 +219,7 @@ export class MapView {
     'angular-native.mapViewSource',
     {
       factory: () => {
-        const core = optional(
-          () => require('expo-modules-core') as typeof import('expo-modules-core'),
-        );
+        const core = optional(() => require('expo') as typeof import('expo'));
         // Only one of the two modules exists on a platform. Each map is its module's default
         // view, so its functions are under the module's own name.
         const functions = (module: string) =>

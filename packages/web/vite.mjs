@@ -25,7 +25,7 @@ const EMPTY = '\0ng-native:native-only';
 
 /**
  * The native modules `@ng-native/expo` reaches through a `require` inside a `catch`:
- * `expo-battery`, `expo-modules-core`, `@react-native-async-storage/async-storage`,
+ * `expo-battery`, `@react-native-async-storage/async-storage`,
  * `react-native-watch-connectivity`. Not every `react-native-*`: `@ng-native/components` requires
  * Reanimated and gesture-handler outside any `catch`, where a module that throws would fail the
  * page rather than the build. A `require` of one resolves to a module that throws when it is

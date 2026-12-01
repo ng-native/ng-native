@@ -42,9 +42,7 @@ export class Haptics {
     'angular-native.hapticsSource',
     {
       factory: () => {
-        const core = optional(
-          () => require('expo-modules-core') as typeof import('expo-modules-core'),
-        );
+        const core = optional(() => require('expo') as typeof import('expo'));
         return expoModule('expo-haptics', () =>
           core?.requireOptionalNativeModule<NativeHaptics>('ExpoHaptics'),
         );

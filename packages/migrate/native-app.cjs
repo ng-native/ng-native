@@ -31,7 +31,7 @@ const dependencies = {
   ...Object.fromEntries(FRAMEWORK.map((name) => [name, version])),
   '@angular/common': '^22.0.0',
   '@angular/core': '^22.0.0',
-  expo: '~58.0.16',
+  expo: '~58.1.0',
   'expo-status-bar': '~58.0.3',
   'expo-system-ui': '~58.0.6',
   react: '19.3.0',
@@ -350,11 +350,13 @@ function prebuildPins(root, wanted = dependencies) {
  * installs Vitest 5 but its plugin runs on 4, which `ng new` 22.1 and the Nx preset still start on,
  * and `@ng-native/eslint-plugin` runs on the ESLint 9 the Nx preset still starts on. Each range here
  * is that package's peer, and a test holds the two together. React Native takes any patch of the
- * minor a new app is given: a workspace made before that patch keeps the one it has.
+ * minor a new app is given, and Expo any release of the SDK from 58.0.16: a workspace made before
+ * keeps the one it has, and a second app in it takes that one rather than add another.
  */
 const accepted = {
   vitest: '^4.0.8 || ^5.0.0',
   eslint: '^9.0.0 || ^10.0.0',
+  expo: '^58.0.16',
   'react-native': '~0.88.0',
 };
 

@@ -153,6 +153,13 @@ describe('conflicts', () => {
     assert.match(problem, /react-native is 0\.86\.3 here, and Angular Native needs ~0\.88\.0/);
   });
 
+  it('accepts an earlier Expo SDK 58 a workspace already has, and names another SDK', () => {
+    assert.deepEqual(native.conflicts({ dependencies: { expo: '~58.0.16' } }), []);
+    assert.deepEqual(native.conflicts({ dependencies: { expo: '58.0.26' } }), []);
+    const [problem] = native.conflicts({ dependencies: { expo: '~57.0.0' } });
+    assert.match(problem, /expo is ~57\.0\.0 here, and Angular Native needs \^58\.0\.16/);
+  });
+
   it('ignores a range it cannot read, such as a workspace or file link', () => {
     assert.deepEqual(native.conflicts({ dependencies: { react: 'workspace:*' } }), []);
   });

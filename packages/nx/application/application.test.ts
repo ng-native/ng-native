@@ -584,10 +584,20 @@ describe('in a pnpm workspace', () => {
     await generate(tree, { directory: 'apps/mobile' });
     const app = readJson(tree, 'apps/mobile/package.json');
     assert.equal(app.main, 'src/main.ts');
-    assert.equal(app.dependencies.expo, '~58.0.16');
+    assert.equal(app.dependencies.expo, '~58.1.0');
     assert.equal(app.devDependencies.vitest, '^5.0.0');
     const root = readJson(tree, 'package.json');
     assert.equal(root.dependencies?.expo, undefined);
+  });
+
+  it("reuses the root's earlier Expo SDK 58, rather than put a second expo in the workspace", async () => {
+    const tree = pnpmWorkspace();
+    updateJson(tree, 'package.json', (manifest) => {
+      manifest.devDependencies = { ...manifest.devDependencies, expo: '~58.0.16' };
+      return manifest;
+    });
+    await generate(tree, { directory: 'apps/mobile' });
+    assert.equal(readJson(tree, 'apps/mobile/package.json').dependencies.expo, '~58.0.16');
   });
 
   it("reuses the root's Vitest and Angular when Angular Native accepts them", async () => {
@@ -922,7 +932,7 @@ describe('in a workspace that saves exact versions', () => {
     tree.write('pnpm-workspace.yaml', "packages:\n  - 'apps/*'\nsavePrefix: ''\n");
     await generate(tree, { directory: 'apps/mobile' });
     const app = readJson(tree, 'apps/mobile/package.json');
-    assert.equal(app.dependencies.expo, '58.0.19');
+    assert.equal(app.dependencies.expo, '58.1.19');
     assert.equal(app.dependencies['@angular/core'], '22.2.1');
     assert.equal(app.dependencies.react, '19.3.0');
     assert.equal(app.devDependencies.typescript, '6.0.9');
@@ -940,7 +950,7 @@ describe('in a workspace that saves exact versions', () => {
     tree.write('pnpm-workspace.yaml', "packages:\n  - 'apps/*'\nsavePrefix: ''\n");
     await generate(tree, { directory: 'apps/mobile' });
     const app = readJson(tree, 'apps/mobile/package.json');
-    assert.equal(app.dependencies.expo, '58.0.16');
+    assert.equal(app.dependencies.expo, '58.1.0');
     assert.equal(app.dependencies['@angular/core'], '22.0.0');
     assert.equal(app.devDependencies.typescript, '6.0.3');
   });
@@ -1027,7 +1037,7 @@ describe('in a workspace that saves exact versions', () => {
     const tree = integrated();
     tree.write('pnpm-workspace.yaml', "savePrefix: '' # pin everything\n");
     await generate(tree, { directory: 'apps/mobile' });
-    assert.equal(readJson(tree, 'package.json').dependencies.expo, '58.0.19');
+    assert.equal(readJson(tree, 'package.json').dependencies.expo, '58.1.19');
   });
 
   it('adds @nx/expo at the Nx running, when the workspace lists Nx at a range', async () => {
@@ -1053,7 +1063,7 @@ describe('in a workspace that saves exact versions', () => {
     await generate(tree, { directory: 'apps/mobile' });
     assert.equal(readJson(tree, 'package.json').devDependencies['vite-tsconfig-paths'], undefined);
     assert.match(tree.read('apps/mobile/vitest.config.mts', 'utf-8')!, /tsconfigPaths: true/);
-    assert.equal(readJson(tree, 'apps/mobile/package.json').dependencies.expo, '58.0.19');
+    assert.equal(readJson(tree, 'apps/mobile/package.json').dependencies.expo, '58.1.19');
   });
 
   it("keeps its own version where the root's is one the app cannot use", async () => {
@@ -1074,11 +1084,11 @@ describe('in a workspace that saves exact versions', () => {
     tree.write('.npmrc', 'save-exact=true\n');
     await generate(tree, { directory: 'apps/mobile' });
     const root = readJson(tree, 'package.json');
-    assert.equal(root.dependencies.expo, '58.0.19');
+    assert.equal(root.dependencies.expo, '58.1.19');
     assert.equal(root.dependencies['@angular/core'], '~22.2.0');
     assert.equal(root.devDependencies.vitest, '5.0.9');
     assert.equal(root.devDependencies['@expo/cli'], '58.1.19');
-    assert.equal(readJson(tree, 'apps/mobile/package.json').dependencies.expo, '58.0.19');
+    assert.equal(readJson(tree, 'apps/mobile/package.json').dependencies.expo, '58.1.19');
     assert.ok(!looked.includes('@angular/core'));
   });
 
@@ -1093,7 +1103,7 @@ describe('in a workspace that saves exact versions', () => {
       const tree = integrated();
       tree.write(file!, content!);
       await generate(tree, { directory: 'apps/mobile' });
-      assert.equal(readJson(tree, 'package.json').dependencies.expo, '58.0.19');
+      assert.equal(readJson(tree, 'package.json').dependencies.expo, '58.1.19');
     });
   }
 
@@ -1101,7 +1111,7 @@ describe('in a workspace that saves exact versions', () => {
     const tree = integrated();
     tree.write('.npmrc', 'save-exact=false\n');
     await generate(tree, { directory: 'apps/mobile' });
-    assert.equal(readJson(tree, 'package.json').dependencies.expo, '~58.0.16');
+    assert.equal(readJson(tree, 'package.json').dependencies.expo, '~58.1.0');
     assert.deepEqual(looked, []);
   });
 });

@@ -93,7 +93,7 @@ describe('a sensor', () => {
     const host = globalThis as Record<string, unknown>;
     host['require'] = (id: string) => {
       if (id === 'react-native') return { Platform: { OS: 'ios' } };
-      if (id === 'expo-modules-core') return { requireOptionalNativeModule: () => ({}) };
+      if (id === 'expo') return { requireOptionalNativeModule: () => ({}) };
       if (id === 'expo-sensors') return { Accelerometer: accelerometer, Gyroscope: gyroscope };
       throw new Error(`Cannot find module '${id}'`);
     };

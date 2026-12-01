@@ -41,8 +41,12 @@ import { SecureStorage } from '@ng-native/expo/secure-store';
 import { Storage } from '@ng-native/expo/async-storage';
 import { Updates } from '@ng-native/expo/updates';
 import { Brightness, type NativeBrightness } from '@ng-native/expo/brightness';
-import { cameraPermission, microphonePermission } from '@ng-native/expo/camera';
-import { ExpoLivePhoto, ExpoVideo } from '@ng-native/expo';
+import { Camera, cameraPermission, microphonePermission } from '@ng-native/expo/camera';
+import { DomComponent } from '@ng-native/expo/dom-component';
+import { Haptics } from '@ng-native/expo/haptics';
+import { MapView } from '@ng-native/expo/map-view';
+import { SearchField } from '@ng-native/expo/search-field';
+import { ExpoLivePhoto, ExpoVideo, UiBottomSheet } from '@ng-native/expo';
 import { recordingPermission } from '@ng-native/expo/audio';
 import { nativePlatform, registerPlatformComponents } from '@ng-native/fabric';
 import type { InjectionToken } from '@angular/core';
@@ -407,7 +411,7 @@ describe('the expo-hinge source', () => {
 
   it("reads expo-hinge's native module, without loading expo-hinge itself", () => {
     const { core, added } = expoHingeModule();
-    const hinge = withModules({ 'expo-modules-core': core }, () => defaultSource(Foldable.HINGE));
+    const hinge = withModules({ expo: core }, () => defaultSource(Foldable.HINGE));
     assert.deepEqual(hinge?.getHinge(), { angle: 120, status: 'partiallyOpen' });
     const events: unknown[] = [];
     const subscription = hinge?.addHingeListener((event) => events.push(event));
@@ -423,7 +427,7 @@ describe('the expo-hinge source', () => {
   it('is null where the app has no expo-hinge, so expo-foldables answers', () => {
     const core = { requireOptionalNativeModule: () => null };
     assert.equal(
-      withModules({ 'expo-modules-core': core }, () => defaultSource(Foldable.HINGE)),
+      withModules({ expo: core }, () => defaultSource(Foldable.HINGE)),
       null,
     );
     assert.equal(
@@ -434,7 +438,7 @@ describe('the expo-hinge source', () => {
 
   it('answers no hinge from a module that lacks a method, rather than throwing', () => {
     const core = { requireOptionalNativeModule: () => ({}) };
-    const hinge = withModules({ 'expo-modules-core': core }, () => defaultSource(Foldable.HINGE));
+    const hinge = withModules({ expo: core }, () => defaultSource(Foldable.HINGE));
     assert.equal(hinge?.getHinge(), null);
     assert.doesNotThrow(() => hinge?.addHingeListener(() => {}).remove());
   });
@@ -700,7 +704,7 @@ describe('the camera and recording permissions', () => {
       requestRecordingPermissionsAsync: answer('granted'),
     };
     const [camera, microphone, recording] = withModules(
-      { 'react-native': ios, 'expo-modules-core': core, 'expo-audio': expoAudio },
+      { 'react-native': ios, expo: core, 'expo-audio': expoAudio },
       () => [cameraPermission(), microphonePermission(), recordingPermission()],
     );
     assert.equal(await camera.check(), true);
@@ -1443,6 +1447,32 @@ describe('the brightness source', () => {
   });
 });
 
+describe('what asks Expo for a native module, in a browser', () => {
+  // The web host makes `expo` and `react-native` modules with nothing in them, not missing ones.
+  const browser = { 'react-native': {}, expo: {} };
+
+  for (const [name, token] of Object.entries({
+    Camera: Camera.SOURCE,
+    Foldable: Foldable.HINGE,
+    Haptics: Haptics.SOURCE,
+    MapView: MapView.SOURCE,
+    SearchField: SearchField.SOURCE,
+    UiBottomSheet: UiBottomSheet.SOURCE,
+  })) {
+    it(`leaves ${name} without one`, () => {
+      assert.equal(
+        withModules(browser, () => defaultSource<unknown>(token as InjectionToken<unknown>)),
+        null,
+      );
+    });
+  }
+
+  it('leaves DomComponent without its functions', () => {
+    const source = withModules(browser, () => defaultSource(DomComponent.SOURCE));
+    assert.deepEqual(source, { baseUrl: null, functions: null });
+  });
+});
+
 describe("the video and live photo views' functions", () => {
   const prototypes = {
     ExpoVideo_VideoView: { name: 'ios video' },
@@ -1450,7 +1480,7 @@ describe("the video and live photo views' functions", () => {
     ExpoLivePhoto_LivePhotoView: { name: 'live photo' },
   };
   const core = { requireOptionalNativeModule: () => ({ ViewPrototypes: prototypes }) };
-  const on = (OS: string) => ({ 'react-native': { Platform: { OS } }, 'expo-modules-core': core });
+  const on = (OS: string) => ({ 'react-native': { Platform: { OS } }, expo: core });
 
   it('are the prototypes of the view each element commits as, per platform', () => {
     assert.equal(
@@ -1474,7 +1504,7 @@ describe("the video and live photo views' functions", () => {
     );
     const empty = {
       'react-native': { Platform: { OS: 'android' } },
-      'expo-modules-core': { requireOptionalNativeModule: () => null },
+      expo: { requireOptionalNativeModule: () => null },
     };
     assert.equal(
       withModules(empty, () => defaultSource(ExpoLivePhoto.SOURCE)),

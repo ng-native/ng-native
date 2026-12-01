@@ -206,7 +206,7 @@ describe('ng add', () => {
 
   it("adds the app's dependencies and keeps every version the workspace already had", async () => {
     const manifest = json(tree, 'package.json');
-    assert.equal(manifest.dependencies.expo, '~58.0.16');
+    assert.equal(manifest.dependencies.expo, '~58.1.0');
     assert.equal(manifest.dependencies['react-native'], '0.88.1');
     assert.equal(manifest.dependencies['@ng-native/platform'], version);
     assert.equal(manifest.devDependencies['@ng-native/testing'], version);

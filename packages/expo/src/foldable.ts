@@ -109,9 +109,9 @@ export class Foldable {
   static readonly HINGE = new InjectionToken<ExpoHinge | null>('angular-native.expoHinge', {
     factory: () => {
       const module = optional(() =>
-        (
-          require('expo-modules-core') as typeof import('expo-modules-core')
-        ).requireOptionalNativeModule<ExpoHingeModule>('ExpoHinge'),
+        (require('expo') as typeof import('expo')).requireOptionalNativeModule<ExpoHingeModule>(
+          'ExpoHinge',
+        ),
       );
       if (!module) return null;
       return {
