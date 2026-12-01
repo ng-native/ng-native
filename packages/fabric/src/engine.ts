@@ -7714,7 +7714,27 @@ function diffProps(
   for (const key of Object.keys(prev)) {
     if (!(key in next)) (payload ??= {})[key] = null;
   }
+  if (payload && 'accessibilityState' in payload) enableAgain(payload, prev, next);
   return payload;
+}
+
+/**
+ * Say `disabled: false` to an Android view that stops being disabled. React Native before 0.88
+ * enables one only when told so: a state that is null, or leaves `disabled` out, keeps it
+ * disabled. A view another prop disables, such as a field that is not editable, is left alone,
+ * since all of them set the same flag on it.
+ */
+function enableAgain(
+  payload: Record<string, unknown>,
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+): void {
+  if (platformOS !== 'android') return;
+  const was = prev['accessibilityState'] as { disabled?: unknown } | null | undefined;
+  const state = next['accessibilityState'] as { disabled?: unknown } | null | undefined;
+  if (was?.disabled !== true || state?.disabled != null) return;
+  if (next['editable'] === false || next['enabled'] === false || next['disabled'] === true) return;
+  payload['accessibilityState'] = { ...state, disabled: false };
 }
 
 /**
