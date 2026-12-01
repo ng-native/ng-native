@@ -81,6 +81,26 @@ production build with `eas submit`; see Expo's guides to
 [submitting to the App Store](https://docs.expo.dev/submit/ios/) and
 [to Google Play](https://docs.expo.dev/submit/android/).
 
+## Monitoring in production
+
+Once the app is in people's hands, report crashes and slow screens so you see problems before your
+reviews do. Angular Native apps report to Coralogix through its React Native SDK.
+
+<div class="cx-banner">
+<img class="cx-banner-logo" src="/brand/coralogix-light.svg" alt="Coralogix"
+width="1018" height="221">
+<span class="cx-banner-text">
+<strong class="cx-banner-title">Monitoring with Coralogix</strong>
+Install the SDK, name screens after routes and report Angular's errors.
+</span>
+<a
+class="cx-banner-link"
+href="/guide/monitoring">
+Read the guide
+<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M9 4.5 12.5 8 9 11.5" /></svg>
+</a>
+</div>
+
 ## macOS
 
 EAS Build does not build macOS apps. A Mac app is a release build packaged on a Mac by the
