@@ -225,3 +225,27 @@ TEST_CASE("the account's home comes from the user database, not HOME") {
     CHECK(home[0] == '/');
   }
 }
+
+TEST_CASE("a {resources}/ program and argument are pinned in the app's resources alone") {
+  // A folder whose name reads as a placeholder is still only a folder.
+  std::string folder = "/Applications/My {a:.*} App.app/Contents/Resources/resources";
+  auto lookup = at({folder + "/bin/server"});
+  CHECK_FALSE(ngn::resolveProgram("{resources}/bin/server", lookup));
+  lookup.resources = folder;
+  CHECK(ngn::resolveProgram("{resources}/bin/server", lookup) == folder + "/bin/server");
+  lookup.resources = "relative";
+  CHECK_FALSE(ngn::resolveProgram("{resources}/bin/server", lookup));
+  for (const char *program : {"{resources}/", "{resources}/../server", "{resources}/bin//server", "{resources}/./server"}) {
+    CAPTURE(program);
+    CHECK(ngn::programProblem(program)->find("normalized resources") != std::string::npos);
+  }
+  CHECK(ngn::programProblem("{resources}/bin/bash")->find("runs its arguments") != std::string::npos);
+  CHECK(ngn::programProblem("{other}/server")->find("relative") != std::string::npos);
+  CHECK_THROWS_AS(ngn::parseArgument("{resources}/../../evil.mjs"), ngn::SpawnRuleError);
+
+  auto placed = ngn::withResourceArguments({"node", {"{resources}/main.mjs", "--port", "{port:\\d+}"}}, folder);
+  REQUIRE(placed);
+  CHECK(placed->args == std::vector<std::string>{folder + "/main.mjs", "--port", "{port:\\d+}"});
+  CHECK_FALSE(ngn::parseArgument(placed->args[0]).placeholder);
+  CHECK_FALSE(ngn::withResourceArguments({"node", {"{resources}/main.mjs"}}, ""));
+}

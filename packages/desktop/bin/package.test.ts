@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { main, system } from './cli.mjs';
@@ -80,6 +81,9 @@ function fakeMac(
     mkdir: () => {},
     readBytes: () => new Uint8Array(),
     files: () => [],
+    realpath: (file) => file,
+    isFolder: () => false,
+    head: () => new Uint8Array(),
     symlink: () => {},
     readFile: () => '',
     warn: () => {},
@@ -606,6 +610,43 @@ describe('packageApp', () => {
 
   // Into the staging folder, which the bundle is already in: hermesc writes beside its output and
   // makes no folder, and an app with no assets has no Resources until something is copied there.
+  for (const [format, env, flags] of [
+    ['app', {}, []],
+    ['dmg', DMG_ENV, ['--options', 'runtime', '--timestamp']],
+    ['mas', MAS_ENV, ['--timestamp']],
+  ] as const) {
+    it(`copies the resources into a ${format} and signs their programs before the app`, async () => {
+      const declared = [{ from: 'helpers/{os}-{arch}', to: 'helpers' }];
+      const { sys, calls, copied } = fakeMac({ env: { ...env } });
+      const config = sys.expoConfig;
+      sys.expoConfig = (from) => ({
+        ...config(from),
+        plugins: [['@ng-native/desktop', { resources: declared }]],
+      });
+      const source = path.join(sys.cwd(), 'helpers/macos-universal');
+      sys.exists = (file) =>
+        file === HERMESC || file === source || file.endsWith('/Resources/resources');
+      sys.files = () => [
+        { path: 'helpers/data.txt', mode: 0o644 },
+        { path: 'helpers/server', mode: 0o755 },
+      ];
+      sys.head = (file) =>
+        file.endsWith('/server')
+          ? new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 1])
+          : new Uint8Array(8);
+      await quiet(() => main(['package', '--os', 'macos', '--format', format], sys));
+
+      const target = copied.find(([from]) => from === source)![1];
+      assert.match(target, /\/Contents\/Resources\/resources\/helpers$/);
+      const signed = calls.filter(
+        ({ command, args }) => command === 'codesign' && args[0] === '--force',
+      );
+      assert.equal(signed[0]!.args.at(-1), `${target}/server`);
+      assert.match(signed[1]!.args.at(-1)!, /\.app$/);
+      for (const flag of flags) assert.ok(signed[0]!.args.includes(flag), flag);
+    });
+  }
+
   it('compiles the bundle to Hermes bytecode with the hermesc the host was built against', async () => {
     const { sys, calls, copied } = fakeMac();
     await quiet(() => packageApp(macPackage([]), sys));

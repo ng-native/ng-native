@@ -4,8 +4,9 @@
 // anchored as a whole and never taking an option unless its pattern starts with `-`; a placeholder
 // followed by `...` takes zero or more arguments. Shells and programs that run their arguments as
 // a command are refused, a bare name runs only where it was pinned at startup on SEARCH_PATH, a
-// `~/` path only where it was pinned in the account's home folder, and no program or argument may
-// hold a NUL.
+// `~/` path only where it was pinned in the account's home folder, a `{resources}/` path (a program
+// or a literal argument) only in the running app's resources, and no program or argument may hold a
+// NUL.
 #pragma once
 
 #include <functional>
@@ -69,6 +70,9 @@ struct ProgramLookup {
   std::vector<std::string> searchPath;
   // The account's home folder, absolute, that a `~/` program is in. Empty, one is absent.
   std::string home;
+  // The running app's resources folder, absolute, that a `{resources}/` path is in. Empty, one is
+  // absent.
+  std::string resources;
 };
 
 // The account's home folder from the user database, by user id: never `HOME`, which whoever
@@ -77,6 +81,10 @@ std::string accountHome();
 
 // Where a declared program runs from, pinned once at startup, or nothing when it is absent.
 std::optional<std::string> resolveProgram(const std::string &program, const ProgramLookup &lookup);
+
+// `capability` with each literal argument in the app's resources (`{resources}/...`) as its absolute
+// path under `resources`, or nothing when it has one and the app has no resources.
+std::optional<SpawnCapability> withResourceArguments(SpawnCapability capability, const std::string &resources);
 
 // Only the declared variables of `env`, and none holding a NUL.
 std::map<std::string, std::string> filterEnvironment(

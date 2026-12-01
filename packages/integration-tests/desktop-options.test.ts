@@ -75,9 +75,35 @@ describe('the desktop plugin options', () => {
     ]);
   });
 
+  it('checks where resources come from and go, and that a spawn rule names one', () => {
+    const problems = (resources: unknown, spawn: unknown[] = []) =>
+      desktopOptionProblems({ resources, capabilities: { spawn } });
+    const helpers = { from: '../helpers/{os}-{arch}', to: 'helpers' };
+    const rule = { program: '{resources}/helpers/node', args: ['{resources}/helpers/main.mjs'] };
+    assert.deepEqual(problems([helpers, { from: 'one.txt', to: 'helpers.txt' }], [rule]), []);
+    assert.match(problems([], [rule])[0]!, /^capabilities\.spawn\[0\]: .*none of the declared/);
+    assert.equal(problems([{ from: 'x', to: 'help' }], [rule]).length, 2);
+    for (const to of ['', '/abs', '../up', 'a/../b', 'a//b', 'a/', 'a\\b', 7, undefined]) {
+      assert.match(problems([{ from: 'x', to }])[0]!, /^resources\[0\]\.to: must be/, String(to));
+    }
+    // A dev run links each one, so one inside another would be written into its source.
+    for (const to of ['helpers', 'Helpers', 'helpers/inner']) {
+      assert.match(problems([helpers, { from: 'x', to }])[0]!, /overlaps helpers/, to);
+    }
+    assert.match(
+      problems([
+        { from: 'x', to: 'a/b' },
+        { from: 'y', to: 'a' },
+      ])[0]!,
+      /overlaps a\/b/,
+    );
+    assert.match(problems([{ from: '', to: 'a' }])[0]!, /^resources\[0\]\.from/);
+    assert.match(problems([{ ...helpers, form: 'x' }])[0]!, /^resources\[0\]\.form/);
+  });
+
   it('reports a key it does not know, so a misspelling is not a capability missing', () => {
     assert.deepEqual(desktopOptionProblems({ capabilites: {} }), [
-      'capabilites: is not an option (expected one of documentTypes, capabilities, deny)',
+      'capabilites: is not an option (expected one of documentTypes, capabilities, resources, deny)',
     ]);
     assert.match(
       desktopOptionProblems({ capabilities: { spawns: [] } })[0]!,

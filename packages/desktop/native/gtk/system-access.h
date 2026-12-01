@@ -19,8 +19,10 @@ bool insideFlatpak();
 
 // Processes' setup: the environment the app started with, `os`'s search path (with the app's own
 // /app/bin first inside a Flatpak, whose spawns stay in the sandbox), and the capabilities
-// declared as `capabilitiesJson`, none when that is not JSON.
-ProcessesSetup processesSetup(const HostOs &os, const std::string &capabilitiesJson, bool flatpak);
+// declared as `capabilitiesJson`, none when that is not JSON. `resources` is the folder of the files
+// the app ships.
+ProcessesSetup processesSetup(const HostOs &os, const std::string &capabilitiesJson, const std::string &resources,
+                              bool flatpak);
 
 // Opens `uri` in the app the desktop chose for it, through the OpenURI portal, or GTK's launcher
 // where no portal answers; `done` hears whether it opened, on the main context.

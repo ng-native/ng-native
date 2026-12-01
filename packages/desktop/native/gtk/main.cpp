@@ -802,7 +802,8 @@ int main(int argc, char *argv[]) {
     gHost.mounting->tree().setScrollOffset(tag, offset);
   });
 
-  static ngn::ProcessesSetup processes = ngn::gtk::processesSetup(os, settings.capabilitiesJson, ngn::gtk::insideFlatpak());
+  static ngn::ProcessesSetup processes = ngn::gtk::processesSetup(
+      os, settings.capabilitiesJson, settings.resources, ngn::gtk::insideFlatpak());
   auto folders = ngn::gtk::fileFolders(appData, caches, settings.test ? settings.test->temp() : g_get_tmp_dir());
   if (auto path = ngn::pathOfUri(bundle)) {
     // An exported bundle on disk: its assets are beside it.

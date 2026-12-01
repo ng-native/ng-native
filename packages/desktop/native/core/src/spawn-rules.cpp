@@ -20,6 +20,9 @@ const std::set<std::string> kRefusedPrograms{
     // the session or the mount namespace (flatpak-spawn --host, systemd-run, nsenter, chroot).
     "pkexec", "busybox", "flatpak-spawn", "systemd-run", "nsenter", "chroot"};
 
+// What a path in the app's own resources starts with, in a program or a literal argument.
+const std::string kResourcesPrefix = "{resources}/";
+
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
   return s;
@@ -63,6 +66,11 @@ bool passes(const ArgumentRule &rule, const std::string &arg) {
   return std::regex_match(arg, rule.pattern);
 }
 
+bool normalized(const std::string &relative) {
+  auto parts = segments(relative);
+  return std::none_of(parts.begin(), parts.end(), [](const auto &part) { return part.empty() || part == "." || part == ".."; });
+}
+
 bool fits(const ArgumentRule &rule, const std::string &arg) {
   return rule.placeholder ? passes(rule, arg) : rule.value == arg;
 }
@@ -89,16 +97,19 @@ std::optional<std::string> programProblem(const std::string &program) {
   }
   bool home = program.rfind("~/", 0) == 0;
   if (program[0] == '/' || home) {
-    auto parts = segments(program.substr(home ? 2 : 1));
-    for (const auto &part : parts) {
-      if (part.empty() || part == "." || part == "..") {
-        return program + (home ? " is not a normalized home path" : " is not a normalized absolute path");
-      }
+    if (!normalized(program.substr(home ? 2 : 1))) {
+      return program + (home ? " is not a normalized home path" : " is not a normalized absolute path");
+    }
+    return std::nullopt;
+  }
+  if (program.starts_with(kResourcesPrefix)) {
+    if (!normalized(program.substr(kResourcesPrefix.size()))) {
+      return program + " is not a normalized resources path";
     }
     return std::nullopt;
   }
   if (program.find_first_of("\\/") != std::string::npos) {
-    return program + " is a relative path: give an absolute path, a ~/ path or a bare name";
+    return program + " is a relative path: give an absolute path, a ~/ path, a {resources}/ path or a bare name";
   }
   if (program == "." || program == "..") {
     return program + " is not a program";
@@ -141,6 +152,9 @@ ArgumentRule parseArgument(const std::string &arg) {
   static const std::regex placeholder(R"(^\{([A-Za-z_][A-Za-z0-9_]*):([\s\S]+)\}(\.\.\.)?$)");
   std::smatch m;
   if (!std::regex_match(arg, m, placeholder)) {
+    if (arg.starts_with(kResourcesPrefix) && !normalized(arg.substr(kResourcesPrefix.size()))) {
+      throw SpawnRuleError(arg + " is not a normalized resources path");
+    }
     return ArgumentRule{.value = arg};
   }
   std::string name = m[1];
@@ -274,6 +288,11 @@ std::optional<std::string> resolveProgram(const std::string &program, const Prog
       home.pop_back();
     }
     candidates.push_back(home + program.substr(1));
+  } else if (program.starts_with(kResourcesPrefix)) {
+    if (!lookup.resources.starts_with('/')) {
+      return std::nullopt;
+    }
+    candidates.push_back(lookup.resources + "/" + program.substr(kResourcesPrefix.size()));
   } else {
     for (const auto &dir : lookup.searchPath) {
       candidates.push_back(dir + "/" + program);
@@ -289,6 +308,19 @@ std::optional<std::string> resolveProgram(const std::string &program, const Prog
     return candidate;
   }
   return std::nullopt;
+}
+
+std::optional<SpawnCapability> withResourceArguments(SpawnCapability capability, const std::string &resources) {
+  for (auto &arg : capability.args) {
+    if (!arg.starts_with(kResourcesPrefix)) {
+      continue;
+    }
+    if (!resources.starts_with('/')) {
+      return std::nullopt;
+    }
+    arg = resources + "/" + arg.substr(kResourcesPrefix.size());
+  }
+  return capability;
 }
 
 std::map<std::string, std::string> filterEnvironment(

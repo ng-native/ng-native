@@ -22,6 +22,7 @@ import { hostCapabilities } from './app-config.mjs';
 import { checkLinuxFlags, LINUX_FORMATS, packageLinux } from './package-linux.mjs';
 import { plist } from './plist.mjs';
 import { prepareHost, readExpoConfig, UsageError } from './host.mjs';
+import { copyResources, resourceSources, signResources } from './resources.mjs';
 
 /** The oldest macOS a packaged app runs on. */
 export const MINIMUM_MACOS = '14.0';
@@ -382,6 +383,11 @@ export function sandboxProblems(config) {
   if ((capabilities.paths ?? []).length > 0) {
     problems.push(
       'capabilities.paths: the App Sandbox reaches only the files the user picks, so declared paths are absent in a mas build.',
+    );
+  }
+  if ((config.options.resources ?? []).length > 0) {
+    problems.push(
+      'resources: they are in the app, but the App Store takes a program among them only when its own entitlements turn on the App Sandbox.',
     );
   }
   return problems;
@@ -833,6 +839,10 @@ async function packageMac(options, sys) {
   const hermesc = hermesCompiler(sys, buildDir);
   if (options.format === 'mas') for (const line of sandboxProblems(config)) sys.warn(line);
   const bundleIdentifier = config.bundleIdentifier ?? fallbackIdentifier(options.format, expo);
+  const shipped = resourceSources(sys, cwd, config, {
+    os: 'macos',
+    arch: options.arch,
+  });
 
   const output = path.resolve(cwd, options.output);
   const staging = path.join(cwd, '.expo', 'ng-native-desktop', 'package');
@@ -870,6 +880,7 @@ async function packageMac(options, sys) {
     ? compileIcon(sys, path.resolve(cwd, config.icon), resources, staging)
     : null;
   copyDocumentIcons(sys, cwd, config, resources);
+  copyResources(sys, shipped, resources);
   if (options.feedUrl) embedSparkle(sys, buildDir, contents);
   sys.writeFile(
     path.join(contents, 'Info.plist'),
@@ -887,7 +898,7 @@ async function packageMac(options, sys) {
 
   const made = [app];
   if (options.format === 'app') {
-    signAdHoc(sys, app, hermes);
+    signAdHoc(sys, app, { hermes, staging });
   } else if (options.format === 'dmg' && keys) {
     made.push(
       ...shipDmg(sys, {
@@ -931,16 +942,23 @@ function fallbackIdentifier(format, expo) {
 }
 
 /**
- * An `app` build's ad hoc signature, for this Mac: the embedded Hermes framework first, then the app.
+ * An `app` build's ad hoc signature, for this Mac: the app's resources and the embedded Hermes
+ * framework first, then the app.
  *
  * @param {System} sys
  * @param {string} app
- * @param {string | null} hermes
+ * @param {{ hermes: string | null, staging: string }} build
  */
-function signAdHoc(sys, app, hermes) {
-  for (const target of hermes ? [hermes, app] : [app]) {
-    expectSuccess(sys.run('codesign', ['--force', '--sign', '-', target]), 'codesign failed.');
-  }
+function signAdHoc(sys, app, { hermes, staging }) {
+  /** @param {string} target @param {string[]} [extra] */
+  const sign = (target, extra = []) =>
+    expectSuccess(
+      sys.run('codesign', ['--force', ...extra, '--sign', '-', target]),
+      'codesign failed.',
+    );
+  signResources(sys, path.join(app, 'Contents', 'Resources'), staging, sign);
+  if (hermes) sign(hermes);
+  sign(app);
 }
 
 /**
@@ -1021,6 +1039,7 @@ function shipDmg(
     );
   // Nested code before the app, with the app's identity: the hardened runtime loads a framework
   // only from the app's own team.
+  signResources(sys, path.join(app, 'Contents', 'Resources'), staging, sign);
   if (hermes) sign(hermes);
   if (options.feedUrl) signSparkle(path.join(app, 'Contents', 'Frameworks', 'Sparkle.framework'));
   sign(app, ['--entitlements', file]);
@@ -1129,24 +1148,15 @@ function shipMas(
     push,
   });
   sys.writeFile(file, /** @type {string} */ (granted));
-  if (hermes) {
+  /** @param {string} target @param {string[]} [extra] */
+  const sign = (target, extra = []) =>
     expectSuccess(
-      sys.run('codesign', ['--force', '--timestamp', '--sign', keys.identity, hermes]),
-      `codesign could not sign ${HERMES_FRAMEWORK}.`,
+      sys.run('codesign', ['--force', '--timestamp', ...extra, '--sign', keys.identity, target]),
+      `codesign could not sign ${path.basename(target)}.`,
     );
-  }
-  expectSuccess(
-    sys.run('codesign', [
-      '--force',
-      '--timestamp',
-      '--entitlements',
-      file,
-      '--sign',
-      keys.identity,
-      app,
-    ]),
-    `codesign could not sign ${path.basename(app)}.`,
-  );
+  signResources(sys, path.join(app, 'Contents', 'Resources'), staging, sign);
+  if (hermes) sign(hermes);
+  sign(app, ['--entitlements', file]);
   const pkg = path.join(output, `${config.name}.pkg`);
   expectSuccess(
     sys.run('productbuild', [

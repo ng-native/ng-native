@@ -2,7 +2,7 @@
  * The `@ng-native/desktop` plugin's options in `app.json`, and their validation. They hold only
  * what has to exist before JavaScript runs: the document types the app opens, its declared
  * capabilities (programs it spawns, environment variables it reads and paths outside its own
- * folders), and the libraries kept out of the desktop build.
+ * folders), the files it ships for them, and the libraries kept out of the desktop build.
  *
  *   ["@ng-native/desktop", {
  *     "documentTypes": [{ "name": "Markdown", "extensions": ["md"], "role": "editor" }],
@@ -11,6 +11,7 @@
  *       "env": ["HOME", "LANG"],
  *       "paths": [{ "path": "~/Projects", "access": "readwrite" }]
  *     },
+ *     "resources": [{ "from": "helpers/{os}-{arch}", "to": "helpers" }],
  *     "deny": ["react-native-some-library"]
  *   }]
  *
@@ -18,7 +19,12 @@
  * plugin's permission option) declare them for every OS. Plain TypeScript with no Angular, so the
  * config plugin can run it in Node.
  */
-import { SpawnRuleError, compileCapability, type SpawnCapability } from './spawn-rules.ts';
+import {
+  RESOURCES_PREFIX,
+  SpawnRuleError,
+  compileCapability,
+  type SpawnCapability,
+} from './spawn-rules.ts';
 
 /** A kind of document the app opens from Finder, by its file extensions. */
 export interface DocumentType {
@@ -55,10 +61,23 @@ export interface DesktopCapabilities {
   readonly paths?: readonly PathCapability[];
 }
 
+/** A file or folder the app ships, which a `{resources}/` path in `capabilities.spawn` names. */
+export interface DesktopResource {
+  /**
+   * The file or folder, from the project. `{os}` is `macos` or `linux`, and `{arch}` is `arm64`,
+   * `x64`, or `universal` for a macOS package of both, so each package takes its own build.
+   */
+  readonly from: string;
+  /** Where it goes in the app's resources, e.g. `helpers`: `{resources}/helpers` in a spawn rule. */
+  readonly to: string;
+}
+
 /** The plugin's options. */
 export interface DesktopOptions {
   readonly documentTypes?: readonly DocumentType[];
   readonly capabilities?: DesktopCapabilities;
+  /** The files and folders shipped inside the app, such as a helper program it spawns. */
+  readonly resources?: readonly DesktopResource[];
   /** npm packages whose native code stays out of the desktop build, even where they ship some. */
   readonly deny?: readonly string[];
 }
@@ -100,7 +119,7 @@ export function desktopOptionProblems(options: unknown): string[] {
   const report = (where: string, problem: string) => problems.push(`${where}: ${problem}`);
   if (options === undefined) return problems;
   if (!isRecord(options)) return ['options must be an object'];
-  unknownKeys(options, ['documentTypes', 'capabilities', 'deny'], '', report);
+  unknownKeys(options, ['documentTypes', 'capabilities', 'resources', 'deny'], '', report);
 
   list(options['documentTypes'], 'documentTypes', report, (type, where) => {
     if (!isRecord(type)) {
@@ -172,6 +191,21 @@ export function desktopOptionProblems(options: unknown): string[] {
     });
   }
 
+  const resources = resourceTargets(options['resources'], report);
+  if (isRecord(capabilities) && Array.isArray(capabilities['spawn'])) {
+    list(capabilities['spawn'], 'capabilities.spawn', report, (entry, where) => {
+      if (!isRecord(entry)) return;
+      const args: unknown[] = Array.isArray(entry['args']) ? entry['args'] : [];
+      for (const value of [entry['program'], ...args]) {
+        if (typeof value !== 'string' || !value.startsWith(RESOURCES_PREFIX)) continue;
+        const path = value.slice(RESOURCES_PREFIX.length);
+        if (!resources.some((to) => path === to || path.startsWith(`${to}/`))) {
+          report(where, `${value} is in none of the declared resources`);
+        }
+      }
+    });
+  }
+
   list(options['deny'], 'deny', report, (name, where) => {
     if (typeof name !== 'string' || !PACKAGE.test(name))
       report(where, 'is not an npm package name');
@@ -212,6 +246,38 @@ export function pathAllowed(
     ).replace(/\/$/, '');
     return target === root || target.startsWith(`${root}/`);
   });
+}
+
+/** Check the declared resources, and answer where the valid ones go. */
+function resourceTargets(
+  value: unknown,
+  report: (where: string, problem: string) => void,
+): string[] {
+  const targets: string[] = [];
+  list(value, 'resources', report, (entry, where) => {
+    if (!isRecord(entry)) {
+      report(where, 'must be an object');
+      return;
+    }
+    unknownKeys(entry, ['from', 'to'], where, report);
+    const { from, to } = entry;
+    if (typeof from !== 'string' || from === '' || from.includes('\0')) {
+      report(`${where}.from`, 'a file or folder is required');
+    }
+    if (typeof to !== 'string' || pathProblem(`/${to}`) !== null || /[\\/]$|\\/.test(to)) {
+      report(`${where}.to`, 'must be a normalized relative path, e.g. helpers');
+      return;
+    }
+    // Compared as a Mac's disk does, which takes `Helpers` and `helpers` for one folder.
+    const lower = to.toLowerCase();
+    const other = targets.find((target) => {
+      const taken = target.toLowerCase();
+      return lower === taken || lower.startsWith(`${taken}/`) || taken.startsWith(`${lower}/`);
+    });
+    if (other !== undefined) report(`${where}.to`, `${to} overlaps ${other}`);
+    targets.push(to);
+  });
+  return targets;
 }
 
 function unknownKeys(

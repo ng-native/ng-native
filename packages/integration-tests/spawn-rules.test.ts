@@ -338,6 +338,31 @@ describe('resolving a bare name', () => {
     assert.equal(resolveProgram('sh', at('/bin/sh')), null);
   });
 
+  it("pins a {resources}/ program in the app's resources alone", () => {
+    const folder = '/Applications/My {a:.*} App.app/Contents/Resources/resources';
+    const lookup = { ...at(`${folder}/bin/server`), resources: folder };
+    assert.equal(resolveProgram('{resources}/bin/server', lookup), `${folder}/bin/server`);
+    assert.equal(resolveProgram('{resources}/bin/server', at(`${folder}/bin/server`)), null);
+    assert.equal(
+      resolveProgram('{resources}/server', { ...at('app/server'), resources: 'app' }),
+      null,
+    );
+    for (const program of [
+      '{resources}/',
+      '{resources}/../server',
+      '{resources}/bin//server',
+      '{resources}/./server',
+    ]) {
+      assert.match(programProblem(program)!, /normalized resources/, program);
+    }
+    assert.match(programProblem('{resources}/bin/bash')!, /runs its arguments/);
+    assert.match(programProblem('{other}/server')!, /relative/);
+    assert.throws(
+      () => compileCapability({ program: 'node', args: ['{resources}/../../evil.mjs'] }),
+      /normalized resources/,
+    );
+  });
+
   it('pins a ~/ program in the home folder alone', () => {
     const home = { ...at('/Users/me/.local/bin/claude'), home: '/Users/me/' };
     assert.equal(resolveProgram('~/.local/bin/claude', home), '/Users/me/.local/bin/claude');

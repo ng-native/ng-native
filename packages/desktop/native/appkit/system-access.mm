@@ -105,7 +105,7 @@ bool isDeveloperStub(const std::string &path) {
 
 } // namespace
 
-ProcessesSetup processesSetup(const std::string &capabilitiesJson) {
+ProcessesSetup processesSetup(const std::string &capabilitiesJson, const std::string &resources) {
   ProcessesSetup setup;
   setup.environment = environment();
   setup.lookup = {
@@ -113,6 +113,7 @@ ProcessesSetup processesSetup(const std::string &capabilitiesJson) {
       .isStub = isDeveloperStub,
       .searchPath = macOS().searchPath,
       .home = accountHome(),
+      .resources = resources,
   };
   NSDictionary *info = NSBundle.mainBundle.infoDictionary;
   if (auto packaged = packagedApp()) {

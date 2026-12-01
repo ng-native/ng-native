@@ -8,15 +8,20 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  closeSync,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
+  readSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -198,6 +203,25 @@ export const system = {
   copy(from, to) {
     mkdirSync(path.dirname(to), { recursive: true });
     cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+  },
+  /** @param {string} file the file or folder `file` is, its links followed */
+  realpath: (file) => realpathSync(file),
+  /** @param {string} file */
+  isFolder: (file) => statSync(file).isDirectory(),
+  /**
+   * A file's first bytes, at most `length` of them.
+   *
+   * @param {string} file
+   * @param {number} length
+   */
+  head(file, length) {
+    const bytes = new Uint8Array(length);
+    const open = openSync(file, 'r');
+    try {
+      return bytes.subarray(0, readSync(open, bytes, 0, length, 0));
+    } finally {
+      closeSync(open);
+    }
   },
   /** @param {string} file */
   readFile: (file) => readFileSync(file, 'utf8'),
