@@ -149,6 +149,8 @@ A full reload follows an edit to:
 - a pipe, or a file that reads a `#private` member,
 - a `selector`, an input or an output, a directive's decorator, or a lifecycle hook added or
   removed, which Angular has already read,
+- a template, or any other file Tailwind scans, when it uses a class the generated sheet does not
+  have yet: that changes the sheet, which `src/main.ts` imports,
 - a component whose template holds a router outlet, when the edit is to what it renders,
 - a decorator's `providers` or `hostDirectives` naming a class or a function from the same file.
 
