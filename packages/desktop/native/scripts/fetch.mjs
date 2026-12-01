@@ -84,9 +84,8 @@ export const WINDOWS_NUGET = {
 export function readPins(script, version) {
   /** @type {Record<string, string>} */
   const pins = {};
-  const arm = script.match(
-    new RegExp(`^\\s*${version.replace(/\./g, '\\.')}\\)\\n([\\s\\S]*?);;`, 'm'),
-  );
+  const literal = version.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  const arm = script.match(new RegExp(`^\\s*${literal}\\)\\n([\\s\\S]*?);;`, 'm'));
   if (!arm) {
     const supported = [...script.matchAll(/^\s*(\d+\.\d+\.\d+)\)$/gm)].map((m) => m[1]);
     throw new Error(
