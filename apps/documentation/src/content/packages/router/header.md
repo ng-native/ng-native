@@ -261,6 +261,10 @@ when a suggestions list should come and go. From code, `focus()`, `blur()`, `cle
 `cancelSearch()` do the same, through a `viewChild(NativeSearchBar)`. `clear()` empties the query
 along with the field.
 
+On Android, hardware Back closes an open field before it leaves the screen, as a native search
+toolbar does; the next Back leaves it. A screen pushed over the one whose field is open gets the
+press instead.
+
 Every other input is left unset unless bound, so the platform's own default applies:
 `placeholder`, `cancelButtonText`, `hideWhenScrolling` (scroll the field away with the content, as
 iOS lists do by default), `autoCapitalize`, `obscureBackground` (dim the content while typing),

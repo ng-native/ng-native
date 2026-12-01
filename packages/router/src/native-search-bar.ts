@@ -17,6 +17,9 @@
  * a suggestions list comes and goes. `focus()`, `blur()`, `clear()` and `cancelSearch()` do those
  * from code.
  *
+ * On Android, Back closes a field open in the header before it leaves the screen, as a native
+ * search toolbar does.
+ *
  * ponytail: react-native-screens has no scope bar and no search tokens; a scope is a segmented
  * control under the header, and a token is text. Nor has its search bar a font prop on iOS or
  * Android, so the field and placeholder stay in the system font; `<search-field>` from
@@ -28,13 +31,16 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   afterRenderEffect,
   inject,
   input,
   model,
   output,
+  runInInjectionContext,
   untracked,
 } from '@angular/core';
+import { HardwareBack } from '@ng-native/device';
 import { type EngineNode, HostEngine, type NativeSyntheticEvent } from '@ng-native/fabric';
 import { HeaderSearch } from './header-search.ts';
 import { ownHost } from './own-host.ts';
@@ -114,11 +120,19 @@ export class NativeSearchBar {
     ];
     const header = inject(HeaderSearch, { optional: true });
     if (header) {
+      const closeOnBack = this.closeOnBack();
       stops.push(
-        listen('topOpen', () => header.open.set(true)),
-        listen('topClose', () => header.open.set(false)),
+        listen('topOpen', () => {
+          header.open.set(true);
+          closeOnBack.start();
+        }),
+        listen('topClose', () => {
+          header.open.set(false);
+          closeOnBack.stop();
+        }),
         // A field that goes while open gives the bar back, as native does.
         () => header.open.set(false),
+        closeOnBack.stop,
       );
     }
     inject(DestroyRef).onDestroy(() => stops.forEach((stop) => stop()));
@@ -154,6 +168,31 @@ export class NativeSearchBar {
   /** Close the search, as the Cancel button does. */
   cancelSearch(): void {
     this.engine.dispatchCommand(this.node, 'cancelSearch');
+  }
+
+  /**
+   * Back closes the open field. React Native can ask the app's handlers before the field's own
+   * native one, as it does in Expo Go, and the stack's handler would pop the screen. Subscribed when the field opens, so it is
+   * the newest handler and outranks an outlet's inside the page; in the screen's injection context,
+   * so a screen pushed over this one gets the press.
+   */
+  private closeOnBack(): { start(): void; stop(): void } {
+    const injector = inject(Injector);
+    let stop: (() => void) | null = null;
+    return {
+      start: () => {
+        stop ??= runInInjectionContext(injector, () =>
+          inject(HardwareBack).handle(() => {
+            this.cancelSearch();
+            return true;
+          }),
+        );
+      },
+      stop: () => {
+        stop?.();
+        stop = null;
+      },
+    };
   }
 
   protected onNativeText(text: string): void {

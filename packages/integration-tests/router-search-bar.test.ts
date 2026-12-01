@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, describe, it } from 'node:test';
-import type { Type, WritableSignal } from '@angular/core';
+import { type Type, type WritableSignal, signal } from '@angular/core';
+import { HardwareBack, SCREEN_IN_FRONT } from '@ng-native/device';
 import { cleanup, fireEvent, render, screen, userEvent } from '@ng-native/testing';
 import { registerScreenComponents } from '../router/src/screens.ts';
 import { compileFixture } from './compile.ts';
@@ -176,5 +177,118 @@ describe('native search bar open in a header', () => {
     (instance as { searchable: WritableSignal<boolean> }).searchable.set(false);
     await detectChanges();
     assert.equal(touchable('item'), true);
+  });
+});
+
+// React Native asks the app's Back handlers before the open field's own native one, so the stack's
+// handler popped the screen with the search still open (#2042).
+describe('Back with the header search open', () => {
+  let Header: Type<unknown>;
+  /** Every handler given the button, oldest first, as React Native holds them. */
+  let handlers: (() => boolean)[];
+  /** How many presses the stack under the page, subscribed before it, took. */
+  let popped: number;
+
+  before(async () => {
+    registerScreenComponents();
+    const mod = await compileFixture('fixtures/search-bar.ts');
+    Header = mod['SearchInHeader'] as Type<unknown>;
+  });
+
+  afterEach(() => cleanup());
+
+  /** Press the button: the newest handler first, until one takes it. */
+  const pressBack = () => [...handlers].reverse().some((handler) => handler());
+
+  const renderHeader = (inFront = signal(true)) => {
+    popped = 0;
+    handlers = [
+      () => {
+        popped += 1;
+        return true;
+      },
+    ];
+    return render(Header, {
+      providers: [
+        {
+          provide: HardwareBack.SOURCE,
+          useValue: {
+            subscribe: (handler: () => boolean) => {
+              handlers.push(handler);
+              return () => handlers.splice(handlers.indexOf(handler), 1);
+            },
+          },
+        },
+        { provide: SCREEN_IN_FRONT, useValue: inFront },
+      ],
+    });
+  };
+
+  const cancels = (fabric: { commands: { name: string }[] }) =>
+    fabric.commands.filter((command) => command.name === 'cancelSearch').length;
+
+  it('closes the open field instead of leaving the screen', async () => {
+    const { fabric } = await renderHeader();
+    const bar = fabric.find('RNSSearchBar')!;
+    await fireEvent(bar, 'open', {});
+
+    assert.equal(pressBack(), true);
+    assert.equal(cancels(fabric), 1);
+    assert.equal(popped, 0, 'the stack did not pop the screen');
+  });
+
+  it('leaves the screen on the next press, once the field has closed', async () => {
+    const { fabric } = await renderHeader();
+    const bar = fabric.find('RNSSearchBar')!;
+    await fireEvent(bar, 'open', {});
+    pressBack();
+    await fireEvent(bar, 'close', {});
+
+    pressBack();
+    assert.equal(popped, 1);
+    assert.equal(cancels(fabric), 1);
+  });
+
+  it('leaves the screen while the field is closed', async () => {
+    const { fabric } = await renderHeader();
+    pressBack();
+    assert.equal(popped, 1);
+    assert.equal(cancels(fabric), 0);
+  });
+
+  it('closes the field before a handler subscribed after the page, as an outlet in it is', async () => {
+    const { fabric } = await renderHeader();
+    let inner = 0;
+    handlers.push(() => {
+      inner += 1;
+      return true;
+    });
+    await fireEvent(fabric.find('RNSSearchBar')!, 'open', {});
+
+    pressBack();
+    assert.equal(cancels(fabric), 1);
+    assert.equal(inner, 0);
+  });
+
+  it('leaves the press to a screen pushed over the one whose field is open', async () => {
+    const inFront = signal(true);
+    const { fabric } = await renderHeader(inFront);
+    await fireEvent(fabric.find('RNSSearchBar')!, 'open', {});
+    inFront.set(false);
+
+    pressBack();
+    assert.equal(popped, 1);
+    assert.equal(cancels(fabric), 0);
+  });
+
+  it('leaves the screen once a field that was open has gone', async () => {
+    const { fabric, instance, detectChanges } = await renderHeader();
+    await fireEvent(fabric.find('RNSSearchBar')!, 'open', {});
+    (instance as { searchable: WritableSignal<boolean> }).searchable.set(false);
+    await detectChanges();
+
+    pressBack();
+    assert.equal(popped, 1);
+    assert.equal(cancels(fabric), 0);
   });
 });
