@@ -11,8 +11,6 @@ town, postcode and country. It needs no permission and no API key. It is `@ng-na
 native code: MapKit on iOS, the platform's geocoder on Android, and MapKit on macOS through the
 desktop host.
 
-<!-- platforms: AddressSearch -->
-
 ## Install
 
 Nothing to install beyond `@ng-native/expo`. Its native half is in a development build; Expo Go
@@ -126,3 +124,7 @@ In Expo Go, on the web and in Node tests there is no native module: the suggesti
 ## Reference
 
 <!-- api: AddressSearch -->
+
+## Compatibility
+
+<!-- platforms: AddressSearch -->

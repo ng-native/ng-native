@@ -109,3 +109,7 @@ Off a device `animate()` still runs the change and resolves, without animating i
 ## Reference
 
 <!-- api: LayoutAnimation -->
+
+## Compatibility
+
+<!-- platforms: LayoutAnimation -->

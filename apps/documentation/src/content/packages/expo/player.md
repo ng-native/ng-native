@@ -12,8 +12,6 @@ What these functions add is the two things a component needs and cannot get othe
 is _released_ when the component is destroyed, and its changing state is _readable_, because the
 player's own properties are plain mutable fields no template can watch.
 
-<!-- platforms: videoPlayer, audioPlayer, audioRecorder -->
-
 ## Install
 
 ```sh
@@ -288,3 +286,7 @@ names the module and the commands that fix it; see
 `<expo-video>` with no `expo-video` installed commits as `UnimplementedNativeView` rather than
 throwing, since the element is registered independently of whether the JavaScript module was ever
 asked for a player.
+
+## Compatibility
+
+<!-- platforms: videoPlayer, audioPlayer, audioRecorder -->

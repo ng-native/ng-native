@@ -96,3 +96,7 @@ keeps the app's insets, and a `<safe-area-view>` inside it:
 ## Reference
 
 <!-- api: Modal -->
+
+## Compatibility
+
+<!-- platforms: anchor -->

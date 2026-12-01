@@ -7,8 +7,6 @@ summary: Read and write the pasteboard, and count changes without prompting for 
 
 `Clipboard` reads and writes the system pasteboard, bound to `expo-clipboard`.
 
-<!-- platforms: Clipboard -->
-
 ## Install
 
 ```sh
@@ -72,3 +70,7 @@ empty string. `write()` resolves without doing anything.
 ## Reference
 
 <!-- api: Clipboard -->
+
+## Compatibility
+
+<!-- platforms: Clipboard -->

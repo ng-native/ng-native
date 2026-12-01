@@ -1,6 +1,7 @@
 ---
 title: Menus and shortcuts
 summary: A menu bar, context menus, press menus and shortcuts, written once as elements for any OS.
+art: menus
 ---
 
 # Menus and shortcuts
@@ -197,3 +198,7 @@ fires `(press)`.
 <!-- api: PressMenu -->
 
 <!-- api: Shortcut -->
+
+## Compatibility
+
+<!-- platforms: MenuBar, Shortcut, ContextMenu -->

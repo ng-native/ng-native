@@ -10,8 +10,6 @@ the whole feature, and it is easy to get subtly wrong: the native splash hides i
 the first frame is drawn, so an app that loads fonts before mounting shows a blank window for as
 long as that takes.
 
-<!-- platforms: SplashScreen -->
-
 ## Install
 
 ```sh
@@ -89,3 +87,7 @@ On the web, and in a test that provides no fake, `available` is `false`. `hold()
 `hideWhenReady()` all resolve without touching anything - the app starts as though the module hides
 itself instantly, which is what actually happens: with no `expo-splash-screen`, the native splash
 hides itself on the first frame anyway.
+
+## Compatibility
+
+<!-- platforms: SplashScreen -->

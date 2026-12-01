@@ -10,8 +10,6 @@ part is not checking or downloading - both are plain promises - it is that apply
 the app**, so the shape that matters is: know one is ready, and let the app choose a moment the
 user will not lose anything at.
 
-<!-- platforms: Updates -->
-
 ## Install
 
 ```sh
@@ -110,3 +108,7 @@ without doing anything, the same behavior as running in Expo Go. `apply()` does 
 ## Reference
 
 <!-- api: Updates -->
+
+## Compatibility
+
+<!-- platforms: Updates -->

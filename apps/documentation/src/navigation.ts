@@ -100,7 +100,7 @@ export const GUIDE: NavSection = {
     },
     {
       path: 'guide/desktop',
-      title: 'Build for the Mac',
+      title: 'Build for desktop',
       children: [
         { path: 'guide/desktop-linux', title: 'Build for Linux' },
         { path: 'guide/desktop-differences', title: 'What differs' },

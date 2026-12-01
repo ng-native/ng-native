@@ -88,6 +88,25 @@ describe('the OS support table', () => {
     }
   });
 
+  it('keeps an explanation for each fallback-only cell', () => {
+    for (const row of OS_SUPPORT) {
+      for (const os of row.fallbackOnly ?? []) {
+        assert.ok(
+          !['yes', 'absent', 'ignored', 'inert'].includes(row.on[os]),
+          `${row.feature} on ${os}`,
+        );
+      }
+    }
+  });
+
+  it('never words a cell as absent, which the page would draw as available', () => {
+    for (const row of OS_SUPPORT) {
+      for (const [os, cell] of Object.entries(row.on)) {
+        assert.ok(cell === 'absent' || !/^absent\b/.test(cell), `${row.feature} on ${os}: ${cell}`);
+      }
+    }
+  });
+
   it('names every desktop API the imports page lists, other than those on every OS', () => {
     const apis = desktopApis().filter(
       ({ from }) => !from.startsWith('@ng-native/testing') && !from.startsWith('@ng-native/expo'),
@@ -124,7 +143,13 @@ describe('the OS support table', () => {
       ...Object.keys(components),
       ...Object.keys(router),
     ]);
-    const sources = ['packages/components/src', 'packages/device/src', 'packages/expo/src']
+    const sources = [
+      'packages/components/src',
+      'packages/device/src',
+      'packages/expo/src',
+      'packages/firebase-messaging/src',
+      'packages/nativescript/src',
+    ]
       .flatMap((dir) =>
         readdirSync(fileURLToPath(new URL(dir, root)), { recursive: true })
           .filter((file) => String(file).endsWith('.ts') && !/generated/.test(String(file)))
@@ -133,7 +158,12 @@ describe('the OS support table', () => {
       .join('\n');
     const missing = [...covered].filter((name) => {
       if (name.startsWith('(')) return !sources.includes(name.slice(1, -1));
-      return !exported.has(name) && !new RegExp(`\\b${name}\\b[?]?\\s*[:=]`).test(sources);
+      return (
+        !exported.has(name) &&
+        !new RegExp(
+          `\\b(?:class|function)\\s+${name}\\b|\\b${name}\\b[?]?\\s*(?:[:=]|\\([^\\n]*\\)\\s*:)`,
+        ).test(sources)
+      );
     });
     assert.deepEqual(missing, []);
   });

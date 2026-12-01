@@ -1,6 +1,7 @@
 ---
 title: Sidebar and split view
 summary: A sidebar beside the content, native on macOS and iPad, two columns or a stack elsewhere.
+art: sidebar
 ---
 
 # Sidebar and split view
@@ -195,3 +196,7 @@ when the prop changes, and otherwise stays as the user left it; the user folding
 `topSidebarSectionCollapse` with `{ collapsed }` to the section. An item with content is a custom
 row: its views sit in a cell of their own, which they fill, and a click on a pressable in it reaches
 the pressable while other clicks select the row.
+
+## Compatibility
+
+<!-- platforms: SplitView -->

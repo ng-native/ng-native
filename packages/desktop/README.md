@@ -37,7 +37,7 @@ toolchain first and names what to install.
 
 ## Docs
 
-- [Build for the Mac](https://ng-native.com/guide/desktop), the guide, and
+- [Build for desktop](https://ng-native.com/guide/desktop), the guide, and
   [what differs](https://ng-native.com/guide/desktop-differences) from iOS and Android
 - [Desktop](https://ng-native.com/packages/desktop): setup, running, packaging, config and native
   code

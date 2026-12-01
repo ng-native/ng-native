@@ -37,10 +37,8 @@ whether they agreed; `destructive` paints the confirm button red, as the platfor
 The buttons keep the platform's own order: on iOS, Cancel on the left and the confirming button on
 the right.
 
-`ask(title, options?)` asks for a line of text and resolves to `null` if canceled. It is iOS only:
-`Alert.prompt` has no Android equivalent, and inventing one out of a modal and a text input would be
-a dialog that looks nothing like the platform's, so on Android this resolves to `null` and a caller
-falls back to a screen of its own.
+`ask(title, options?)` asks for a line of text on iOS, macOS and Linux, and resolves to `null` if
+canceled. Android has no native prompt through this API, so the call resolves to `null` there.
 
 `choose(title, choices)` offers a short list of `Choice`s (`{ label, style? }`, with `style` one of
 `'default' | 'cancel' | 'destructive'`) and resolves to the index chosen, or `null` if dismissed. It
@@ -83,3 +81,7 @@ nothing. They show nothing on the web either.
 ## Reference
 
 <!-- api: Dialogs -->
+
+## Compatibility
+
+<!-- platforms: Dialogs, ask, notify -->

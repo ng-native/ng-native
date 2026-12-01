@@ -10,8 +10,6 @@ whether there is a connection of any kind; `reachable` is the platform's `isInte
 estimate, the same value as `connected` on iOS, and not a probe of your server. Branch an offline
 banner on it, and handle a failed request where it fails.
 
-<!-- platforms: Network -->
-
 ## Install
 
 ```sh
@@ -72,3 +70,7 @@ and queuing writes made while offline, see [Working offline](/guide/offline).
 ## Reference
 
 <!-- api: Network -->
+
+## Compatibility
+
+<!-- platforms: Network -->

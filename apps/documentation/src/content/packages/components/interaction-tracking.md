@@ -1,6 +1,7 @@
 ---
 title: Interaction tracking
 summary: Every tap, long press, scroll, swipe and gesture as a plain event for an analytics tool.
+art: interaction-tracking
 ---
 
 # Interaction tracking

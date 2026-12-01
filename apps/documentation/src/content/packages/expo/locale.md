@@ -7,8 +7,6 @@ summary: The user's preferred locales and calendar settings, kept current as the
 
 `Locale` reports the user's preferred locales and calendar settings.
 
-<!-- platforms: Locale -->
-
 Both are known at once, with no default while the platform answers, and both update when the user
 changes language or region in Settings and comes back.
 
@@ -75,3 +73,7 @@ On the web, and in a test that provides no fake, `locales` and `calendars` are e
 ## Reference
 
 <!-- api: Locale -->
+
+## Compatibility
+
+<!-- platforms: Locale -->

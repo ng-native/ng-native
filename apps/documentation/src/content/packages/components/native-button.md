@@ -1,6 +1,7 @@
 ---
 title: Native button
 summary: <native-button>, the platform's own button on macOS and iOS, and a drawn one on Android.
+art: native-button
 ---
 
 # Native button
@@ -71,3 +72,7 @@ greys it out.
 
 `<native-button>` looks like the platform's button and takes no styling beyond its size and
 margins. For a button drawn from your own CSS, use a `<pressable>`.
+
+## Compatibility
+
+<!-- platforms: NativeButton, controlSize -->

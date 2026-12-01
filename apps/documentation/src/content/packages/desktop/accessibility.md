@@ -127,3 +127,7 @@ role are set on its widget, but Orca cannot jump between them, as VoiceOver's He
 Links and Landmarks rotors let a Mac user do. The gap is GTK's, not the app's: the same keys find
 nothing in other GTK 4 apps. Orca does speak each control's role, name and state as the focus
 moves through the app by Tab.
+
+## Compatibility
+
+<!-- platforms: accessibilityLevel -->

@@ -67,8 +67,9 @@ reference, with a package's overview at `packages/<name>.md` and its detail page
   ```
 
   `title` and `summary` are required. The summary is one sentence saying what the page gets you.
-  `art` is optional, sets the drawing at the top of a component page, and must be one of the names
-  in `DOC_ART` in `apps/documentation/src/doc-art.ts`.
+  `art` sets the drawing at the top of a page. Each page in `packages/components/` needs one, which
+  `page-structure.test.ts` checks, and it is optional elsewhere. It must be one of the names in
+  `DOC_ART` in `apps/documentation/src/doc-art.ts`, so a new component page adds its drawing there.
 
 - **Heading.** The `#` heading repeats the `title`. Sections are `##`.
 - **Links.** Between pages, use the absolute route without an extension:
@@ -79,7 +80,9 @@ reference, with a package's overview at `packages/<name>.md` and its detail page
 - **Live blocks.** A line holding only `<!-- example: name -->` renders a running example, and
   `<!-- api: ClassName -->` renders an API table (`@ng-native/components#Switch` when two packages
   share a class name), and `<!-- os-support -->` the per-OS support table drawn from `OS_SUPPORT`
-  in `@ng-native/device`. Each marker sits alone on its line. See `apps/documentation/build/markdown.ts`.
+  in `@ng-native/device`. Use `<!-- platforms: ApiName -->` for a grid scoped to one page,
+  with comma-separated names for multiple APIs covered by `OS_SUPPORT`. Each marker sits alone
+  on its line. See `apps/documentation/build/markdown.ts`.
 
 ### Section names and order
 
@@ -95,12 +98,13 @@ example`.
 4. What happens without the native part: `Without the module` on an Expo page, `Off a device and
 on the web` (or `Off a device`) on a device page.
 5. `In a test`: how a test fakes or drives it. Never `Testing`.
-6. `Reference`, last, holding the page's main `<!-- api: -->` table. A table for a second class can
-   stay in the section about that class.
+6. `Reference`, holding the page's main `<!-- api: -->` table. A table for a second class can stay
+   in the section about that class.
+7. `Compatibility`, last, with the page's `<!-- platforms: -->` grid where it has one.
 
 Shell commands are fenced `sh`, not `bash`. `apps/documentation/build/page-structure.test.ts`
-checks the names, the order on `packages/expo` and `packages/device` pages, and that `Reference`
-comes last; add a name there when a new recurring section settles.
+checks the names, the order on `packages/expo` and `packages/device` pages, and that only
+`Compatibility` can follow `Reference`; add a name there when a new recurring section settles.
 
 ### What a page leaves out
 

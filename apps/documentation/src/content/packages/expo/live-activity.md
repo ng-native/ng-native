@@ -444,10 +444,11 @@ The request to APNs carries the headers `apns-push-type: liveactivity` and
   followed from when `liveActivity()` is next called, and one started while the app is running from
   the next `start()`.
 
-## Only on iOS
+## Platform differences
 
-Live Activities need iOS 16.4 or newer, the oldest version `expo-widgets` and Expo build for. On
-Android and the web, `expo-widgets` answers with a stand-in, and `start()` answers false.
+Live Activities need iOS 16.4 or newer on iPhone and
+[iPadOS 17 or newer on iPad](https://developer.apple.com/videos/play/wwdc2023/10184/).
+On Android and the web, `expo-widgets` answers with a stand-in, and `start()` answers false.
 Android's counterpart is an [ongoing notification](/packages/expo/ongoing-notification).
 
 ## In a test
@@ -460,3 +461,7 @@ To tap a button, provide `WIDGET_EVENTS` from `@ng-native/expo/widget` with a st
 `onTap` keeps the listener, and call it with the activity's id as `source`, the button's
 `target` and a `timestamp`. For a start token, give the stand-in a `pushToStartToken` that answers
 a signal.
+
+## Compatibility
+
+<!-- platforms: liveActivity -->

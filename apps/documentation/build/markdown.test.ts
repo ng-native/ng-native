@@ -36,53 +36,91 @@ describe("TypeScript and HTML, highlighted with Angular's grammars", () => {
 describe('the OS support table', () => {
   test('draws a row for each entry of OS_SUPPORT where a page has the marker', async () => {
     const html = await render('# Support\n\n<!-- os-support -->\n\nAfter.\n');
-    expect(html).toContain('<th>iPadOS</th>');
+    expect(html).toContain('<th scope="col">iPadOS</th>');
     expect(html).toContain('<code>UndoStack</code>');
     expect(html).toContain('list pane from 840dp, a stack below');
-    expect(html).not.toContain('os-support');
+    expect(html).not.toContain('<!-- os-support -->');
     expect(html).toContain('After.');
   });
 });
 
-describe('the platforms line', () => {
-  test('is drawn from the service row where a page has the marker', async () => {
+describe('the page compatibility grid', () => {
+  test('shows the selected API with OS headers and labeled statuses', async () => {
     const html = await render('# Dock\n\n<!-- platforms: Dock -->\n\nAfter.\n');
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
-    expect(html).toContain('Absent on Linux, iPadOS, iPhone, Android and Web host');
+    expect(html).toContain(
+      '<caption class="sr-only">Platform compatibility for <code>Dock</code></caption>',
+    );
+    expect(html).not.toContain('<th scope="row">');
+    expect([...html.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((match) => match[1])).toEqual([
+      'iOS',
+      'Android',
+      'macOS',
+      'Linux',
+      'Web',
+    ]);
+    expect(html).toContain('</svg></span><span class="sr-only">Available</span>');
+    expect(html).toContain('</svg></span><span class="sr-only">Unavailable</span>');
+    expect(html).toContain('title="Available"');
+    expect(html).toContain('title="Unavailable"');
+    expect(html).not.toContain('class="os-support-footer"');
+    expect(html).not.toContain('available()');
+    expect(html).not.toContain('<code>UndoStack</code>');
     expect(html).not.toContain('platforms:');
     expect(html).toContain('After.');
   });
 
-  test('says where a service is on more than one OS, and fails for a service with no row', async () => {
-    expect(await render('# Keyboard\n\n<!-- platforms: Keyboard -->\n')).toContain(
-      'Available on iPadOS, iPhone and Android.',
-    );
-    await expect(render('# X\n\n<!-- platforms: Nothing -->\n')).rejects.toThrow(/Nothing/);
-  });
-
-  test('names each row when the services in one marker differ, and not when they agree', async () => {
-    const html = await render(
-      '# Sensors\n\n<!-- platforms: Accelerometer, Gyroscope, LightSensor -->\n',
-    );
-    expect(html).toContain('<strong>Platforms of <code>Accelerometer</code>');
+  test('shows distinct API rows and lists shared rows only once', async () => {
+    const html = await render('# Processes\n\n<!-- platforms: Processes, Shell -->\n');
     expect(html).toContain(
-      '<strong>Platforms of <code>LightSensor</code>.</strong> Available on Android.',
+      '<th scope="row"><code>Processes</code>, <code>Processes.env</code></th>',
     );
-    const grouped = await render(
-      '# Three\n\n<!-- platforms: AddressSearch, Biometrics, LightSensor -->\n',
-    );
-    expect(grouped).toContain(
-      '<strong>Platforms of <code>AddressSearch</code>, <code>Biometrics</code>.</strong>',
-    );
-    const same = await render('# Two\n\n<!-- platforms: Accelerometer, Gyroscope -->\n');
-    expect(same).toContain('<strong>Platforms.</strong>');
-    expect(same.match(/Platforms/g)).toHaveLength(1);
+    expect(html).toContain('<th scope="row"><code>Shell</code></th>');
+    const shared = await render('# Split view\n\n<!-- platforms: SplitView, Sidebar -->\n');
+    expect(shared.match(/<tr>/g)).toHaveLength(2);
+    expect(shared).not.toContain('scope="row"');
   });
 
-  test('leaves available() out where the service has none', async () => {
+  test('preserves fallback details for host primitives and conditional support for services', async () => {
+    const effect = await render('# Visual effect\n\n<!-- platforms: VisualEffect -->\n');
+    expect(effect).toContain('Platform compatibility for <code>&lt;visual-effect&gt;</code>');
+    expect(effect).toMatch(
+      /class="os-status os-status--absent os-support-trigger"[^>]*title="plain view"/,
+    );
+    expect(effect).toContain(
+      'aria-label="Compatibility details for &lt;visual-effect&gt; on Linux: Unavailable"',
+    );
+    expect(effect).toMatch(/<span id="[^"]+" class="os-support-detail" popover>plain view<\/span>/);
+    expect(effect).not.toContain('<code>UndoStack</code>');
+    const windows = await render('# Windows\n\n<!-- platforms: AppWindows -->\n');
+    expect(
+      [...windows.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((match) => match[1]),
+    ).toEqual(['iPhone', 'Android', 'iPadOS', 'macOS', 'Linux', 'Web']);
+    expect(windows).toContain(
+      'Compatibility details for AppWindows.open, provideMainWindow on iPadOS',
+    );
+    expect(windows).toMatch(
+      /class="os-status os-status--yes os-support-trigger"[^>]*title="scenes, with ios.multipleWindows"/,
+    );
+    expect(windows).toContain('scenes, with <code>ios.multipleWindows</code>');
+  });
+
+  test('targets a unique detail popover across grids and prose blocks', async () => {
+    const html = await render(
+      '# Support\n\n<!-- platforms: AppWindows -->\n\n<!-- platforms: AppWindows -->\n\n<!-- api: AppWindows -->\n\n<!-- platforms: AppWindows -->\n',
+    );
+    const targets = [...html.matchAll(/popovertarget="([^"]+)"/g)].map((match) => match[1]);
+    expect(targets).toHaveLength(3);
+    expect(new Set(targets).size).toBe(targets.length);
+    for (const target of targets) {
+      expect(html).toContain(`id="${target}" class="os-support-detail" popover`);
+    }
+  });
+
+  test('shows unavailable statuses for views and rejects unknown APIs', async () => {
     const html = await render('# MapView\n\n<!-- platforms: MapView -->\n');
-    expect(html).toContain('Absent on Linux and Web host.');
+    expect(html).toContain('</svg></span><span class="sr-only">Unavailable</span>');
     expect(html).not.toContain('available()');
+    await expect(render('# X\n\n<!-- platforms: Nothing -->\n')).rejects.toThrow(/Nothing/);
   });
 });
 
@@ -93,7 +131,7 @@ describe('a marker in a fenced example', () => {
     );
     expect(html).toContain('os-support');
     expect(html).toContain('platforms: Nothing');
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
   });
 
   test('ends at a closing fence longer or indented differently from its opener', async () => {
@@ -102,7 +140,7 @@ describe('a marker in a fenced example', () => {
       const html = await render(
         `# Markers\n\n${open}md\n<!-- platforms: Nothing -->\n${close}\n\n<!-- platforms: Dock -->\n`,
       );
-      expect(html, close).toContain('<strong>Platforms.</strong> Available on macOS.');
+      expect(html, close).toContain('class="os-support-table"');
     }
   });
 
@@ -110,7 +148,7 @@ describe('a marker in a fenced example', () => {
     const html = await render(
       '# Markers\n\n```md\n    ```\n<!-- platforms: Nothing -->\n```\n\n<!-- platforms: Dock -->\n',
     );
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
     expect(html).toContain('platforms: Nothing');
   });
 
@@ -118,7 +156,7 @@ describe('a marker in a fenced example', () => {
     const html = await render(
       '# Markers\n\n ```md\n    ```\n<!-- platforms: Nothing -->\n```\n\n<!-- platforms: Dock -->\n',
     );
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
     expect(html).toContain('platforms: Nothing');
   });
 
@@ -126,20 +164,20 @@ describe('a marker in a fenced example', () => {
     const html = await render(
       '# Markers\n\n- Example:\n\n\t```md\n\t<!-- platforms: Nothing -->\n\t```\n\n<!-- platforms: Dock -->\n',
     );
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
     expect(html).toContain('platforms: Nothing');
   });
 
   test('takes a tab-indented run outside a list for indented code, not a fence', async () => {
     const html = await render('# Markers\n\n\t```md\n\tliteral\n\n<!-- platforms: Dock -->\n');
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
   });
 
   test('leaves a marker inside a paragraph as a comment, for a service with a row or none', async () => {
     const html = await render(
       '# Markers\n\nBefore <!-- platforms: Dock -->\n\nAgain <!-- platforms: Nothing -->\n',
     );
-    expect(html).not.toContain('Available on macOS');
+    expect(html).not.toContain('Platform compatibility');
     expect(html).toContain('<!-- platforms: Dock -->');
   });
 
@@ -147,7 +185,7 @@ describe('a marker in a fenced example', () => {
     const html = await render(
       '# Markers\n\n- Item:\n\n      <!-- platforms: Nothing -->\n\n<!-- platforms: Dock -->\n',
     );
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
     expect(html).toContain('platforms: Nothing');
   });
 
@@ -155,7 +193,7 @@ describe('a marker in a fenced example', () => {
     const html = await render(
       '# Markers\n\n    - not a list\n    <!-- platforms: Nothing -->\n\n<!-- platforms: Dock -->\n',
     );
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
     expect(html).toContain('platforms: Nothing');
   });
 
@@ -163,7 +201,7 @@ describe('a marker in a fenced example', () => {
     const html = await render(
       '# Markers\n\n1. A step:\n\n    ```md\n    <!-- platforms: Nothing -->\n    ```\n\n<!-- platforms: Dock -->\n',
     );
-    expect(html).toContain('<strong>Platforms.</strong> Available on macOS.');
+    expect(html).toContain('class="os-support-table"');
     expect(html).toContain('platforms: Nothing');
   });
 });

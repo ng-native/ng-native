@@ -61,9 +61,12 @@ shared, and as dismissed when the picker closes, the service fails, no window is
 
 ## Off a device and on the web
 
-Off a device `share()` always resolves to `false`. `Sharing` does not call the Web Share API on the
-web.
+On Linux, the web and in Node, `share()` resolves to `false`.
 
 ## Reference
 
 <!-- api: Sharing -->
+
+## Compatibility
+
+<!-- platforms: Sharing -->

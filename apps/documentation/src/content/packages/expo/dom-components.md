@@ -241,3 +241,7 @@ the page and returns the value the file exports. `options.providers` adds provid
 component's own application, for example `provideHttpClient()`.
 
 <!-- api: DomComponent -->
+
+## Compatibility
+
+<!-- platforms: DomComponent -->

@@ -188,3 +188,7 @@ rest. Layout that comes from a class stays on the scroll view.
 ## Reference
 
 <!-- api: ScrollView -->
+
+## Compatibility
+
+<!-- platforms: RefreshControl -->

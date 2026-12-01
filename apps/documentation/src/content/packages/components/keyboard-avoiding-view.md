@@ -154,3 +154,7 @@ a `<keyboard-dock>` is moved on the native side and does not.
 ## Reference
 
 <!-- api: KeyboardAvoidingView -->
+
+## Compatibility
+
+<!-- platforms: KeyboardAvoidingView -->

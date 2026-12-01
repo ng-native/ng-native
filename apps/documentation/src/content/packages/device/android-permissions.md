@@ -40,3 +40,7 @@ have to branch on the platform to find that out. Off a device the answer is the 
 
 `androidPermission` is a function rather than a service, so it has no class of its own to reference
 here; `PermissionAnswer` above is its whole return shape.
+
+## Compatibility
+
+<!-- platforms: androidPermission -->

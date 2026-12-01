@@ -7,8 +7,6 @@ summary: Impact, notification and selection feedback, fired and forgotten.
 
 `Haptics` fires haptic feedback: a collision, a success or failure, a selection change.
 
-<!-- platforms: Haptics -->
-
 The `expo-haptics` package must still be installed: it is what links the native side.
 
 ## Install
@@ -72,3 +70,7 @@ On the web, and in a test that provides no fake, every method does nothing, and 
 ## Reference
 
 <!-- api: Haptics -->
+
+## Compatibility
+
+<!-- platforms: Haptics -->

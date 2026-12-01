@@ -138,3 +138,7 @@ Expo Go and in a build without `@ng-native/expo`'s native half.
 Provide `ONGOING_NOTIFICATIONS` from `@ng-native/expo/ongoing-notification` with a stand-in for the
 native module: an object with `show`, `cancel`, `isActive`, `takeTaps`, `openPromotionSettings`
 and `onChange`. Without one, in Node, `start()` answers false.
+
+## Compatibility
+
+<!-- platforms: ongoingNotification -->

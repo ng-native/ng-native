@@ -5,10 +5,11 @@ summary: The platform's date and time picker as a typed component, with a Date i
 
 # Date and time picker
 
-`<date-time-picker>` is the native date and time picker, typed for strict templates. It draws on
-iOS and macOS: UIKit's `UIDatePicker`, and AppKit's date picker on the desktop host with no library
-installed. On Android the library has no view, only a module that opens a dialog, so the element
-commits as nothing there; open the library's `DateTimePickerAndroid.open()` from a press instead.
+`<date-time-picker>` is the native date and time picker, typed for strict templates. On iOS it draws
+UIKit's `UIDatePicker`. The desktop hosts draw AppKit's date picker on macOS and GTK calendar and
+time controls on Linux, without the community library. On Android the library has no view, only a
+module that opens a dialog, so the element commits as nothing there; open the library's
+`DateTimePickerAndroid.open()` from a press instead.
 
 ## Install
 
@@ -74,3 +75,7 @@ The [native views](/packages/expo/native-views) page covers the other community 
 ## Reference
 
 <!-- api: DateTimePicker -->
+
+## Compatibility
+
+<!-- platforms: DateTimePicker -->

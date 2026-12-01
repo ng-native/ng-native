@@ -11,8 +11,6 @@ StatusNotifierWatcher (KDE Plasma, and GNOME with the AppIndicator extension), a
 On iOS and Android neither exists. Where one is missing its `available()` is `false`, and every
 call does nothing.
 
-<!-- platforms: Dock, Tray -->
-
 ## The Dock
 
 ```ts
@@ -57,3 +55,7 @@ style and dark in the light one. A menu-bar-only app pairs it with
 <!-- api: Dock -->
 
 <!-- api: @ng-native/components#TrayIcon -->
+
+## Compatibility
+
+<!-- platforms: Dock, Tray -->

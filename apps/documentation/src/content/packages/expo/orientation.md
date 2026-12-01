@@ -8,8 +8,6 @@ summary: The screen orientation, and locking it, through expo-screen-orientation
 `DeviceOrientation` reports the screen orientation and lets you lock it through
 `expo-screen-orientation`.
 
-<!-- platforms: DeviceOrientation -->
-
 It reports how the screen is laid out, not how the device is held: once `lock()` locks it to
 portrait, it reports portrait whatever way the phone is turned. For the layout alone, the CSS
 `orientation` media feature needs none of this; for the device's physical attitude, use a motion
@@ -72,3 +70,7 @@ stays `false`. `lock()` returns a function that does nothing.
 ## Reference
 
 <!-- api: DeviceOrientation -->
+
+## Compatibility
+
+<!-- platforms: DeviceOrientation -->

@@ -204,3 +204,7 @@ that runs them defines the ones they use on `globalThis` first.
 - [`<ns-view>`](/packages/nativescript/views): a native view built in TypeScript, in the template.
 - [`androidContext()`](/packages/nativescript/calling-apis#on-android): the Activity to build an
   Android view with.
+
+## Compatibility
+
+<!-- platforms: NativeScript -->
