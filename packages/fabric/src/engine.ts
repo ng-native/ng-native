@@ -5080,6 +5080,9 @@ function echoedEventCount(
 /** The props of a run of text that change how tall its line is drawn. */
 const SIZES_A_RUN = new Set(['style', 'allowFontScaling', 'maxFontSizeMultiplier']);
 
+/** The props of a text that the runs of text inside it take, where they set none. */
+const SCALES_A_RUN = new Set(['allowFontScaling', 'maxFontSizeMultiplier']);
+
 /**
  * Keep a paragraph as tall as one of its lines, as a browser's line box is whatever holds it.
  * Yoga measures an item no taller than the room inside its container, and the text view cuts
@@ -9826,6 +9829,7 @@ export class Engine implements HostEngine {
     // another, `[data-on] ~ .x`: a point of a chart set as a finger moves leaves those after it.
     this.markProps(node, read || heirs, this.styles.readsBeside(key));
     if (SIZES_A_RUN.has(key)) this.markParagraph(node);
+    if (SCALES_A_RUN.has(key) && platformOS === 'android') this.markRuns(node);
     if (node.propWatches !== undefined) this.reportProp(node, key);
   }
 
@@ -13965,6 +13969,9 @@ export class Engine implements HostEngine {
       lineTall(style, this.tallestRun(node, style, 0), this.fontScale);
     } else if (node.spanned) alignText(style, this.directionOf(node, style));
     if (this.fontsRefreshed) this.capForFonts(node, style);
+    if (platformOS === 'android' && (viewName === PARAGRAPH || viewName === VIRTUAL_TEXT)) {
+      this.capLineHeight(node, style);
+    }
     const field = TEXT_INPUTS.has(viewName);
     if (field) fieldStyled(viewName, style, this.fontScale);
     const merged = composeTransform(node, this.eased(node, style));
@@ -14574,6 +14581,44 @@ export class Engine implements HostEngine {
     const own = props['maxFontSizeMultiplier'];
     props['maxFontSizeMultiplier'] =
       (typeof own === 'number' && own >= 1 ? own : UNCAPPED) + refreshes * FONT_REFRESH_STEP;
+  }
+
+  /**
+   * Draw a run's line height on Android at the text size its `maxFontSizeMultiplier` caps it to,
+   * as iOS draws it. Android caps a run's `fontSize` but scales its `lineHeight` by the whole
+   * system text size (`TextAttributeProps.lineHeight`), so a capped text sat in a line box
+   * too tall for it. The line height committed is the one the whole text size scales to the
+   * capped one. The run's cap and `allowFontScaling` are its own or the nearest text's around
+   * it, as native hands them down; its line height is in `props` already, inherited included.
+   */
+  private capLineHeight(node: EngineNode, props: Record<string, unknown>): void {
+    const line = props['lineHeight'];
+    const fontScale = this.fontScale;
+    if (typeof line !== 'number' || fontScale === undefined) return;
+    const scaling = {
+      allowFontScaling: props['allowFontScaling'],
+      maxFontSizeMultiplier: props['maxFontSizeMultiplier'],
+    };
+    for (let at = node.parent; at !== null && isTextElement(at); at = at.parent) {
+      scaling.allowFontScaling ??= at.props['allowFontScaling'];
+      scaling.maxFontSizeMultiplier ??= at.props['maxFontSizeMultiplier'];
+    }
+    // Without font scaling Android draws the line in points, as it is written.
+    if (scaling.allowFontScaling === false) return;
+    const capped = textScale(scaling, fontScale);
+    if (capped !== fontScale) props['lineHeight'] = (line * capped) / fontScale;
+  }
+
+  /**
+   * Have the runs of text inside a text merged again, where the cap or scaling they take from it
+   * changed: see `capLineHeight`. Only on Android, the one platform that reads them so.
+   */
+  private markRuns(node: EngineNode): void {
+    for (const child of node.childList) {
+      if (!isTextElement(child)) continue;
+      this.markProps(child, false);
+      this.markRuns(child);
+    }
   }
 
   /** Set once any node has had a `direction` in its inline style. See `directionOf`. */
