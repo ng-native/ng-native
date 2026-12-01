@@ -398,8 +398,11 @@ export function resolveProgram(program: string, lookup: ProgramLookup): string |
 function candidatesFor(program: string, { home, resources }: ProgramLookup): string[] {
   if (program.startsWith('/')) return [program];
   if (program.startsWith('~/')) {
+    if (!home?.startsWith('/')) return [];
     // Trimmed after the check, so a home of `/` is the root: `~/tool` is `/tool`.
-    return home?.startsWith('/') ? [home.replace(/\/+$/, '') + program.slice(1)] : [];
+    let end = home.length;
+    while (home[end - 1] === '/') end--;
+    return [home.slice(0, end) + program.slice(1)];
   }
   if (program.startsWith(RESOURCES_PREFIX)) {
     const file = program.slice(RESOURCES_PREFIX.length);

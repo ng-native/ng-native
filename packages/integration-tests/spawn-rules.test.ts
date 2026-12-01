@@ -373,6 +373,8 @@ describe('resolving a bare name', () => {
       null,
     );
     assert.equal(resolveProgram('~/tool', { ...at('/tool'), home: '/' }), '/tool');
+    // Every slash at the end goes, and none before it.
+    assert.equal(resolveProgram('~/tool', { ...at('/a//b/tool'), home: '/a//b///' }), '/a//b/tool');
     const pinned = { '~/.local/bin/claude': '/Users/me/.local/bin/claude' };
     const claude = compileCapability({ program: '~/.local/bin/claude', args: ['-p'] });
     assert.equal(
