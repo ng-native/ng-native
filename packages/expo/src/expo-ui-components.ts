@@ -2022,6 +2022,7 @@ function windowWidth(): Signal<number | undefined> {
           #sheet
           [showDragHandle]="showDragIndicator()"
           [containerColor]="color()"
+          [scrimColor]="scrimColor()"
           [skipPartiallyExpanded]="fits()"
           [sheetGesturesEnabled]="!interactiveDismissDisabled()"
           [properties]="dismissal()"
@@ -2103,6 +2104,12 @@ export class UiBottomSheet {
    * way. Neither is the sheet as the system draws it.
    */
   readonly backgroundColor = input<string>();
+  /**
+   * The colour of the scrim that dims the screen behind the sheet, Android only: Compose's
+   * `scrimColor`, such as a stronger one in dark mode or behind a sheet opened from another. Unset,
+   * Material's default. SwiftUI has no scrim colour, so iOS takes no notice of it.
+   */
+  readonly scrimColor = input<string>();
   /**
    * The user cannot dismiss the sheet; only `open` closes it. On iOS it is SwiftUI's
    * `interactiveDismissDisabled`: a swipe down takes the sheet to its smallest detent and no

@@ -33,6 +33,7 @@ export class SheetRow {
         [detents]="detents()"
         [showDragIndicator]="grabber()"
         [backgroundColor]="background()"
+        [scrimColor]="scrim()"
         [interactiveDismissDisabled]="undismissable()"
         [backgroundInteraction]="interaction()"
         [modifiers]="modifiers()"
@@ -51,6 +52,7 @@ export class ExpoUiBottomSheetFixture {
   readonly detents = signal<readonly UiPresentationDetent[] | undefined>(undefined);
   readonly second = signal('Two');
   readonly background = signal<string | undefined>(undefined);
+  readonly scrim = signal<string | undefined>(undefined);
   readonly undismissable = signal(false);
   readonly interaction = signal<UiBottomSheetBackgroundInteraction | undefined>(undefined);
   readonly modifiers = signal<readonly UiModifier[] | undefined>(undefined);

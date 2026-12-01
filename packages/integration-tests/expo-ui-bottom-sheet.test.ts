@@ -24,6 +24,7 @@ interface Fixture {
   readonly detents: Writable<readonly unknown[] | undefined>;
   readonly second: Writable<string>;
   readonly background: Writable<string | undefined>;
+  readonly scrim: Writable<string | undefined>;
   readonly undismissable: Writable<boolean>;
   readonly interaction: Writable<unknown>;
   readonly modifiers: Writable<readonly { $type: string; [key: string]: unknown }[] | undefined>;
@@ -514,6 +515,16 @@ describe('a bottom sheet on iOS, which SwiftUI presents by a prop', () => {
     );
   });
 
+  it('sends SwiftUI no scrim colour, which it has no prop or modifier for', async () => {
+    const { named, every, instance, pass } = await boot('ios');
+    instance.scrim.set('rgba(0, 0, 0, 0.8)');
+    instance.open.set(true);
+    await pass();
+    assert.equal('scrimColor' in named(/ExpoUI_BottomSheetView$/)!.props, false);
+    const [group] = every(/ExpoUI_GroupView$/);
+    assert.equal(JSON.stringify(group!.props).includes('0.8'), false);
+  });
+
   it('follows a background colour changed while it is open, and drops it once it is cleared', async () => {
     const { every, instance, pass } = await boot('ios');
     instance.background.set('#1c1c1e');
@@ -966,6 +977,34 @@ describe('a bottom sheet on Android, which Compose shows while it is in the tree
       undefined,
       'Material colours it again',
     );
+  });
+
+  it("gives the sheet its scrim colour as Compose's, converted as any colour, and drops it once cleared", async () => {
+    const { named, instance, pass } = await boot('android');
+    instance.open.set(true);
+    await pass();
+    const sheet = () => named(/ExpoUI_ModalBottomSheetView$/)!;
+    assert.equal(sheet().props['scrimColor'] ?? undefined, undefined, "Material's scrim");
+
+    instance.scrim.set('rgba(0, 0, 0, 0.8)');
+    await pass();
+    assert.equal(sheet().props['scrimColor'], 'processed rgba(0, 0, 0, 0.8)');
+
+    instance.scrim.set('#000000cc');
+    await pass();
+    assert.equal(sheet().props['scrimColor'], 'processed #000000cc');
+
+    instance.scrim.set(undefined);
+    await pass();
+    assert.equal(sheet().props['scrimColor'], null, "Material's scrim again");
+  });
+
+  it('opens with the scrim colour it was given', async () => {
+    const { named, instance, pass } = await boot('android');
+    instance.scrim.set('#000000cc');
+    instance.open.set(true);
+    await pass();
+    assert.equal(named(/ExpoUI_ModalBottomSheetView$/)!.props['scrimColor'], 'processed #000000cc');
   });
 });
 
