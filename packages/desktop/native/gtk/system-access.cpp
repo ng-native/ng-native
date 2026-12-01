@@ -252,7 +252,8 @@ bool insideFlatpak() {
   return g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS);
 }
 
-ProcessesSetup processesSetup(const HostOs &os, const std::string &capabilitiesJson, bool flatpak) {
+ProcessesSetup processesSetup(const HostOs &os, const std::string &capabilitiesJson, const std::string &resources,
+                              bool flatpak) {
   ProcessesSetup setup;
   for (char **e = environ; e && *e; ++e) {
     std::string entry = *e;
@@ -264,6 +265,7 @@ ProcessesSetup processesSetup(const HostOs &os, const std::string &capabilitiesJ
       .isExecutable = [](const std::string &path) { return access(path.c_str(), X_OK) == 0; },
       .searchPath = os.searchPath,
       .home = accountHome(),
+      .resources = resources,
   };
   if (flatpak) {
     setup.lookup.searchPath.insert(setup.lookup.searchPath.begin(), "/app/bin");

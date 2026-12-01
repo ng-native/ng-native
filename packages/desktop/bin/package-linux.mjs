@@ -37,6 +37,7 @@ import {
 } from './host.mjs';
 import { escape } from './plist.mjs';
 import { decodePng, encodePng, scaleImage } from './png-icon.mjs';
+import { copyResources, resourceSources } from './resources.mjs';
 
 /**
  * @typedef {import('./host.mjs').system} System
@@ -623,6 +624,8 @@ export function rpmSpec(app, { tree }) {
     // The host is stripped when it is built; rpm's own steps would strip it or look for debug info.
     '%global debug_package %{nil}',
     '%global __os_install_post %{nil}',
+    // A resource may have no build id, or the one another package installs a link for.
+    '%global _build_id_links none',
     '',
     '%description',
     text(app.description),
@@ -946,9 +949,9 @@ export async function packageLinux(options, sys) {
   const made = [];
   /** @type {{ arch: LinuxArch, file: string, sha256: string }[]} */
   const archives = [];
-  for (const { arch, buildDir } of plan.hosts) {
-    const tree = assembleTree(sys, plan, built, { arch, buildDir });
-    made.push(...packageTree(sys, plan, { arch, tree, archives }));
+  for (const host of plan.hosts) {
+    const tree = assembleTree(sys, plan, built, host);
+    made.push(...packageTree(sys, plan, { arch: host.arch, tree, archives }));
   }
   if (format === 'flatpak' && plan.runner) {
     made.push(...buildFlatpak(sys, { ...plan, runner: plan.runner, archives }));
@@ -985,7 +988,7 @@ function packageTree(sys, plan, { arch, tree, archives }) {
 }
 
 /**
- * @typedef {{ cwd: string, expo: ExpoConfig, config: DesktopAppConfig, app: LinuxApp, format: LinuxFormat, media: boolean, hosts: { arch: LinuxArch, buildDir: string }[], hermesc: string, icons: { size: number, png: Buffer }[], runner: ReturnType<typeof linuxToolRunner> | null, signing: ReturnType<typeof gpgKey>, output: string, staging: string }} LinuxPlan
+ * @typedef {{ cwd: string, expo: ExpoConfig, config: DesktopAppConfig, app: LinuxApp, format: LinuxFormat, media: boolean, hosts: { arch: LinuxArch, buildDir: string, shipped: ReturnType<typeof resourceSources> }[], hermesc: string, icons: { size: number, png: Buffer }[], runner: ReturnType<typeof linuxToolRunner> | null, signing: ReturnType<typeof gpgKey>, output: string, staging: string }} LinuxPlan
  */
 
 /**
@@ -1018,9 +1021,10 @@ function planLinuxPackage(options, sys) {
   const icons = expo.icon ? scaledIcons(sys, path.resolve(cwd, expo.icon)) : [];
 
   const hosts = linuxArches(options.arch).map((arch) => {
+    const shipped = resourceSources(sys, cwd, config, { os: 'linux', arch });
     const host = prepareHost(sys, { os: 'linux', arch, release: true, universal: false, expo });
     if (format === 'deb' && !host.prebuilt) sys.warn(selfBuiltDebWarning(arch));
-    return { arch, buildDir: host.buildDir };
+    return { arch, buildDir: host.buildDir, shipped };
   });
   const app = {
     ...names,
@@ -1103,21 +1107,23 @@ function buildLinuxBundle(sys, { cwd, config, hermesc, staging }) {
 
 /**
  * The installed tree for one architecture, as a prefix lays it out: `bin/<name>` linking to the
- * host in `lib/<name>/` beside the bundle, its assets and `metadata.json`, and in `share/` the
- * desktop entry, the metainfo and the icons. Returns its folder.
+ * host in `lib/<name>/` beside the bundle, its assets, the app's resources and `metadata.json`, and
+ * in `share/` the desktop entry, the metainfo and the icons. Returns its folder.
  *
  * @param {System} sys
  * @param {LinuxPlan} plan
  * @param {ReturnType<typeof buildLinuxBundle>} built
- * @param {{ arch: LinuxArch, buildDir: string }} host
+ * @param {LinuxPlan['hosts'][number]} host
  */
-function assembleTree(sys, { config, app, format, staging, icons }, built, { arch, buildDir }) {
+function assembleTree(sys, plan, built, { arch, buildDir, shipped }) {
+  const { config, app, format, staging, icons } = plan;
   const tree = path.join(staging, arch, 'tree');
   const lib = path.join(tree, 'lib', app.packageName);
   // The assets, where React Native's resolver looks beside the bundle; an app may have none.
   if (sys.exists(built.assets)) sys.copy(built.assets, lib);
   sys.copy(built.bytecode, path.join(lib, BUNDLE_FILE));
   sys.copy(path.join(buildDir, 'gtk', 'ngn-linux'), path.join(lib, HOST_FILE));
+  copyResources(sys, shipped, lib);
   sys.symlink(
     path.join('..', 'lib', app.packageName, HOST_FILE),
     path.join(tree, 'bin', app.packageName),

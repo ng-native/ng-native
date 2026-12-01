@@ -896,6 +896,31 @@ describe('ng-native-desktop package --os linux', () => {
     }
   });
 
+  it("ships each architecture its own resources beside the bundle, with the program's mode", async () => {
+    const { root, app, sys } = linuxApp({
+      expo: {
+        plugins: [
+          ['@ng-native/desktop', { resources: [{ from: 'helpers/{os}-{arch}', to: 'helpers' }] }],
+        ],
+      },
+    });
+    try {
+      const helper = path.join(app, 'helpers', 'linux-arm64', 'server');
+      system.writeFile(helper, 'arm64');
+      chmodSync(helper, 0o755);
+      assert.equal(await quiet(() => main(['package', '--arch', 'arm64'], sys)), 0);
+      const base = 'notes-2.0.0-aarch64';
+      const archive = path.join(app, 'dist', 'linux', `${base}.tar.gz`);
+      const entry = readTar(gunzipSync(readFileSync(archive)))[
+        `${base}/lib/notes/resources/helpers/server`
+      ]!;
+      assert.equal(entry.data.toString(), 'arm64');
+      assert.equal(entry.mode, 0o755);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('makes a .deb whose data installs into /usr, owned by root', async () => {
     const { root, app, sys } = linuxApp();
     const warned: string[] = [];

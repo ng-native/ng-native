@@ -113,8 +113,17 @@ std::shared_ptr<NativeModule> makeProcessesModule(std::shared_ptr<ProcessLaunche
         setup.capabilities.paths = folly::dynamic::array();
       }
       folly::dynamic declared = folly::dynamic::array();
-      for (const auto &capability : setup.capabilities.spawn) {
+      for (const auto &entry : setup.capabilities.spawn) {
+        SpawnCapability capability;
         try {
+          // Checked as declared, then again with its resources in place: what the JavaScript is
+          // given below, so both sides match a call against the same arguments.
+          compileCapability(entry);
+          auto placed = withResourceArguments(entry, setup.lookup.resources);
+          if (!placed) {
+            continue;
+          }
+          capability = *placed;
           compiled.push_back(compileCapability(capability));
         } catch (const SpawnRuleError &) {
           // A bad declaration the build should have caught: never allowed.
@@ -131,7 +140,7 @@ std::shared_ptr<NativeModule> makeProcessesModule(std::shared_ptr<ProcessLaunche
       }
       auto envNames = setup.capabilities.env;
       auto env = filterEnvironment(setup.environment, envNames);
-      constants([declared, envNames, env, resolved = resolved] {
+      constants([declared, envNames, env, resolved = resolved, resources = setup.lookup.resources] {
         folly::dynamic envObject = folly::dynamic::object();
         for (const auto &[name, value] : env) {
           envObject[name] = value;
@@ -144,7 +153,12 @@ std::shared_ptr<NativeModule> makeProcessesModule(std::shared_ptr<ProcessLaunche
         for (const auto &[name, path] : resolved) {
           pinned[name] = path ? folly::dynamic(*path) : folly::dynamic(nullptr);
         }
-        return folly::dynamic::object("env", envObject)("envNames", names)("spawn", declared)("resolved", pinned);
+        folly::dynamic out =
+            folly::dynamic::object("env", envObject)("envNames", names)("spawn", declared)("resolved", pinned);
+        if (!resources.empty()) {
+          out["resources"] = resources;
+        }
+        return out;
       });
 
       promise("spawn", [this, launcher, envNames](const folly::dynamic &args, JsPromise promise) {

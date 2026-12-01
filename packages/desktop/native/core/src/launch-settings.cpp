@@ -82,6 +82,12 @@ static bool isOpenArg(const std::string &arg) {
   return true;
 }
 
+// `folder` when it is an absolute path to a folder that is there, otherwise empty.
+static std::string folderAt(const std::filesystem::path &folder) {
+  std::error_code error;
+  return folder.is_absolute() && std::filesystem::is_directory(folder, error) ? folder.string() : "";
+}
+
 std::variant<LaunchSettings, std::string> launchSettings(LaunchSources sources, const HostOs &os) {
   LaunchSettings settings;
   settings.env = sources.env;
@@ -102,6 +108,7 @@ std::variant<LaunchSettings, std::string> launchSettings(LaunchSources sources, 
     }
     settings.packaged = true;
     settings.bundle = (std::filesystem::path(sources.resourcePath) / relative).string();
+    settings.resources = folderAt(std::filesystem::path(sources.resourcePath) / "resources");
     settings.module = plist("NGNModuleName").value_or("main");
     settings.title = plist("CFBundleName").value_or(settings.title);
     settings.appId = plist("CFBundleIdentifier").value_or("");
@@ -130,6 +137,7 @@ std::variant<LaunchSettings, std::string> launchSettings(LaunchSources sources, 
   if (auto capabilities = sources.env ? sources.env("NGN_DESKTOP_CAPABILITIES") : std::nullopt) {
     settings.capabilitiesJson = *capabilities;
   }
+  settings.resources = folderAt(sources.env ? sources.env("NGN_DESKTOP_RESOURCES").value_or("") : "");
   settings.icon = sources.env ? sources.env("NGN_DESKTOP_ICON").value_or("") : "";
   const auto &args = sources.args;
   for (size_t i = 0; i < args.size(); i++) {

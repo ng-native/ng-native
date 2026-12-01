@@ -46,6 +46,8 @@ export interface NativeProcesses {
   readonly env: Readonly<Record<string, string>>;
   /** The variables `capabilities.env` declares: all a spawned program may be given. */
   readonly envNames?: readonly string[];
+  /** The folder of the files the app ships, absolute. */
+  readonly resources?: string;
   /** The declared spawn capabilities. None declared, nothing may be spawned. */
   readonly spawnCapabilities?: readonly SpawnCapability[];
   /** Where each declared bare program name was pinned at startup, or null where it is absent. */
@@ -99,6 +101,7 @@ interface ProcessesTurboModule {
   getConstants?(): {
     env?: Record<string, string>;
     envNames?: string[];
+    resources?: string;
     spawn?: SpawnCapability[];
     resolved?: Record<string, string | null>;
   };
@@ -137,6 +140,7 @@ function declared(
   return {
     env,
     envNames: constants.envNames ?? Object.keys(env),
+    resources: constants.resources,
     spawnCapabilities: constants.spawn ?? [],
     resolved: constants.resolved ?? {},
   };
@@ -199,6 +203,12 @@ export class Processes {
 
   /** The environment variables, as the app was started with them. Empty where absent. */
   readonly env: Readonly<Record<string, string>> = Object.freeze({ ...this.native?.env });
+
+  /**
+   * The folder of the files the plugin's `resources` ship in the app, absolute: where a
+   * `{resources}/` path in `capabilities.spawn` is. Null where the app ships none.
+   */
+  readonly resources: string | null = this.native?.resources ?? null;
 
   /**
    * Run `program` with `args`, never through a shell. The call has to match a capability the app

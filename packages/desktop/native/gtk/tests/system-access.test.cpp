@@ -252,13 +252,13 @@ TEST_CASE("KeepAwake holds the session idle through the Inhibit portal, and clos
 
 TEST_CASE("Processes searches the app's /app/bin first inside a Flatpak, and reads no capabilities from bad JSON") {
   auto os = ngn::linuxOs();
-  auto outside = ngn::gtk::processesSetup(os, "", false);
+  auto outside = ngn::gtk::processesSetup(os, "", "/opt/app/resources", false);
   CHECK(outside.lookup.searchPath == os.searchPath);
-  auto inside = ngn::gtk::processesSetup(os, "", true);
+  auto inside = ngn::gtk::processesSetup(os, "", "", true);
   REQUIRE(inside.lookup.searchPath.size() == os.searchPath.size() + 1);
   CHECK(inside.lookup.searchPath.front() == "/app/bin");
   CHECK_FALSE(inside.sandboxed);
-  CHECK_NOTHROW(ngn::gtk::processesSetup(os, "{not json", false));
+  CHECK_NOTHROW(ngn::gtk::processesSetup(os, "{not json", "", false));
   CHECK(outside.environment.contains("PATH") == (getenv("PATH") != nullptr));
 }
 

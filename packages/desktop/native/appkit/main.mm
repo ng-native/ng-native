@@ -1012,7 +1012,7 @@ int main(int argc, const char *argv[]) {
     ngn::appkit::watchApp(gHost.state, system);
     ngn::NetworkClients network{ngn::appkit::makeHttp(), ngn::appkit::makeWebSockets()};
     // The capabilities the app declares, for the process.
-    static auto processes = ngn::appkit::processesSetup(capabilities);
+    static auto processes = ngn::appkit::processesSetup(capabilities, settings.resources);
     static auto caches = ngn::appkit::cacheDirectory(appId);
     // The one set of rules for every path JavaScript names (FileSystem, a request body, ImageEditor
     // and the other modules that read a file): the app's folders, the user's picks, the declared

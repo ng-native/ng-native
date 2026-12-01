@@ -266,6 +266,31 @@ struct Folder {
 
 } // namespace
 
+TEST_CASE("The files an app ships are in its own resources, and a dev run's where the environment says") {
+  Folder folder;
+  auto resources = folder.path / "resources";
+  auto packaged = [&] {
+    return std::get<ngn::LaunchSettings>(launch(
+        {.args = {},
+         .env = from({{"NGN_DESKTOP_RESOURCES", std::filesystem::temp_directory_path().string()}}),
+         .plist = from(kPackagedPlist),
+         .resourcePath = folder.path.string()}));
+  };
+  // The environment never moves a packaged app's, even one that ships none.
+  CHECK(packaged().resources.empty());
+  std::filesystem::create_directory(resources);
+  CHECK(packaged().resources == resources.string());
+
+  auto dev = [](const std::string &value) {
+    return std::get<ngn::LaunchSettings>(
+               launch({.args = {"/tmp/b.js"}, .env = from({{"NGN_DESKTOP_RESOURCES", value}}), .plist = from({})}))
+        .resources;
+  };
+  CHECK(dev(resources.string()) == resources.string());
+  CHECK(dev((folder.path / "missing").string()).empty());
+  CHECK(dev(".").empty());
+}
+
 TEST_CASE("A Linux package's metadata.json makes it a packaged app, as a macOS app's Info.plist does") {
   Folder folder;
   // What bin/package-linux.mjs writes.

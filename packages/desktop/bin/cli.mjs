@@ -25,6 +25,7 @@ import {
   parsePackage,
 } from './package.mjs';
 import { plist } from './plist.mjs';
+import { linkResources, resourceSources, RESOURCES_FOLDER } from './resources.mjs';
 
 export {
   cacheDir,
@@ -207,6 +208,11 @@ export async function run(options, sys = system) {
       : (config.bundleIdentifier ?? expo.slug ?? config.name);
   // What Processes may run and read, as a packaged app's Info.plist or embedded metadata gives it.
   const capabilities = hostCapabilities(config.options);
+  const resources = linkResources(
+    sys,
+    resourceSources(sys, cwd, config, { os, arch: sys.arch }),
+    path.join(cwd, '.expo', 'ng-native-desktop', RESOURCES_FOLDER),
+  );
   const { executable, icon } = devIdentity(sys, { cwd, expo, config, appId, os, buildDir });
   return sys.host(
     executable,
@@ -222,8 +228,20 @@ export async function run(options, sys = system) {
       ...(options.url ? ['--url', options.url] : []),
     ],
     // In the environment, which a host from before it ignores, where it would refuse an argument.
-    icon ? { env: { NGN_DESKTOP_ICON: icon } } : undefined,
+    hostEnvironment({ NGN_DESKTOP_ICON: icon, NGN_DESKTOP_RESOURCES: resources }),
   );
+}
+
+/**
+ * The host's options with the variables that have a value, or undefined when none does.
+ *
+ * @param {Record<string, string | null>} variables
+ */
+function hostEnvironment(variables) {
+  /** @type {Record<string, string>} */
+  const env = {};
+  for (const [name, value] of Object.entries(variables)) if (value) env[name] = value;
+  return Object.keys(env).length > 0 ? { env } : undefined;
 }
 
 /**

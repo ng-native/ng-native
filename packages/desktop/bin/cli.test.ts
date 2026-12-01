@@ -433,6 +433,9 @@ function fakeSystem(overrides: Partial<typeof system> = {}) {
     mkdir: () => {},
     readBytes: () => new Uint8Array(),
     files: () => [],
+    realpath: (file) => file,
+    isFolder: () => false,
+    head: () => new Uint8Array(),
     symlink: (target, file) => void (symlinks[file] = target),
     warn: (line) => void warnings.push(line),
     host(command, args, options) {
@@ -524,6 +527,28 @@ describe('run', () => {
     // The icon goes in the environment, which a host from before it ignores.
     assert.deepEqual(launch.env, { NGN_DESKTOP_ICON: '/apps/demo/assets/icon.png' });
     assert.ok(!launch.args.includes('--icon'));
+
+    // So does the folder of links to the files the app ships, emptied first.
+    const shipping = fakeSystem({
+      exists: (file) => file === '/apps/demo/helpers/macos-arm64',
+      expoConfig: () => ({
+        name: 'Demo',
+        slug: 'demo',
+        platforms: ['macos'],
+        experiments: { outOfTreePlatforms: true },
+        plugins: [
+          [
+            '@ng-native/desktop',
+            { resources: [{ from: 'helpers/{os}-{arch}', to: 'tools/helpers' }] },
+          ],
+        ],
+      }),
+    });
+    await run({ module: 'main', universal: false }, shipping.sys);
+    const linked = '/apps/demo/.expo/ng-native-desktop/resources';
+    assert.deepEqual(shipping.calls.at(-1)!.env, { NGN_DESKTOP_RESOURCES: linked });
+    assert.ok(shipping.removed.includes(linked));
+    assert.equal(shipping.symlinks[`${linked}/tools/helpers`], '/apps/demo/helpers/macos-arm64');
 
     // Hermes beside the host goes in the bundle's Frameworks, and the usage strings a packaged
     // app has, which macOS asks a bundled app for, go in its Info.plist.

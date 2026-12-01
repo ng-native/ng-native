@@ -214,6 +214,37 @@ TEST_CASE("the core runs only what a capability allows, whatever the JavaScript 
   CHECK(launcher->calls.empty());
 }
 
+TEST_CASE("the core runs a program the app ships, with a file it ships, and no other") {
+  auto shipped = [](std::string resources) {
+    auto out = setup();
+    out.capabilities = ngn::parseCapabilities(dynamic::object(
+        "spawn", dynamic::array(dynamic::object("program", "{resources}/node")("args", dynamic::array("{resources}/main.mjs")))));
+    out.lookup.isExecutable = [](const std::string &p) { return p == "/app/resources/node"; };
+    out.lookup.resources = std::move(resources);
+    return out;
+  };
+  auto launcher = std::make_shared<FakeLauncher>();
+  auto module = ngn::makeProcessesModule(launcher, shipped("/app/resources"));
+  auto constants = module->call("getConstants");
+  CHECK(constants["resources"] == "/app/resources");
+  CHECK(constants["resolved"] == dynamic::object("{resources}/node", "/app/resources/node"));
+  // The argument as the JavaScript matches it: the path the app passes.
+  CHECK(constants["spawn"][0]["args"] == dynamic::array("/app/resources/main.mjs"));
+
+  CHECK(spawn(*module, dynamic::array("{resources}/node", dynamic::array("/app/resources/main.mjs"))).value);
+  CHECK(spawn(*module, dynamic::array("/app/resources/node", dynamic::array("/app/resources/main.mjs"))).value);
+  CHECK(launcher->calls == Lines(2, "spawn /app/resources/node /app/resources/main.mjs in - with"));
+  launcher->calls.clear();
+  CHECK(spawn(*module, dynamic::array("{resources}/node", dynamic::array("/tmp/evil.mjs"))).error);
+  CHECK(spawn(*module, dynamic::array("/tmp/node", dynamic::array("/app/resources/main.mjs"))).error);
+
+  auto without = ngn::makeProcessesModule(launcher, shipped(""));
+  CHECK(without->call("getConstants").count("resources") == 0);
+  CHECK(without->call("getConstants")["spawn"].empty());
+  CHECK(spawn(*without, dynamic::array("{resources}/node", dynamic::array("/main.mjs"))).error);
+  CHECK(launcher->calls.empty());
+}
+
 TEST_CASE("a sandboxed build runs nothing") {
   auto launcher = std::make_shared<FakeLauncher>();
   auto module = ngn::makeProcessesModule(launcher, setup(true));

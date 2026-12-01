@@ -207,6 +207,7 @@ The plugin options hold only what has no Expo key:
       "env": ["HOME"],
       "paths": [{ "path": "~/Projects", "access": "readwrite" }]
     },
+    "resources": [{ "from": "helpers/{os}-{arch}", "to": "helpers" }],
     "deny": ["react-native-some-library"]
   }
 ]
@@ -216,6 +217,8 @@ The plugin options hold only what has no Expo key:
   types in `mimeTypes`, which its desktop entry lists.
 - **`capabilities`** - the programs [`Processes.spawn`](/packages/device/processes) may run, the
   environment variables it may read, and paths outside the app's own folders.
+- **`resources`** - files and folders shipped inside the app, such as
+  [a helper program it runs](/packages/device/processes#a-program-the-app-ships).
 - **`deny`** - npm packages whose native code stays out of the desktop build.
 
 Expo runs the plugin whenever it reads the config, so an option that is not valid stops

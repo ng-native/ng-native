@@ -26,8 +26,8 @@ std::optional<PackagedApp> packagedApp();
 
 // The capabilities and environment Processes runs with: Info.plist's NGNCapabilities in a packaged
 // app, otherwise `capabilitiesJson` (the dev command's --capabilities), otherwise none. A `mas`
-// distribution is sandboxed.
-ProcessesSetup processesSetup(const std::string &capabilitiesJson);
+// distribution is sandboxed. `resources` is the folder of the files the app ships.
+ProcessesSetup processesSetup(const std::string &capabilitiesJson, const std::string &resources);
 
 std::shared_ptr<ShellOpener> makeShellOpener();
 

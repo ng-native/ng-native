@@ -19,8 +19,9 @@ them beside an embedded bundle), compiles the bundle to Hermes bytecode with the
 host build puts beside its binary, for the same Hermes, and assembles
 `<output>/<name>.app`: the host binary as `Contents/MacOS/<name>` with its local symbols stripped,
 the `hermesvm.framework` it links in `Frameworks`, the bytecode bundle and assets in `Resources`,
-the icon compiled by `actool`, and an `Info.plist` from the Expo keys. `hermesvm.framework` is
-signed before the app, with the same identity. Then `app` is
+the plugin options' `resources` in `Resources/resources`, the icon compiled by `actool`, and an
+`Info.plist` from the Expo keys. The programs and libraries in the resources, then
+`hermesvm.framework`, are signed before the app, with the same identity. Then `app` is
 signed ad hoc, `dmg` is signed with the hardened runtime, notarised and stapled (app and disk
 image), and `mas` is signed in the App Sandbox and wrapped by `productbuild`. `codesign`,
 `notarytool`, `stapler`, `hdiutil`, `ditto`, `sips`, `actool` and `productbuild` are Xcode's.
@@ -95,6 +96,7 @@ Each architecture's package holds the same tree, laid out as a prefix:
 | `bin/<name>`                                    | a link to the host                                    |
 | `lib/<name>/ngn-app`                            | the host, stripped                                    |
 | `lib/<name>/main.jsbundle`                      | the bytecode bundle, with the assets beside it        |
+| `lib/<name>/resources/`                         | the plugin options' `resources`, when it has any      |
 | `lib/<name>/metadata.json`                      | what the host reads before JavaScript runs            |
 | `share/applications/<app-id>.desktop`           | the desktop entry                                     |
 | `share/icons/hicolor/<n>x<n>/apps/<app-id>.png` | the icon, at each of 16 to 512 up to its own size     |

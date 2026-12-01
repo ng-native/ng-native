@@ -34,20 +34,33 @@ describe('Processes', () => {
         TurboModuleRegistry: {
           get: (name: string) =>
             name === 'NgNativeProcesses'
-              ? { getConstants: () => ({ env: { LANG: 'en_GB' } }) }
+              ? { getConstants: () => ({ env: { LANG: 'en_GB' }, resources: '/app/resources' }) }
               : null,
         },
       };
     };
     try {
       const provider = (Processes.SOURCE as unknown as { ɵprov: { factory(): unknown } }).ɵprov;
-      const source = provider.factory() as { env: object; envNames: string[] };
+      const source = provider.factory() as {
+        env: object;
+        envNames: string[];
+        resources: string;
+      };
+      assert.equal(source.resources, '/app/resources');
       assert.deepEqual(source.env, { LANG: 'en_GB' });
       assert.deepEqual(source.envNames, ['LANG'], 'what a spawned program may be given');
     } finally {
       delete host['nativeFabricUIManager'];
       delete host['require'];
     }
+  });
+
+  it('holds the folder of the files the app ships, and null where it ships none', () => {
+    const resourcesOf = (useValue: NativeProcesses) =>
+      injectService(Processes, { providers: [{ provide: Processes.SOURCE, useValue }] }).resources;
+    assert.equal(resourcesOf({ env: {}, resources: '/app/resources' }), '/app/resources');
+    cleanup();
+    assert.equal(resourcesOf({ env: {} }), null);
   });
 
   it('is absent without the module, with an empty environment', () => {

@@ -73,6 +73,9 @@ struct LaunchSettings {
   // NGNCapabilities: here when its lookup gives them as JSON (metadata.json); a macOS app reads its
   // Info.plist's dictionary itself.
   std::string capabilitiesJson;
+  // The folder of the files the app ships (its plugin options' `resources`): `resources` in a
+  // packaged app's resourcePath, a dev run's NGN_DESKTOP_RESOURCES. Empty when there is none.
+  std::string resources;
   // A dev run's NGN_DESKTOP_ICON: the app's icon image, which the host shows for the app (a bare
   // executable has no bundle to take one from). Empty when none; a packaged app's is its bundle's.
   std::string icon;

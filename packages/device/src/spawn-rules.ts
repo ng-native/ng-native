@@ -22,15 +22,23 @@
  * - A program is an absolute path, a path in the user's home folder (`~/.local/bin/claude`), or a
  *   bare name resolved once at startup on a fixed search path (`SEARCH_PATH`), never the inherited
  *   `PATH`, and pinned there. A home path is pinned against the account's home folder at startup.
+ * - A program, or a literal argument, that starts with `{resources}/` is a file the app ships
+ *   (the plugin's `resources`), pinned against the running app's own resources at startup.
  *
  * The boundary guards against bugs and injected content, not against a hostile app.
  */
 
 /** A spawn capability as `app.json` declares it. */
 export interface SpawnCapability {
-  /** An absolute path, a `~/` path in the home folder, or a bare name resolved on `SEARCH_PATH`. */
+  /**
+   * An absolute path, a `~/` path in the home folder, a `{resources}/` path in the app's resources,
+   * or a bare name resolved on `SEARCH_PATH`.
+   */
   readonly program: string;
-  /** Literal arguments and `{name:regex}` placeholders, in order. */
+  /**
+   * Literal arguments and `{name:regex}` placeholders, in order. A literal that starts with
+   * `{resources}/` is that file's absolute path.
+   */
   readonly args?: readonly string[];
 }
 
@@ -110,6 +118,9 @@ const REFUSED_PROGRAMS = new Set([
 /** Windows batch files, which run through `cmd.exe` and so re-parse their arguments. */
 const REFUSED_EXTENSIONS = ['.bat', '.cmd'];
 
+/** What a path in the app's own resources starts with, in a program or a literal argument. */
+export const RESOURCES_PREFIX = '{resources}/';
+
 const PLACEHOLDER = /^\{([A-Za-z_][A-Za-z0-9_]*):([\s\S]+)\}(\.\.\.)?$/;
 
 /** Why a declaration or a call was refused. */
@@ -144,17 +155,27 @@ export function programProblem(program: string): string | null {
 
 /** Why a program given as a path cannot be declared, null when it can, undefined for a bare name. */
 function pathProblem(program: string): string | null | undefined {
-  const home = program.startsWith('~/');
-  if (!home && !program.startsWith('/')) {
+  const kind = program.startsWith('/')
+    ? 'absolute'
+    : program.startsWith('~/')
+      ? 'home'
+      : program.startsWith(RESOURCES_PREFIX)
+        ? 'resources'
+        : null;
+  if (kind === null) {
     return /[\\/]/.test(program)
-      ? `${program} is a relative path: give an absolute path, a ~/ path or a bare name`
+      ? `${program} is a relative path: give an absolute path, a ~/ path, a {resources}/ path or a bare name`
       : undefined;
   }
-  const segments = program.split('/').slice(1);
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
-    return `${program} is not a normalized ${home ? 'home' : 'absolute'} path`;
-  }
-  return null;
+  return isNormalized(program) ? null : `${program} is not a normalized ${kind} path`;
+}
+
+/** Whether no segment after a path's first (its root, `~` or `{resources}`) is empty, `.` or `..`. */
+function isNormalized(path: string): boolean {
+  return path
+    .split('/')
+    .slice(1)
+    .every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
 /** Parse one declared argument. */
@@ -162,7 +183,12 @@ export function parseArgument(arg: string): ArgumentRule {
   if (typeof arg !== 'string') throw new SpawnRuleError('an argument must be a string');
   if (arg.includes('\0')) throw new SpawnRuleError('an argument cannot hold a NUL character');
   const placeholder = PLACEHOLDER.exec(arg);
-  if (!placeholder) return { kind: 'literal', value: arg };
+  if (!placeholder) {
+    if (arg.startsWith(RESOURCES_PREFIX) && !isNormalized(arg)) {
+      throw new SpawnRuleError(`${arg} is not a normalized resources path`);
+    }
+    return { kind: 'literal', value: arg };
+  }
   const [, name, source, dots] = placeholder as unknown as [string, string, string, string?];
   if (hasLookbehindOrNamedGroup(source)) {
     throw new SpawnRuleError(
@@ -346,27 +372,43 @@ export interface ProgramLookup {
    * `HOME`. Without it one is absent.
    */
   readonly home?: string;
+  /**
+   * The running app's resources folder, absolute, that a `{resources}/` program is in. Without it
+   * one is absent.
+   */
+  readonly resources?: string;
 }
 
 /**
  * Where a declared program runs from, pinned once at startup, or null when it is absent: not
  * found, or an `xcrun` stub without the Command Line Tools. A bare name is looked for on
- * `SEARCH_PATH` alone, and a `~/` path in `lookup.home` alone.
+ * `SEARCH_PATH` alone, a `~/` path in `lookup.home` alone, and a `{resources}/` path in
+ * `lookup.resources` alone.
  */
 export function resolveProgram(program: string, lookup: ProgramLookup): string | null {
   if (programProblem(program)) return null;
-  let candidates: string[];
-  if (program.startsWith('/')) candidates = [program];
-  else if (program.startsWith('~/')) {
-    if (!lookup.home?.startsWith('/')) return null;
-    // Trimmed after the check, so a home of `/` is the root: `~/tool` is `/tool`.
-    candidates = [lookup.home.replace(/\/+$/, '') + program.slice(1)];
-  } else candidates = SEARCH_PATH.map((dir) => `${dir}/${program}`);
-  for (const candidate of candidates) {
+  for (const candidate of candidatesFor(program, lookup)) {
     if (!lookup.isExecutable(candidate)) continue;
     return lookup.isStub?.(candidate) ? null : candidate;
   }
   return null;
+}
+
+/** The paths a declared program may be at, in order. */
+function candidatesFor(program: string, { home, resources }: ProgramLookup): string[] {
+  if (program.startsWith('/')) return [program];
+  if (program.startsWith('~/')) {
+    if (!home?.startsWith('/')) return [];
+    // Trimmed after the check, so a home of `/` is the root: `~/tool` is `/tool`.
+    let end = home.length;
+    while (home[end - 1] === '/') end--;
+    return [home.slice(0, end) + program.slice(1)];
+  }
+  if (program.startsWith(RESOURCES_PREFIX)) {
+    const file = program.slice(RESOURCES_PREFIX.length);
+    return resources?.startsWith('/') ? [`${resources}/${file}`] : [];
+  }
+  return SEARCH_PATH.map((dir) => `${dir}/${program}`);
 }
 
 /** The environment a spawned program gets: only the variables declared, of those given. */

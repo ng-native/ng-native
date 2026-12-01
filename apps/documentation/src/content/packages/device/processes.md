@@ -59,7 +59,8 @@ the call again before it runs anything.
 ```
 
 - **`program`** is an absolute path, a path in the user's home folder such as
-  `~/.local/bin/claude`, or a bare name looked for once, at startup, in `/usr/bin`,
+  `~/.local/bin/claude`, a `{resources}/` path to [a program the app
+  ships](#a-program-the-app-ships), or a bare name looked for once, at startup, in `/usr/bin`,
   `/bin`, `/usr/sbin`, `/sbin`, `/opt/homebrew/bin` and `/usr/local/bin` on macOS, and in
   `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin` and `/sbin` on Linux, never
   the inherited `PATH`. Inside a Flatpak, the app's own `/app/bin` is looked in first, and a
@@ -82,6 +83,48 @@ the call again before it runs anything.
 `validateDesktopOptions` and `desktopOptionProblems`, from `@ng-native/device/desktop-options`,
 check the options in Node and name where each problem is. The rules guard against bugs and injected
 content, not against a hostile app.
+
+## A program the app ships
+
+The plugin's `resources` copies files and folders into the app. A `{resources}/` path in
+`capabilities.spawn`, as the program or a literal argument, names one of them wherever the user puts
+the app, and `Processes.resources` is their folder's absolute path:
+
+```json
+{
+  "resources": [
+    { "from": "helpers/{os}-{arch}", "to": "bin" },
+    { "from": "server", "to": "server" }
+  ],
+  "capabilities": {
+    "spawn": [{ "program": "{resources}/bin/node", "args": ["{resources}/server/main.mjs"] }]
+  }
+}
+```
+
+```ts
+const { resources } = this.processes;
+if (resources) {
+  await this.processes.spawn('{resources}/bin/node', [`${resources}/server/main.mjs`], {
+    cwd: resources,
+  });
+}
+```
+
+- **`from`** is a file or folder, from the project. `{os}` is `macos` or `linux`. `{arch}` is
+  `arm64` or `x64`, or `universal` in a macOS package for both, the default. A dev run takes the
+  one for this machine. `package` and `run` stop when it is not there.
+- **`to`** is where it goes in the app's resources. One resource cannot go inside another.
+- **Files**: a program needs its execute permission. A symbolic link has to be relative and stay
+  inside its resource. A dev run links to the files, and a package copies them.
+- **Writing**: the folder is part of the installed app, so keep what the program writes somewhere
+  else.
+
+On macOS `package` signs each Mach-O program and library in the resources with the app's identity,
+and in a `dmg` with the hardened runtime. Each keeps the entitlements it is already signed with, but
+for `com.apple.security.get-task-allow`, which Apple does not notarise. A program that compiles code
+as it runs, such as Node, needs `com.apple.security.cs.allow-jit`, so sign one that has none with it
+before packaging.
 
 ## Shell
 
