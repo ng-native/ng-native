@@ -70,18 +70,27 @@ engine sheets, and adds source extensions to invalidate external templates. It i
 and `animate.enter`/`animate.leave` polyfills before `@angular/core` loads. Pass `{ workspaceRoot }`
 in a monorepo where framework packages sit outside the app's `node_modules`.
 
-Add the package's config plugin to `app.json` as well:
+Add the package's config plugin to `app.json` as well, and a root for Expo Router:
 
 ```json
 {
   "expo": {
+    "extra": {
+      "router": {
+        "root": "src/app"
+      }
+    },
     "plugins": ["@ng-native/metro"]
   }
 }
 ```
 
-It adopts the UIKit scene life cycle an app built with the iOS 27 SDK needs to launch. Its options,
-for iPad windows and Android layout animations, are on the
+`extra.router.root` only keeps the Expo CLI from printing
+`Using src/app as the root directory for Expo Router` when it finds `src/app`. The app does not use
+Expo Router. Leave the setting out of an app that does, or that sets its own.
+
+The plugin adopts the UIKit scene life cycle an app built with the iOS 27 SDK needs to launch. Its
+options, for iPad windows and Android layout animations, are on the
 [Metro](/packages/metro#the-smallest-setup) page.
 
 ## Configure TypeScript
