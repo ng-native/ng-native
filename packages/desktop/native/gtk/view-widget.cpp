@@ -13,6 +13,7 @@
 #include "video.h"
 #endif
 
+#include "ngn/text-box.h"
 #include "ngn/masked-view.h"
 #include "ngn/view-box.h"
 #include "ngn/view-filter.h"
@@ -453,8 +454,11 @@ PangoLayout *paragraphLayout(ViewData &d) {
     const auto &data = state->getData();
     const auto &insets = d.layout.contentInsets;
     Float width = d.layout.frame.size.width - insets.left - insets.right;
-    // A hair of slack, so the width Yoga rounded to the pixel lays out the lines measure did.
-    d.text = layoutText(data.attributedString, data.paragraphAttributes, width + 0.5f);
+    Float height = d.layout.frame.size.height - insets.top - insets.bottom;
+    // The lines measure sized the box by, whatever Yoga rounded its width to (text-box.h).
+    d.text = layoutTextForBox(width, height, [&](double at) {
+      return layoutText(data.attributedString, data.paragraphAttributes, static_cast<Float>(at));
+    });
   }
   return d.text->layout;
 }
