@@ -24,6 +24,7 @@
  * registration is what makes it commit as the SwiftUI or Compose view.
  */
 import {
+  type AfterViewInit,
   Component,
   DestroyRef,
   forwardRef,
@@ -33,6 +34,8 @@ import {
   type ModelSignal,
   type OutputEmitterRef,
   type Signal,
+  type TemplateRef,
+  ViewContainerRef,
   afterNextRender,
   booleanAttribute,
   computed,
@@ -115,29 +118,157 @@ export class UiHost {
   readonly useViewportSizeMeasurement = input<boolean>(undefined, { transform: optionalBoolean });
 }
 
-/** A SwiftUI `Menu`. Its trigger is the `label` or a `<ui-slot name="label">`; its items are children. */
+/**
+ * Present in the view of a `ui-picker` or a `ui-menu`, whose segmented buttons and menu items on
+ * Android are drawn for it: it reports the press, as it does on iOS, and they report nothing of
+ * their own.
+ */
+const REPORTED_FOR_ITEMS = new InjectionToken<true>('REPORTED_FOR_ITEMS');
+
+/** What a `ui-menu` draws as its items: a `ui-button`, `ui-divider` or `ui-section` written in it. */
+type UiMenuEntry = UiButton | UiDivider | UiSection;
+const MENU_ENTRY = new InjectionToken<UiMenuEntry>('MENU_ENTRY');
+
+/** One row of the dropdown menu a `ui-menu` is on Android. */
+type UiMenuRow =
+  | { readonly kind: 'item'; readonly button: UiButton; readonly enabled: boolean }
+  | { readonly kind: 'heading'; readonly title: string }
+  | { readonly kind: 'divider' };
+
+/** Whether a button's SwiftUI modifiers disable it, as `@expo/ui`'s `disabled()` writes. */
+const disabledBy = (modifiers: readonly UiModifier[] | undefined): boolean =>
+  modifiers?.some((m) => m.$type === 'disabled' && m['disabled'] !== false) ?? false;
+
+/**
+ * A menu's entries as the rows of a Material dropdown menu, which has no sections: a divider
+ * between a section and what is beside it, as SwiftUI draws one, and the section's `title` as a
+ * row that cannot be pressed.
+ */
+function menuRows(entries: readonly UiMenuEntry[]): UiMenuRow[] {
+  const rows: UiMenuRow[] = [];
+  const divide = () => {
+    if (rows.length > 0 && rows[rows.length - 1]!.kind !== 'divider')
+      rows.push({ kind: 'divider' });
+  };
+  let afterSection = false;
+  for (const entry of entries) {
+    if (entry instanceof UiSection) {
+      divide();
+      const title = entry.title();
+      if (title) rows.push({ kind: 'heading', title });
+      rows.push(...menuRows(entry.entries()));
+      afterSection = true;
+      continue;
+    }
+    if (afterSection) divide();
+    afterSection = false;
+    if (entry instanceof UiDivider) divide();
+    else rows.push({ kind: 'item', button: entry, enabled: !disabledBy(entry.modifiers()) });
+  }
+  // A divider separates; with nothing after it, it would only underline the menu.
+  if (rows[rows.length - 1]?.kind === 'divider') rows.pop();
+  return rows;
+}
+
+/**
+ * A SwiftUI `Menu`, or on Android a Material dropdown menu under a button. Its trigger is the
+ * `label` or a `<ui-slot name="label">`; its items are the `ui-button`s, `ui-divider`s and
+ * `ui-section`s written in it.
+ *
+ * Compose has no `Menu`, so on Android the trigger is a Compose button that opens a dropdown menu,
+ * with an item for each button, a divider for each divider, and each section between dividers
+ * under its `title`. A label slot is drawn inside that button, so give it content Compose has.
+ * `systemImage` and a button's `systemImage` and `role` are SwiftUI's alone, and a nested menu or
+ * any other view among the items is not drawn there.
+ */
 @Component({
   selector: 'ui-menu',
-  template: '<ng-content />',
+  imports: [
+    forwardRef(() => UiButton),
+    forwardRef(() => UiDivider),
+    forwardRef(() => UiDropdownMenuItem),
+    forwardRef(() => UiSlot),
+    forwardRef(() => UiText),
+  ],
+  // Content written to more than one `<ng-content>` is only ever in the last, so the label slot is
+  // written to one template and stamped into the trigger on Android, beside the items on iOS.
+  template: `<ng-template #labelSlot><ng-content select="ui-slot[name=label]" /></ng-template>
+    @if (android) {
+      <ui-button [label]="label()" [modifiers]="triggerModifiers()" (buttonPress)="open.set(true)">
+        <ng-container #labelOutlet />
+      </ui-button>
+      <ui-slot name="items">
+        @for (row of rows(); track $index) {
+          @if (row.kind === 'item') {
+            <ui-dropdown-menu-item
+              [enabled]="row.enabled"
+              (itemPressed)="choose(row.button, $event)"
+            >
+              <ui-slot name="text"><ui-text [text]="row.button.label()" /></ui-slot>
+            </ui-dropdown-menu-item>
+          } @else if (row.kind === 'heading') {
+            <ui-dropdown-menu-item [enabled]="false">
+              <ui-slot name="text"><ui-text [text]="row.title" /></ui-slot>
+            </ui-dropdown-menu-item>
+          } @else {
+            <ui-divider />
+          }
+        }
+      </ui-slot>
+    } @else {
+      <ng-container #labelOutlet />
+      <ng-content />
+    }`,
   host: {
     '[label]': 'android ? undefined : label()',
     '[systemImage]': 'android ? undefined : systemImage()',
     '[modifiers]': 'android ? modifiers() : resolvedModifiers()',
+    '[expanded]': 'android ? open() : undefined',
+    '(dismissRequest)': 'open.set(false)',
   },
+  viewProviders: [{ provide: REPORTED_FOR_ITEMS, useValue: true }],
 })
-export class UiMenu {
+export class UiMenu implements AfterViewInit {
   protected readonly nativeView = nativeView();
   protected readonly android = nativePlatform() === 'android';
   readonly label = input<string>();
   /** An SF Symbol name. */
   readonly systemImage = input<string>();
-  /** What VoiceOver reads for the menu's trigger: SwiftUI's `accessibilityLabel` modifier. */
+  /**
+   * What VoiceOver reads for the menu's trigger: SwiftUI's `accessibilityLabel` modifier. On
+   * Android it is the trigger button's content description, which TalkBack reads before the label.
+   */
   readonly accessibilityLabel = input<string>();
   readonly modifiers = input<readonly UiModifier[]>();
+
+  private readonly entries = contentChildren(MENU_ENTRY);
+  private readonly labelSlot = viewChild.required<TemplateRef<unknown>>('labelSlot');
+  private readonly labelOutlet = viewChild.required('labelOutlet', { read: ViewContainerRef });
+  /** Whether the dropdown menu is open, on Android. */
+  protected readonly open = signal(false);
+  protected readonly rows = computed(() => (this.android ? menuRows(this.entries()) : []));
 
   protected readonly resolvedModifiers = computed(() =>
     withModifiers(this.modifiers(), spokenLabel(this.accessibilityLabel())),
   );
+  protected readonly triggerModifiers = computed(() => {
+    const label = this.accessibilityLabel();
+    return label ? [{ $type: 'semantics', contentDescription: label }] : undefined;
+  });
+
+  ngAfterViewInit(): void {
+    this.labelOutlet().createEmbeddedView(this.labelSlot());
+  }
+
+  /**
+   * An item was pressed: the button it is drawn for presses, and the menu closes. The event is
+   * Compose's own, which a template types as a DOM `Event`, and is what the button's output carries.
+   */
+  protected choose(button: UiButton, event: Event): void {
+    this.open.set(false);
+    button.buttonPress.emit(event as unknown as NativeSyntheticEvent<Record<string, never>>);
+    MENU_PRESSES.get(button)?.();
+  }
 }
 
 /**
@@ -204,6 +335,7 @@ export class UiContextMenu {
 @Component({
   selector: 'ui-button',
   imports: [forwardRef(() => UiText)],
+  providers: [{ provide: MENU_ENTRY, useExisting: forwardRef(() => UiButton) }],
   template: `@if (android && label()) {
       <ui-text [text]="label()" />
     }
@@ -233,18 +365,24 @@ export class UiButton {
   readonly buttonPress = output<NativeSyntheticEvent<Record<string, never>>>();
 
   constructor() {
-    reportClicksOn(this.android ? 'topButtonPressed' : 'topButtonPress', undefined, () => ({
-      role: 'button',
-      ...(this.label() && { text: this.label() }),
-    }));
+    const describe = () => ({ role: 'button', ...(this.label() && { text: this.label() }) });
+    reportClicksOn(this.android ? 'topButtonPressed' : 'topButtonPress', undefined, describe);
+    if (this.android) MENU_PRESSES.set(this, clickReporter(describe));
   }
 }
+
+/**
+ * Reports a click on a `ui-button`, for the item a `ui-menu` draws for it on Android: the button
+ * itself is never drawn there, so no press of its own arrives.
+ */
+const MENU_PRESSES = new WeakMap<UiButton, () => void>();
 
 /** A SwiftUI `Divider`, or Compose's `HorizontalDivider`: a separator between groups of items. */
 @Component({
   selector: 'ui-divider',
   template: '',
   host: { '[modifiers]': 'modifiers()' },
+  providers: [{ provide: MENU_ENTRY, useExisting: forwardRef(() => UiDivider) }],
 })
 export class UiDivider {
   protected readonly nativeView = nativeView();
@@ -959,12 +1097,6 @@ export class UiDateRangePickerDialog {
   }
 }
 
-/**
- * Present in a `ui-picker`'s own view, whose segmented buttons and menu items on Android are the
- * picker's: it reports the pick, as it does on iOS, and they report nothing of their own.
- */
-const PICKER_REPORTS = new InjectionToken<true>('PICKER_REPORTS');
-
 /** Compose's `SingleChoiceSegmentedButtonRow`, Android only: a row of `ui-segmented-button`s. */
 @Component({
   selector: 'ui-single-choice-segmented-button-row',
@@ -995,7 +1127,7 @@ export class UiSegmentedButton {
   readonly press = output<void>();
 
   constructor() {
-    if (!inject(PICKER_REPORTS, { optional: true })) reportClicksOn('topButtonPressed');
+    if (!inject(REPORTED_FOR_ITEMS, { optional: true })) reportClicksOn('topButtonPressed');
   }
 }
 
@@ -1056,7 +1188,7 @@ export class UiDropdownMenuItem {
   readonly press = output<void>();
 
   constructor() {
-    if (!inject(PICKER_REPORTS, { optional: true })) reportClicksOn('topItemPressed');
+    if (!inject(REPORTED_FOR_ITEMS, { optional: true })) reportClicksOn('topItemPressed');
   }
 }
 
@@ -1147,7 +1279,7 @@ export interface UiPickerOption {
     '[selection]': 'android ? undefined : value()',
     '[modifiers]': 'android ? undefined : resolvedModifiers()',
   },
-  viewProviders: [{ provide: PICKER_REPORTS, useValue: true }],
+  viewProviders: [{ provide: REPORTED_FOR_ITEMS, useValue: true }],
 })
 export class UiPicker {
   protected readonly nativeView = nativeView();
@@ -1796,11 +1928,14 @@ export class UiForm {
     <ui-slot name="content"><ng-content /></ui-slot>
     <ng-content select="ui-slot[name=footer]" />`,
   host: { '[title]': 'title()', '[modifiers]': 'modifiers()' },
+  providers: [{ provide: MENU_ENTRY, useExisting: forwardRef(() => UiSection) }],
 })
 export class UiSection {
   protected readonly nativeView = nativeView();
   readonly title = input<string>();
   readonly modifiers = input<readonly UiModifier[]>();
+  /** Its buttons and dividers, for the dropdown menu a `ui-menu` is on Android. */
+  readonly entries = contentChildren(MENU_ENTRY);
 }
 
 /**
