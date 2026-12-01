@@ -280,7 +280,15 @@ export class NativeScrollDriver {
     const props = made({ type: 'props', props: { style: styleNode } });
     API.connectAnimatedNodes(styleNode, props);
     API.connectAnimatedNodeToView(props, viewTag);
-    return { tag: viewTag, shape, props, nodes: nodes.reverse(), leaves };
+    // `set` sets each value after this, which has iOS's module draw them: see `NativePainter`'s
+    // `build`. With none, a transform of nothing, there has to be one to set.
+    const dropped = [...nodes].reverse();
+    if (leaves.size === 0) {
+      const unread = made({ type: 'value', value: 0, offset: 0 });
+      API.setAnimatedNodeValue(unread, 0);
+      dropped.push(unread);
+    }
+    return { tag: viewTag, shape, props, nodes: dropped, leaves };
   }
 
   /**

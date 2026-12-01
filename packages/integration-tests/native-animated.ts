@@ -44,9 +44,15 @@ function readable(config: unknown): void {
   }
 }
 
+type Call = [string, ...unknown[]];
+
+/** What iOS's module updates its views for: see `shown`. */
+const DRAWS: ReadonlySet<string> = new Set(['set', 'start', 'stop']);
+
 export function recorder() {
   let next = 1;
-  const calls: [string, ...unknown[]][] = [];
+  const calls: Call[] = [];
+  const told = calls;
   const record =
     (name: string) =>
     (...args: unknown[]) =>
@@ -113,7 +119,7 @@ export function recorder() {
     );
   };
   /** The props nodes connected to each view, by view tag, in the order they were connected. */
-  const connected = () => {
+  const connected = (calls: readonly Call[] = told) => {
     const live = new Map<unknown, unknown[]>();
     for (const [name, props, view] of calls) {
       if (name === 'toView') live.set(view, [...(live.get(view) ?? []), props]);
@@ -143,20 +149,10 @@ export function recorder() {
    * last set to: the engine's painter (`native-paint.ts`). A colour is its four parts, and a
    * transform its entries, or the list an object node holds.
    */
-  const painted = (viewTag: unknown): Record<string, unknown> => {
-    type Config = Record<string, unknown> & { type: string };
-    const configs = new Map<unknown, Config>(
-      named('create').map(([, tag, config]) => [tag, config as Config]),
-    );
-    const values = new Map<unknown, number>();
-    for (const [name, tag, value] of calls) {
-      if (name === 'create' && (value as Config).type === 'value') {
-        values.set(tag, (value as { value: number }).value);
-      }
-      if (name === 'set') values.set(tag, value as number);
-    }
+  const painted = (viewTag: unknown, calls: readonly Call[] = told): Record<string, unknown> => {
+    const { configs, values } = graphOf(calls);
     const out: Record<string, unknown> = {};
-    for (const propsTag of connected().get(viewTag) ?? []) {
+    for (const propsTag of connected(calls).get(viewTag) ?? []) {
       if (animates(propsTag)) continue;
       const style = configs.get((configs.get(propsTag)!['props'] as { style: unknown }).style)!;
       for (const [key, tag] of Object.entries(style['style'] as Record<string, unknown>)) {
@@ -178,6 +174,16 @@ export function recorder() {
       }
     }
     return out;
+  };
+  /**
+   * What iOS's animated module has drawn on a view of what `painted` says it was told. It updates
+   * the views its graphs are connected to as a value is set, or an animation starts or stops
+   * (`queueFlushedOperationBlock` in `RCTNativeAnimatedTurboModule.mm`). Anything else it is told,
+   * a node made or connected among them, is only queued, and drawn with the next of those.
+   */
+  const shown = (viewTag: unknown): Record<string, unknown> => {
+    const draws = told.reduce((last, [name], at) => (DRAWS.has(name) ? at : last), -1);
+    return painted(viewTag, told.slice(0, draws + 1));
   };
   /**
    * What native draws on a view with each scroll view fed to it at `scroll` and each animation
@@ -218,7 +224,7 @@ export function recorder() {
     ends.delete(id);
     end?.({ finished: true });
   };
-  return { native, calls, named, drives, connected, animates, painted, drawn, finish };
+  return { native, calls, named, drives, connected, animates, painted, shown, drawn, finish };
 }
 
 type Config = Record<string, unknown> & { type: string };
