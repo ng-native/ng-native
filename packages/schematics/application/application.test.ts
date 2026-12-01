@@ -227,6 +227,8 @@ describe('ng add', () => {
     // Without an app-level .gitignore, prebuild's ios/ and android/ and withTailwind's
     // .angular-native/ were offered for commit.
     const ignore = tree.readContent('projects/native/.gitignore');
+    // ng new ignores /node_modules, at the root alone, and Vitest keeps its cache in the project's.
+    assert.match(ignore, /^node_modules\/$/m);
     for (const line of ['/ios', '/android', '.angular-native/']) {
       assert.match(ignore, new RegExp(`^${line.replace(/[./]/g, '\\$&')}$`, 'm'), line);
     }
@@ -406,6 +408,8 @@ describe('ng add --desktop-only', () => {
     assert.match(agents, /^ng run native:linux +# /m);
     assert.doesNotMatch(agents, /run-ios|Expo Go/);
     const ignore = tree.readContent('projects/native/.gitignore');
+    // ng new ignores /node_modules, at the root alone, and Vitest keeps its cache in the project's.
+    assert.match(ignore, /^node_modules\/$/m);
     assert.match(ignore, /^\/dist\/macos$/m);
     assert.match(ignore, /^\/dist\/linux$/m);
   });
