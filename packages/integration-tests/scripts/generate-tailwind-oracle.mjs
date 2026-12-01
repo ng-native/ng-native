@@ -229,7 +229,7 @@ addEventListener('DOMContentLoaded', () => {
   const match = dom.match(/RESULT:(\{.*\})/s);
   if (!match) throw new Error('the layout page reported nothing; did Chrome run its script?');
   const layout = JSON.parse(
-    match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+    match[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'),
   );
   console.log(`layout: ${Object.keys(layout.cases).length} of ${inWorld.length} cases move a box`);
   return layout;
@@ -285,7 +285,7 @@ addEventListener('DOMContentLoaded', () => {
   const match = dom.match(/RESULT:(\{.*\})/s);
   if (!match) throw new Error('the motion page reported nothing; did Chrome run its script?');
   const motion = JSON.parse(
-    match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+    match[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'),
   );
   console.log(`motion: ${Object.keys(motion).length} of ${animated.length} animated cases play`);
   return motion;
@@ -311,7 +311,7 @@ for (const world of WORLDS) {
   if (!match)
     throw new Error(`the ${world.name} page reported nothing; did Chrome run its script?`);
   recorded[world.name] = JSON.parse(
-    match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+    match[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'),
   );
   console.log(`${world.name}: ${Object.keys(recorded[world.name].cases).length} cases`);
 }

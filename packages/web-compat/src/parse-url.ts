@@ -95,7 +95,13 @@ function withoutDots(path: string): string {
 }
 
 function plainUrl(input: string, base?: string): PlainUrl | null {
-  const text = input.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  // A loop at the end: `/[\u0000- ]+$/` is quadratic in a run of them inside the URL.
+  let end = input.length;
+  while (end > 0 && input[end - 1]! <= ' ') end--;
+  const text = input
+    .slice(0, end)
+    .replace(/^[\u0000- ]+/, '')
+    .replace(/[\t\n\r]/g, '');
   const reference = referenceOf(text);
   if (reference.scheme) return PlainUrl.from(reference);
   const from = base === undefined ? null : plainUrl(base);

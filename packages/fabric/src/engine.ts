@@ -74,6 +74,7 @@ import { isFormsInput } from './forms-inputs.ts';
 import { measuredTransform, transformList } from './inline-transform.ts';
 import { cssTrim, tokenFromValue } from './inline-token.ts';
 import { tokenText } from './token-text.ts';
+import { trimEnd } from './trim-end.ts';
 import {
   NativeScrollDriver,
   pinnedRange,
@@ -5647,7 +5648,6 @@ function spacedContent(node: EngineNode): string {
  * its end; `String.prototype.trim` would take that too.
  */
 const trimStart = (text: string): string => text.replace(/^[ \t\n\r\f]+/, '');
-const trimEnd = (text: string): string => text.replace(/[ \t\n\r\f]+$/, '');
 const trimEnds = (text: string): string => trimEnd(trimStart(text));
 
 const NO_BREAK_SPACE = '\u00a0';

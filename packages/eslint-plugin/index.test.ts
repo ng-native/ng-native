@@ -109,6 +109,19 @@ test('an Expo DOM component, which runs in a web view, is left alone', async () 
   }
 });
 
+test("a file with code before its 'use dom' is no DOM component, whatever comments surround it", async () => {
+  const code =
+    `/* a */ export const a = 1; /* b */ 'use dom';\n` +
+    component('<button (click)="go()"></button>');
+  assert.notDeepEqual(await lint(code, 'a.ts'), []);
+});
+
+test('a file that starts with many comments is linted in linear time', async () => {
+  const started = process.cpuUsage();
+  await lint(`${'/* a */'.repeat(31)}\nexport const a = 1;\n`, 'a.ts');
+  assert.ok(process.cpuUsage(started).user < 2_000_000);
+});
+
 test('a DOM event or a global listener in a host object or a HostListener is reported', async () => {
   const code =
     "import { Directive, HostListener } from '@angular/core';\n" +

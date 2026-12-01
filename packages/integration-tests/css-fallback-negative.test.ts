@@ -68,6 +68,15 @@ describe('a var() fallback below zero, where nothing below zero is taken', () =>
     assert.equal(radius['borderTopRightRadius'] ?? null, null);
   });
 
+  it('drops a negative written out between comments, as without them', () => {
+    const css = (a: string, b: string) => `.a { ${a} --x: 1; width: -4px; ${b} height: 5px }`;
+    const plain = props(css('', ''));
+    const commented = props(css('/* a */', '/* b */'));
+    assert.equal(plain['width'], 10);
+    assert.equal(commented['width'], plain['width']);
+    assert.equal(commented['height'], 5);
+  });
+
   it('is read as it is above zero', () => {
     assert.equal(props('.a { width: var(--x, 2em) }')['width'], 20);
   });

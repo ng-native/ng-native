@@ -27,6 +27,9 @@ overrides:
   # nx pins smol-toml 1.6.1, which a malformed TOML document can hang; 1.7.1
   # is the fix and a compatible minor.
   smol-toml: ^1.7.1
+  # @bacons/xcode pins an Expo plist reader on 0.7, whose parser and serializer can be made to hang
+  # or to write markup they were not given. Expo's own reader is on 0.8, the release with the fixes.
+  '@xmldom/xmldom@~0.7.0': ^0.8.15
 
 # pnpm runs no install script unless a package is allowed here, and stops the install on one that
 # is not decided either way. Both of these build a native binary and are the reason `nx` is fast;

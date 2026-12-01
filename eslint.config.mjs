@@ -228,6 +228,7 @@ export default tseslint.config(
       'packages/integration-tests/native-paint-drawn.test.ts',
       'packages/integration-tests/native-props.test.ts',
       'packages/integration-tests/native-state.test.ts',
+      'packages/integration-tests/regex-cost.test.ts',
       'packages/integration-tests/web-parity.test.ts',
       'packages/integration-tests/worklet-settled-updates.test.ts',
       'packages/integration-tests/register-linker.mjs',

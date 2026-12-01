@@ -6,6 +6,7 @@
  * Plain functions with no Angular in them, so the policy is the same wherever the tokens came from:
  * `marked.lexer` on the device, or a build step that lexed them ahead of time.
  */
+import { trimEnd } from '@ng-native/fabric';
 import type { Token, Tokens } from 'marked';
 import { HTML_ENTITIES } from './html-entities.ts';
 
@@ -252,7 +253,7 @@ function indented(text: string): string {
 
 /** Text drawn as written, which is what raw HTML and a token nothing here knows become. */
 function literal(text: string): MarkdownBlock[] {
-  const trimmed = text.replace(/\n+$/, '');
+  const trimmed = trimEnd(text, '\n');
   return trimmed.trim() ? [{ kind: 'paragraph', children: [{ kind: 'text', text: trimmed }] }] : [];
 }
 
@@ -305,7 +306,7 @@ function paragraphs(tokens: readonly Token[], app: AppLinkSchemes): MarkdownBloc
 function trimmedEnd(runs: MarkdownInline[]): MarkdownInline[] {
   const last = runs.at(-1);
   if (last?.kind !== 'text') return runs;
-  const text = last.text.replace(/[ \t\n\r\f]+$/, '');
+  const text = trimEnd(last.text);
   if (text === last.text) return runs;
   return text ? [...runs.slice(0, -1), { kind: 'text', text }] : runs.slice(0, -1);
 }
@@ -319,7 +320,9 @@ function inlines(tokens: readonly Token[] | undefined, app: AppLinkSchemes): Mar
  * break, with the spaces around it. A hard break is a `br` token of its own, and stays one.
  */
 function softBreaks(text: string): string {
-  return text.replace(/ *\n */g, ' ');
+  // Only in a run that holds a line break: over a run of spaces alone, the inner pattern is
+  // quadratic.
+  return text.replace(/[ \n]+/g, (gap) => (gap.includes('\n') ? gap.replace(/ *\n */g, ' ') : gap));
 }
 
 function plain(text: string): MarkdownInline {
