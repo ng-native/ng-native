@@ -43,15 +43,16 @@ module.exports = ({ config }) => config;
 A Linux package runs on the desktop's own GTK and libadwaita, or, for a Flatpak, on the GNOME
 runtime it brings. The host is built on AlmaLinux 9, so it needs glibc 2.34 at most.
 
-| Library         | At least | Where it matters                                                        |
-| --------------- | -------- | ----------------------------------------------------------------------- |
-| glibc           | 2.34     | `deb` and `rpm`                                                         |
-| GTK             | 4.10     | `deb` and `rpm`; accessibility announcements need 4.14                  |
-| libadwaita      | 1.4      | `deb` and `rpm`; dialogs use 1.5, spinners 1.6 and toggle groups 1.7    |
-| libsecret       | any      | `deb` and `rpm`: SecureStore                                            |
-| glib-networking | any      | `deb` and `rpm`: the desktop's proxy settings                           |
-| GStreamer       | 1.22     | `deb` and `rpm`                                                         |
-| OpenSSL         | 3        | the host links the system's, so `deb` and `rpm` depend on it by library |
+| Library         | At least | Where it matters                                                           |
+| --------------- | -------- | -------------------------------------------------------------------------- |
+| glibc           | 2.34     | `deb` and `rpm`                                                            |
+| GTK             | 4.10     | `deb` and `rpm`; accessibility announcements need 4.14                     |
+| libadwaita      | 1.4      | `deb` and `rpm`; dialogs use 1.5, spinners 1.6 and toggle groups 1.7       |
+| libsecret       | any      | `deb` and `rpm`: SecureStore                                               |
+| glib-networking | any      | `deb` and `rpm`: the desktop's proxy settings                              |
+| GStreamer       | 1.22     | `deb` and `rpm`                                                            |
+| WebKitGTK       | 6.0      | `deb` and `rpm` of an app with a web view, whose host is built from source |
+| OpenSSL         | 3        | the host links the system's, so `deb` and `rpm` depend on it by library    |
 
 The host checks for each newer API as it starts and uses an older one where it is missing, so a
 newer libadwaita changes how a dialog or a spinner is drawn and not whether the app runs.
@@ -102,6 +103,11 @@ sudo dnf install clang lld cmake ninja-build git curl unzip xz perl perl-Digest-
 On RHEL and its rebuilds, Ninja and the GTK and libadwaita headers are in the CRB repository:
 `sudo dnf config-manager --set-enabled crb` first. The command names the package for apt or dnf by
 `/etc/os-release`, and both when it cannot read it.
+
+An app with `react-native-webview` always builds its host from source, and its `<web-view>` needs
+WebKitGTK 6.0 and its headers as well: `sudo apt install libwebkitgtk-6.0-dev` on Debian and
+Ubuntu, `sudo dnf install webkitgtk6.0-devel` on Fedora. RHEL 9 and its rebuilds have no package
+of it. Without it the host still builds, the command warns, and a web view draws nothing.
 
 ## Test Linux from a Mac
 

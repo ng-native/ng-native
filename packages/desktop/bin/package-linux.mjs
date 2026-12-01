@@ -550,19 +550,28 @@ export function selfBuiltDebWarning(arch) {
 }
 
 /**
- * A `.deb`'s `control` file, depending on `DEB_DEPENDS`.
+ * WebKitGTK 6.0 as its library is named, and as Debian 13 and Ubuntu 24.04 package it: a host built
+ * with `react-native-webview` where WebKitGTK is installed links it (`native/gtk/web-view.h`). The
+ * prebuilt host, built on AlmaLinux 9, which has no WebKitGTK 6.0, never does.
+ */
+const WEBKIT_LIBRARY = 'libwebkitgtk-6.0.so';
+const WEBKIT_DEB = 'libwebkitgtk-6.0-4';
+
+/**
+ * A `.deb`'s `control` file, depending on `DEB_DEPENDS`, and on WebKitGTK 6.0 for a host that
+ * links it (`webView`).
  *
  * @param {LinuxApp} app
- * @param {{ arch: LinuxArch, installedKiB: number }} build
+ * @param {{ arch: LinuxArch, installedKiB: number, webView?: boolean }} build
  */
-export function debControl(app, { arch, installedKiB }) {
+export function debControl(app, { arch, installedKiB, webView = false }) {
   const lines = [
     `Package: ${app.packageName}`,
     `Version: ${app.version}`,
     `Architecture: ${LINUX_ARCHES[arch].deb}`,
     `Maintainer: ${app.maintainer}`,
     `Installed-Size: ${installedKiB}`,
-    `Depends: ${DEB_DEPENDS.join(', ')}`,
+    `Depends: ${[...DEB_DEPENDS, ...(webView ? [WEBKIT_DEB] : [])].join(', ')}`,
     // AAC and HLS, which most MP4 audio and streams need. Suggested, not recommended: Debian's and
     // Ubuntu's bad plugins depend on openh264, and a default install pulls in no H.264 decoder.
     'Suggests: gstreamer1.0-plugins-bad',
@@ -1167,7 +1176,10 @@ function writeDeb(sys, { app, output }, { arch, tree }) {
   const deb = path.join(output, `${app.packageName}_${app.version}_${LINUX_ARCHES[arch].deb}.deb`);
   const data = treeEntries(sys, tree, './usr/');
   const bytes = data.reduce((sum, entry) => sum + (entry.data?.length ?? 0), 0);
-  const control = debControl(app, { arch, installedKiB: Math.ceil(bytes / 1024) });
+  // dpkg does not read the binary: the host names each library it links in its dynamic section.
+  const host = data.find((entry) => entry.path === `./usr/lib/${app.packageName}/${HOST_FILE}`);
+  const webView = host?.data ? Buffer.from(host.data).includes(WEBKIT_LIBRARY) : false;
+  const control = debControl(app, { arch, installedKiB: Math.ceil(bytes / 1024), webView });
   sys.writeFile(
     deb,
     ar([

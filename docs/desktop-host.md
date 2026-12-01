@@ -45,7 +45,12 @@ author needs is on the documentation site, under [Desktop](https://ng-native.com
   `[dragItem]` view is a GDK drag of a file list, a uri list and text (`drag-and-drop.h`). An svg
   draws the core's document of react-native-svg's elements (`svg.h`) with `cairo-canvas.h`, a
   cairo node in the view's snapshot, since GSK fills and strokes paths only from GTK 4.14; text in
-  an svg is Pango's, and a `foreignObject`'s views are not drawn.
+  an svg is Pango's, and a `foreignObject`'s views are not drawn. react-native-webview's
+  `RNCWebView` is a `WebKitWebView` over WebKitGTK 6.0 (`web-view.h`), driven from the core's
+  `WebViewConfig` as the AppKit host drives a WKWebView. It is compiled in only where pkg-config
+  finds `webkitgtk-6.0` and the host has the library, or builds its tests: el9 has no package of
+  it, so the prebuilt host and the `host-linux` job have no web view, and its tests run in the
+  Fedora image.
   Accessibility is GTK's own: each widget is made with the GTK role for the view's ARIA role,
   which the core's `aria-role.h` reads from its `role` or `accessibilityRole`, and its label,
   description, level and states follow the props. GTK fixes a role when it makes the widget, so

@@ -361,7 +361,8 @@ bool popUpMenuUnder(GtkWidget *widget, const std::vector<MenuItem> &items, std::
 bool textInputFocused(GtkWindow *window) {
   GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(window));
   for (GtkWidget *w = focus; w; w = gtk_widget_get_parent(w)) {
-    if (GTK_IS_EDITABLE(w) || GTK_IS_TEXT_VIEW(w)) {
+    // A web view too, whose page has fields of its own (web-view.cpp).
+    if (GTK_IS_EDITABLE(w) || GTK_IS_TEXT_VIEW(w) || g_object_get_data(G_OBJECT(w), "ngn-keeps-keys")) {
       return true;
     }
   }

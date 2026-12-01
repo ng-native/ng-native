@@ -235,6 +235,13 @@ bool moveFocusByKey(GtkWindow *window, guint keyval, GdkModifierType state, GtkB
     if (inPopover(gtk_root_get_focus(GTK_ROOT(window)))) {
       return false;
     }
+    // In a web view Tab is the page's, which walks its own links and fields and hands the focus
+    // back to GTK past the last of them (web-view.cpp).
+    for (GtkWidget *w = gtk_root_get_focus(GTK_ROOT(window)); w; w = gtk_widget_get_parent(w)) {
+      if (g_object_get_data(G_OBJECT(w), "ngn-keeps-keys")) {
+        return false;
+      }
+    }
     auto c = contextOf(window, backend, tree);
     if (!c.root) {
       return false;

@@ -571,6 +571,14 @@ describe('the package formats', () => {
     assert.match(debControl(APP, { arch: 'arm64', installedKiB: 1 }), /^Architecture: arm64$/m);
   });
 
+  it('adds WebKitGTK 6.0 to a deb whose host links it, and to no other', () => {
+    assert.doesNotMatch(debControl(APP, { arch: 'x64', installedKiB: 1 }), /webkit/);
+    assert.match(
+      debControl(APP, { arch: 'x64', installedKiB: 1, webView: true }),
+      /^Depends: .*, libstdc\+\+6, libwebkitgtk-6\.0-4$/m,
+    );
+  });
+
   it('writes an rpm spec that copies the folder into /usr and names the floor', () => {
     const spec = rpmSpec({ ...APP, description: '100% notes' }, { tree: '/work/arm64/tree' });
     assert.match(spec, /^Name: notes$/m);
@@ -937,6 +945,31 @@ describe('ng-native-desktop package --os linux', () => {
       );
       assert.equal(Object.keys(data)[0], './');
       for (const entry of Object.values(data)) assert.equal(entry.owner, 'root:root 0:0');
+      assert.doesNotMatch(control, /webkit/);
+
+      // A host that links WebKitGTK, as one built with react-native-webview does, names it.
+      const host = path.join(root, 'build', 'gtk', 'ngn-linux');
+      writeFileSync(host, `${readFileSync(host, 'latin1')}\0libwebkitgtk-6.0.so.4\0`, 'latin1');
+      chmodSync(host, 0o755);
+      await quiet(() =>
+        main(
+          [
+            'package',
+            '--format',
+            'deb',
+            '--arch',
+            'arm64',
+            '--maintainer',
+            'Ada <ada@example.com>',
+          ],
+          { ...sys, warn: () => {} },
+        ),
+      );
+      const linked = readAr(readFileSync(path.join(app, 'dist', 'linux', 'notes_2.0.0_arm64.deb')));
+      assert.match(
+        readTar(gunzipSync(linked[1]!.data))['./control']!.data.toString(),
+        /^Depends: .*, libwebkitgtk-6\.0-4$/m,
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

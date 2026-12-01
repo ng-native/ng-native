@@ -883,6 +883,54 @@ describe('run', () => {
     assert.equal(prepareHost(mac.sys, { universal: false }).buildDir, prebuiltDir);
   });
 
+  it('warns that a web view draws nothing when a Linux host is built with react-native-webview and no WebKitGTK 6.0', () => {
+    const withWebView = (webkit: boolean, platform: NodeJS.Platform = 'linux') => {
+      const fake = fakeSystem({
+        platform,
+        expoConfig: () => ({
+          name: 'Demo',
+          slug: 'demo',
+          platforms: ['ios', 'android', 'macos', 'linux'],
+          experiments: { outOfTreePlatforms: true },
+          ios: { bundleIdentifier: 'com.example.demo' },
+        }),
+        resolvePackage: (_, name) =>
+          name === 'react-native-webview' ? `/apps/demo/node_modules/${name}` : null,
+      });
+      const run = fake.sys.run;
+      fake.sys.run = (command, args, options) =>
+        command === 'pkg-config' && args.join(' ') === '--exists webkitgtk-6.0'
+          ? { status: webkit ? 0 : 1, stdout: '' }
+          : run.call(fake.sys, command, args, options);
+      prepareHost(fake.sys, { universal: false, os: platform === 'linux' ? 'linux' : 'macos' });
+      return fake.warnings.filter((line) => line.includes('WebKitGTK'));
+    };
+    assert.deepEqual(withWebView(false), [
+      'react-native-webview is installed, but pkg-config finds no webkitgtk-6.0, so a <web-view> ' +
+        'draws nothing in this host. Install WebKitGTK 6.0 and its headers (libwebkitgtk-6.0-dev ' +
+        'on Debian or Ubuntu, webkitgtk6.0-devel on Fedora) and run this again. AlmaLinux 9 and ' +
+        'the other RHEL 9 rebuilds have no package of it.',
+    ]);
+    assert.deepEqual(withWebView(true), []);
+    // A Mac's host has WKWebView, and asks pkg-config nothing.
+    assert.deepEqual(withWebView(false, 'darwin'), []);
+    // An app without the library is not told about it.
+    const without = fakeSystem({
+      platform: 'linux',
+      expoConfig: () => ({
+        name: 'Demo',
+        platforms: ['linux'],
+        experiments: { outOfTreePlatforms: true },
+      }),
+    });
+    prepareHost(without.sys, { universal: false, os: 'linux' });
+    assert.deepEqual(
+      without.warnings.filter((line) => line.includes('WebKitGTK')),
+      [],
+    );
+    assert.ok(!without.calls.some((call) => call.args.includes('webkitgtk-6.0')));
+  });
+
   it('checks the Expo config for the OS being built, and the machine it builds on', () => {
     // A Mac config that does not list linux.
     assert.throws(

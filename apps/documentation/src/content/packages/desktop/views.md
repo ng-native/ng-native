@@ -227,7 +227,16 @@ When the app has them installed, the host compiles in the Fabric components of
   `javascript:`, `data:`, `vbscript:` or `blob:`); any other is cancelled, so a page's script
   cannot open an app or a share on its own. `about:` and `data:` pages always pass. `incognito` is
   read when the view is made, and `clearHistory` and `clearFormData` do nothing, as WebKit has no
-  way to.
+  way to. On Linux it is a WebKitGTK 6.0 web view with the same events, scripts and commands, in a
+  host built from source where WebKitGTK 6.0 and its headers are installed (see
+  [Build the host from source](/guide/desktop-linux#build-the-host-from-source)); in any other
+  Linux host the view draws nothing. There a request sends its url and headers and no `method` or
+  `body`. WebKitGTK does not say which frame a navigation is in, so the app is asked about a
+  frame's navigation too, with `isTopFrame` true, `originWhitelist` applies to a frame's page as
+  to the top one's, and `loadingStart` is sent when the page's load starts rather than when its
+  navigation is allowed. A page loaded from a file navigates, in any frame, only to the files the
+  app may read beside it; the host does not stop it naming another file as an image or a style
+  sheet.
 - Worklets run on the UI thread, and Reanimated's shared values, animations and worklet styles move
   views at the display's rate, with no frames requested while nothing animates. On Linux the
   frames come from the frame clock of a shown window, the active one first, and from a 60 Hz timer

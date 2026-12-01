@@ -33,6 +33,15 @@ endif()
 # GTK on Linux and in Homebrew's.
 pkg_check_modules(NGN_UNIX_PRINT IMPORTED_TARGET gtk4-unix-print)
 
+# WebKitGTK 6.0, the web view's engine (web-view.h), where there is a package of it: el9 has none,
+# and Homebrew has none. Only a host with react-native-webview compiled in takes it, and the tests.
+pkg_check_modules(NGN_WEBKIT IMPORTED_TARGET webkitgtk-6.0)
+if(NGN_WEBKIT_FOUND AND NOT (TARGET ngn_library_RNCWebViewSpec OR NGN_TESTS))
+  set(NGN_WEBKIT_FOUND FALSE)
+elseif(TARGET ngn_library_RNCWebViewSpec AND NOT NGN_WEBKIT_FOUND)
+  message(WARNING "react-native-webview is installed, but pkg-config finds no webkitgtk-6.0: a web view draws nothing. Install WebKitGTK 6.0's development package (webkitgtk6.0-devel, libwebkitgtk-6.0-dev) and build again.")
+endif()
+
 add_library(ngn_gtk OBJECT
     accent-colour.cpp
     accessibility-settings.cpp
@@ -96,6 +105,11 @@ if(NGN_GSTREAMER_FOUND)
   target_link_libraries(ngn_gtk PUBLIC PkgConfig::NGN_GSTREAMER)
   target_compile_definitions(ngn_gtk PUBLIC NGN_GSTREAMER=1)
 endif()
+if(NGN_WEBKIT_FOUND)
+  target_sources(ngn_gtk PRIVATE web-view.cpp)
+  target_link_libraries(ngn_gtk PUBLIC PkgConfig::NGN_WEBKIT)
+  target_compile_definitions(ngn_gtk PUBLIC NGN_WEBKIT=1)
+endif()
 if(NGN_UNIX_PRINT_FOUND)
   target_link_libraries(ngn_gtk PUBLIC PkgConfig::NGN_UNIX_PRINT)
   target_compile_definitions(ngn_gtk PUBLIC NGN_UNIX_PRINT=1)
@@ -121,7 +135,7 @@ add_custom_command(TARGET ngn-linux POST_BUILD
 # backend the binary uses. Built with the core tests, and run beside them.
 if(NGN_TESTS)
   set(ngn_gtk_test_SRC ../core/tests/main.cpp tests/accent-colour.test.cpp tests/accessibility-settings.test.cpp tests/accessible.test.cpp tests/alerts.test.cpp tests/animation-frames.test.cpp tests/app-windows.test.cpp tests/audio.test.cpp tests/camera.test.cpp tests/chrome.test.cpp tests/clock-format.test.cpp tests/controls.test.cpp tests/drag-and-drop.test.cpp tests/focus.test.cpp tests/fonts.test.cpp tests/image-manipulator.test.cpp tests/image-view.test.cpp tests/input-replay.test.cpp tests/input.test.cpp tests/linking.test.cpp tests/locales.test.cpp tests/machine.test.cpp tests/menus.test.cpp tests/notifications.test.cpp tests/paint.test.cpp tests/masked-view.test.cpp tests/proxy-resolver.test.cpp
-      tests/screens.test.cpp tests/scroll-view.test.cpp tests/secret-store.test.cpp tests/split-view.test.cpp tests/status-notifier.test.cpp tests/svg.test.cpp tests/system-access.test.cpp tests/system-modules.test.cpp tests/system-services.test.cpp tests/text.test.cpp tests/video.test.cpp tests/views.test.cpp)
+      tests/screens.test.cpp tests/scroll-view.test.cpp tests/secret-store.test.cpp tests/split-view.test.cpp tests/status-notifier.test.cpp tests/svg.test.cpp tests/system-access.test.cpp tests/system-modules.test.cpp tests/system-services.test.cpp tests/text.test.cpp tests/video.test.cpp tests/views.test.cpp tests/web-view.test.cpp)
   add_executable(ngn_gtk_tests ${ngn_gtk_test_SRC} ../core/testing/fake-network.cpp ../core/testing/fake-system.cpp)
   target_include_directories(ngn_gtk_tests PRIVATE ../core/tests ../core/testing)
   target_link_libraries(ngn_gtk_tests PRIVATE ngn_gtk doctest)
