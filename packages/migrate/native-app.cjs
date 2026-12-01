@@ -78,9 +78,13 @@ export default [
 
 /**
  * The app's own `.gitignore`: the lines of the template's that are about the app's directory. The
- * rest, `node_modules/` and the like, are the workspace's business.
+ * rest are the workspace's business, but not `node_modules/`: Vite and Vitest keep their caches in
+ * the app's, and the Angular CLI ignores only the workspace root's.
  */
 const GITIGNORE = [
+  '# Vite and Vitest keep their caches here',
+  'node_modules/',
+  '',
   '# generated native folders',
   '/ios',
   '/android',

@@ -24,9 +24,10 @@ a workspace around it, [the template](/guide/getting-started) is still the short
 The files are the template's, copied as they are: `src/app/app.ts`, `src/main.ts`,
 `src/app/app.test.ts`, `src/app/app.device.ts`, `metro.config.js`, `tsconfig.json` and
 `vitest.config.mts`, plus an `app.json` named for the project, a small `package.json` for Expo, and
-a `.gitignore` that ignores the `ios/` and `android/` projects `expo prebuild` writes, the
-`.angular-native/` Tailwind generates, and the `-actual.png` and `-diff.png` a failed screenshot
-comparison writes under `__screenshots__`, as the template's does. The dependencies go in the
+a `.gitignore` that ignores the `node_modules/` Vite and Vitest keep their caches in, the `ios/` and
+`android/` projects `expo prebuild` writes, the `.angular-native/` Tailwind generates, and the
+`-actual.png` and `-diff.png` a failed screenshot comparison writes under `__screenshots__`, as the
+template's does. The dependencies go in the
 workspace's root `package.json`, beside Angular's, and `ng add` installs them. A version the
 workspace already has is left alone.
 

@@ -64,6 +64,7 @@ describe('the generated app', () => {
     const theirs = ignored(readFileSync(path.join(template, 'gitignore'), 'utf8'));
     for (const line of ignored(native.GITIGNORE)) assert.ok(theirs.includes(line), line);
     assert.deepEqual(ignored(native.GITIGNORE), [
+      'node_modules/',
       '/ios',
       '/android',
       '.angular-native/',
