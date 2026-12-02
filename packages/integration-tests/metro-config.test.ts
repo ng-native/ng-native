@@ -216,7 +216,7 @@ describe('the Metro preset', () => {
 
     it('keeps a method Hermes already has', () => {
       const run = load(['toSorted']);
-      assert.equal(run('Array.prototype.toSorted === Array.prototype.toSorted'), true);
+      assert.match(run('String(Array.prototype.toSorted)'), /\[native code\]/);
       assert.equal(run('Array.prototype.propertyIsEnumerable("toReversed")'), false);
     });
   });
