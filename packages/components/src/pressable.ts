@@ -7,15 +7,17 @@
  */
 import {
   Directive,
+  ErrorHandler,
   Injector,
+  Output,
   computed,
   forwardRef,
   inject,
-  input,
-  output,
+  Input,
   runInInjectionContext,
   signal,
   type Signal,
+  type WritableSignal,
 } from '@angular/core';
 import { Menus } from '@ng-native/device';
 import {
@@ -37,6 +39,8 @@ import {
 } from './interaction-observer.ts';
 import { byNativeId } from './native-id.ts';
 import { booleanOr, numberOr, optionalBoolean } from './transforms.ts';
+import { inputReaders, setInput, type InputReader } from './lean-input.ts';
+import { LeanOutput } from './lean-output.ts';
 import { ViewBase } from './view-base.ts';
 
 /** What a press handler receives: RN's `{nativeEvent}` shape, passed straight through. */
@@ -132,48 +136,140 @@ const now = (): number => globalThis.performance?.now?.() ?? Date.now();
  * It declares no host bindings of its own, because `Text` extends it and a host binding runs on
  * every element that carries it, on every pass. The controls bind theirs through `ControlBase`.
  */
+/** `TouchableBase`'s inputs: see `lean-input.ts`. */
+const TOUCHABLE = inputReaders({
+  disabled: undefined as boolean | undefined,
+  pressRetentionOffset: undefined as Insets | number | undefined,
+  delayLongPress: DEFAULT_LONG_PRESS_DELAY as number,
+  delayPressIn: 0 as number,
+  delayPressOut: 0 as number,
+  minPressDuration: DEFAULT_MIN_PRESS_DURATION as number,
+  cancelable: true as boolean,
+  androidRipple: undefined as AndroidRipple | undefined,
+});
+
+/** The transforms with a default, made once rather than on every write. */
+const TRANSFORMS = {
+  delayLongPress: numberOr(DEFAULT_LONG_PRESS_DELAY),
+  delayPressIn: numberOr(0),
+  delayPressOut: numberOr(0),
+  minPressDuration: numberOr(DEFAULT_MIN_PRESS_DURATION),
+  cancelable: booleanOr(true),
+};
+
 @Directive()
 export abstract class TouchableBase extends ViewBase {
   /**
    * Ignore touches entirely. Undefined until set, because React Native tells "not passed" from
    * "passed false": only a passed `disabled` wins over `aria-disabled` in what is announced.
    */
-  readonly disabled = input(undefined, { transform: optionalBoolean });
+  @Input()
+  set disabled(value: unknown) {
+    setInput(this, 'disabled', optionalBoolean(value));
+  }
+  get disabled(): InputReader<boolean | undefined> {
+    return TOUCHABLE.disabled;
+  }
 
   /**
    * How far outside the hit area a touch may wander before the press is cancelled. Native's
    * `hitSlop` grows the area a touch can start in; this grows the area it may move within.
    */
-  readonly pressRetentionOffset = input<Insets | number>();
+  @Input()
+  set pressRetentionOffset(value: Insets | number | undefined) {
+    setInput(this, 'pressRetentionOffset', value);
+  }
+  get pressRetentionOffset(): InputReader<Insets | number | undefined> {
+    return TOUCHABLE.pressRetentionOffset;
+  }
   /** Milliseconds a touch must be held before `(longPress)` fires. */
-  readonly delayLongPress = input(DEFAULT_LONG_PRESS_DELAY, {
-    transform: numberOr(DEFAULT_LONG_PRESS_DELAY),
-  });
+  @Input()
+  set delayLongPress(value: unknown) {
+    setInput(this, 'delayLongPress', TRANSFORMS.delayLongPress(value));
+  }
+  get delayLongPress(): InputReader<number> {
+    return TOUCHABLE.delayLongPress;
+  }
   /** Milliseconds between the touch landing and `(pressIn)`, so a scroll can start first. */
-  readonly delayPressIn = input(0, { transform: numberOr(0) });
+  @Input()
+  set delayPressIn(value: unknown) {
+    setInput(this, 'delayPressIn', TRANSFORMS.delayPressIn(value));
+  }
+  get delayPressIn(): InputReader<number> {
+    return TOUCHABLE.delayPressIn;
+  }
   /** Milliseconds between the touch lifting and `(pressOut)`. */
-  readonly delayPressOut = input(0, { transform: numberOr(0) });
+  @Input()
+  set delayPressOut(value: unknown) {
+    setInput(this, 'delayPressOut', TRANSFORMS.delayPressOut(value));
+  }
+  get delayPressOut(): InputReader<number> {
+    return TOUCHABLE.delayPressOut;
+  }
   /** The pressed state lasts at least this long, so a quick tap still shows it. */
-  readonly minPressDuration = input(DEFAULT_MIN_PRESS_DURATION, {
-    transform: numberOr(DEFAULT_MIN_PRESS_DURATION),
-  });
+  @Input()
+  set minPressDuration(value: unknown) {
+    setInput(this, 'minPressDuration', TRANSFORMS.minPressDuration(value));
+  }
+  get minPressDuration(): InputReader<number> {
+    return TOUCHABLE.minPressDuration;
+  }
   /** Whether a scrolling ancestor may take the gesture away mid-press. */
-  readonly cancelable = input(true, { transform: booleanOr(true) });
+  @Input()
+  set cancelable(value: unknown) {
+    setInput(this, 'cancelable', TRANSFORMS.cancelable(value));
+  }
+  get cancelable(): InputReader<boolean> {
+    return TOUCHABLE.cancelable;
+  }
   /** Android: a native ripple on press. */
-  readonly androidRipple = input<AndroidRipple>(undefined, { alias: 'android_ripple' });
+  @Input({ alias: 'android_ripple' })
+  set androidRipple(value: AndroidRipple | undefined) {
+    setInput(this, 'androidRipple', value);
+  }
+  get androidRipple(): InputReader<AndroidRipple | undefined> {
+    return TOUCHABLE.androidRipple;
+  }
 
   /** The touch lifted inside the press area. Not fired after a `(longPress)` that has a listener. */
-  readonly press = output<PressEvent>();
-  readonly pressIn = output<PressEvent>();
-  readonly pressOut = output<PressEvent>();
+  @Output() get press(): LeanOutput<PressEvent> {
+    return (this.pressOutput ??= new LeanOutput(this.reportError));
+  }
+  @Output() get pressIn(): LeanOutput<PressEvent> {
+    return (this.pressInOutput ??= new LeanOutput(this.reportError));
+  }
+  @Output() get pressOut(): LeanOutput<PressEvent> {
+    return (this.pressOutOutput ??= new LeanOutput(this.reportError));
+  }
   /**
    * The touch has been held for `delayLongPress`. With no listener there is no long press, as in
    * React Native, so a slow tap is still a `press`.
    */
-  readonly longPress = output<PressEvent>();
+  @Output() get longPress(): LeanOutput<PressEvent> {
+    return (this.longPressOutput ??= new LeanOutput(this.reportError, (delta) => {
+      this.longPressListeners += delta;
+    }));
+  }
 
-  /** Whether a press is in progress, for the pressed look. */
-  readonly pressed = signal(false);
+  /** The outputs, each made on first use: see `lean-output.ts`. */
+  private pressOutput: LeanOutput<PressEvent> | null = null;
+  private pressInOutput: LeanOutput<PressEvent> | null = null;
+  private pressOutOutput: LeanOutput<PressEvent> | null = null;
+  private longPressOutput: LeanOutput<PressEvent> | null = null;
+
+  /** Where a listener's error goes, as `output()` would send it: made with the first output. */
+  private get reportError(): (error: unknown) => void {
+    return (error) => this.injector.get(ErrorHandler).handleError(error);
+  }
+
+  /**
+   * Whether a press is in progress, for the pressed look. Made when first read or set: a `<text>`
+   * that is never pressed, nearly every one on screen, never makes it, nor `hovered`.
+   */
+  get pressed(): WritableSignal<boolean> {
+    return (this.pressedSignal ??= signal(false));
+  }
+  private pressedSignal: WritableSignal<boolean> | null = null;
 
   /**
    * Whether a pointer is over the control, which on this platform means an iPad with a trackpad
@@ -184,7 +280,10 @@ export abstract class TouchableBase extends ViewBase {
    * Registering on everything was the first attempt and put two props on every paragraph on
    * screen, which is the most numerous node in an app paying for a state a label cannot use.
    */
-  readonly hovered = signal(false);
+  get hovered(): WritableSignal<boolean> {
+    return (this.hoveredSignal ??= signal(false));
+  }
+  private hoveredSignal: WritableSignal<boolean> | null = null;
 
   /*
    * Methods rather than `computed()`s, because nearly every instance has no ripple and a computed
@@ -237,41 +336,29 @@ export abstract class TouchableBase extends ViewBase {
   private longPressed = false;
   /** How many `(longPress)` listeners there are; the long-press clock only runs with one. */
   private longPressListeners = 0;
-  /** A `[contextMenu]` on the same element, whose menu a long press may open instead. */
-  private readonly contextMenu = inject(CONTEXT_MENU, { self: true, optional: true });
-  /** A `[menu]` on the same element, which a press opens instead of firing `(press)`. */
-  private readonly pressMenu = inject(PRESS_MENU, { self: true, optional: true });
   /**
-   * For `Menus`, read only where there is a `(longPress)` (see `takeLongPressFromMenus`), and for
-   * the interaction observers, read only once something is pressed.
+   * A `[contextMenu]` on the same element, whose menu a long press may open instead. Asked for at
+   * the long press, the only time it is wanted, rather than by every touchable as it is made: that
+   * lookup, and the press menu's, were about 3% of creating a list of texts.
    */
-  private readonly injector = inject(Injector);
+  private get contextMenu(): { takesLongPress(): boolean } | null {
+    return this.injector.get(CONTEXT_MENU, null, { self: true, optional: true });
+  }
+  /** A `[menu]` on the same element, which a press opens instead of firing `(press)`. */
+  protected pressMenu(): { takePress(): boolean } | null {
+    return null;
+  }
+  /**
+   * For `Menus`, read only where there is a `(longPress)` (see `takeLongPressFromMenus`), for the
+   * interaction observers, read only once something is pressed, and for a `[contextMenu]`.
+   */
+  protected readonly injector = inject(Injector);
   private pressedAt = 0;
   private pressInTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressTimer: ReturnType<typeof setTimeout> | null = null;
   /** Whether a `[contextMenu]` inside this element took this press's hold, as the press began. */
   private menuOwnsHold = false;
   private pressOutTimer: ReturnType<typeof setTimeout> | null = null;
-
-  constructor() {
-    super();
-    // output() has to be a member's own initializer for the compiler to see it, so its listeners
-    // are counted here, through its public subscribe.
-    const subscribe = this.longPress.subscribe.bind(this.longPress);
-    this.longPress.subscribe = (callback) => {
-      this.longPressListeners++;
-      const subscription = subscribe(callback);
-      let open = true;
-      return {
-        unsubscribe: () => {
-          if (open) this.longPressListeners--;
-          open = false;
-          subscription.unsubscribe();
-        },
-      };
-    };
-    this.pressMenu?.disableWhile(() => this.pressDisabled());
-  }
 
   /** Called as a press starts and ends, for a subclass that shows it natively. `Text` does. */
   protected pressedChanged(_pressed: boolean): void {}
@@ -573,7 +660,7 @@ export abstract class TouchableBase extends ViewBase {
   ): void {
     const observers = interactionObservers(this.injector);
     const interaction = observers && this.describeInteraction(type, event, source);
-    if (output !== this.press || !this.pressMenu?.takePress()) output.emit(event);
+    if (output !== this.press || !this.pressMenu()?.takePress()) output.emit(event);
     if (observers && interaction) notifyInteraction(observers, interaction);
   }
 
@@ -719,6 +806,21 @@ export class PressBehavior extends ControlBase {
   providers: [{ provide: TouchableBase, useExisting: forwardRef(() => Pressable) }],
 })
 export class Pressable extends ControlBase {
+  /**
+   * A `[menu]` on this element (`PressMenu`, whose selector is `pressable[menu]`): asked for here
+   * rather than by every touchable, since no other element can carry one.
+   */
+  private readonly menu = inject(PRESS_MENU, { self: true, optional: true });
+
+  constructor() {
+    super();
+    this.menu?.disableWhile(() => this.pressDisabled());
+  }
+
+  protected override pressMenu(): { takePress(): boolean } | null {
+    return this.menu;
+  }
+
   /** `Pressable.js`: a control is an accessibility element, and focusable, unless refused. */
   protected override accessibleByDefault(): boolean {
     return true;

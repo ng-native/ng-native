@@ -13,10 +13,11 @@
  * Events are element events, typed in `events.ts`: `(layout)`, `(touchStart)`,
  * `(accessibilityAction)` and so on. They are deliberately not outputs; see that file.
  */
-import { Directive, ElementRef, type SimpleChanges, inject, input } from '@angular/core';
+import { Directive, ElementRef, Input, type SimpleChanges, inject } from '@angular/core';
 import { KEYBOARD_FOCUS, hostInputNames, ownHost } from '@ng-native/device';
 import { HostEngine, declareNativeProps, nativePlatform, type HostNode } from '@ng-native/fabric';
 import type { Insets } from './events.ts';
+import { inputReaders, setInput, type InputReader } from './lean-input.ts';
 import { optionalBoolean, optionalNumber } from './transforms.ts';
 import { WRITTEN_PROPS } from './written-props.ts';
 
@@ -226,6 +227,21 @@ function sameState(a: AccessibilityState, b: AccessibilityState): boolean {
 /** The host primitives whose props have been declared to the engine. */
 const declared = new WeakSet<object>();
 
+/** `KEYBOARD_FOCUS` for each app, by its engine: see `keyboardFocusOf`. */
+const keyboardFocusByEngine = new WeakMap<object, (tag: number, focusable: boolean) => void>();
+
+/**
+ * `KEYBOARD_FOCUS`, asked of the injector once per app rather than once per element. It is
+ * provided at the root, so every element of one app gets the same answer, and asking walked the
+ * injector of every ancestor element on the way there: about 3% of creating a list on iOS. An app
+ * is one engine, so a test that provides its own for one render gets its own.
+ */
+function keyboardFocusOf(engine: object): (tag: number, focusable: boolean) => void {
+  let report = keyboardFocusByEngine.get(engine);
+  if (!report) keyboardFocusByEngine.set(engine, (report = inject(KEYBOARD_FOCUS)));
+  return report;
+}
+
 /**
  * Tell the engine the props this primitive's native view takes, once per component class: its
  * inputs by their public names, and `WRITTEN_PROPS`. What its check for a misspelt prop reads.
@@ -285,6 +301,73 @@ export function contributeAccessibility<T extends AccessibilityContribution>(con
   return contribution;
 }
 
+/** `ViewBase`'s inputs: see `lean-input.ts`. */
+const VIEW = inputReaders({
+  accessible: undefined as boolean | undefined,
+  accessibilityLabel: undefined as string | undefined,
+  ariaLabel: undefined as string | undefined,
+  accessibilityLabelledBy: undefined as string | readonly string[] | undefined,
+  ariaLabelledBy: undefined as string | readonly string[] | undefined,
+  accessibilityHint: undefined as string | undefined,
+  accessibilityRole: undefined as AccessibilityRole | undefined,
+  role: undefined as Role | AccessibilityRole | undefined,
+  accessibilityState: undefined as AccessibilityState | undefined,
+  ariaBusy: undefined as boolean | undefined,
+  ariaChecked: undefined as boolean | 'mixed' | undefined,
+  ariaDisabled: undefined as boolean | undefined,
+  ariaExpanded: undefined as boolean | undefined,
+  ariaSelected: undefined as boolean | undefined,
+  accessibilityValue: undefined as AccessibilityValue | undefined,
+  ariaValueMin: undefined as number | undefined,
+  ariaValueMax: undefined as number | undefined,
+  ariaValueNow: undefined as number | undefined,
+  ariaValueText: undefined as string | undefined,
+  accessibilityLevel: undefined as number | undefined,
+  ariaLevel: undefined as number | undefined,
+  accessibilityDescribedBy: undefined as string | readonly string[] | undefined,
+  ariaDescribedBy: undefined as string | readonly string[] | undefined,
+  accessibilityRequired: undefined as boolean | undefined,
+  ariaRequired: undefined as boolean | undefined,
+  accessibilityInvalid: undefined as boolean | undefined,
+  ariaInvalid: undefined as boolean | undefined,
+  accessibilityPosInSet: undefined as number | undefined,
+  ariaPosInSet: undefined as number | undefined,
+  accessibilitySetSize: undefined as number | undefined,
+  ariaSetSize: undefined as number | undefined,
+  accessibilityRowCount: undefined as number | undefined,
+  ariaRowCount: undefined as number | undefined,
+  accessibilityColumnCount: undefined as number | undefined,
+  ariaColumnCount: undefined as number | undefined,
+  accessibilityActions: undefined as readonly AccessibilityAction[] | undefined,
+  accessibilityLiveRegion: undefined as AccessibilityLiveRegion | undefined,
+  ariaLive: undefined as AccessibilityLiveRegion | undefined,
+  accessibilityElementsHidden: undefined as boolean | undefined,
+  ariaHidden: undefined as boolean | undefined,
+  importantForAccessibility: undefined as ImportantForAccessibility | undefined,
+  accessibilityViewIsModal: undefined as boolean | undefined,
+  ariaModal: undefined as boolean | undefined,
+  accessibilityIgnoresInvertColors: undefined as boolean | undefined,
+  accessibilityLanguage: undefined as string | undefined,
+  accessibilityLargeContentTitle: undefined as string | undefined,
+  accessibilityShowsLargeContentViewer: undefined as boolean | undefined,
+  accessibilityRespondsToUserInteraction: undefined as boolean | undefined,
+  nativeID: undefined as string | undefined,
+  id: undefined as string | undefined,
+  testID: undefined as string | undefined,
+  hitSlop: undefined as Insets | number | undefined,
+  pointerEvents: undefined as PointerEvents | undefined,
+  collapsable: undefined as boolean | undefined,
+  collapsableChildren: undefined as boolean | undefined,
+  removeClippedSubviews: undefined as boolean | undefined,
+  needsOffscreenAlphaCompositing: undefined as boolean | undefined,
+  focusable: undefined as boolean | undefined,
+  tooltip: undefined as string | undefined,
+  shouldRasterizeIOS: undefined as boolean | undefined,
+  renderToHardwareTextureAndroid: undefined as boolean | undefined,
+  nativeBackgroundAndroid: undefined as AndroidDrawable | undefined,
+  nativeForegroundAndroid: undefined as AndroidDrawable | undefined,
+});
+
 @Directive()
 export abstract class ViewBase {
   /** The retained node this directive sits on. */
@@ -309,7 +392,7 @@ export abstract class ViewBase {
   /** iOS: what the components pod was last told of this view's keyboard focus. */
   private keyboardFocusable = false;
   /** iOS only: where a focusable view is reported, by react tag. */
-  private readonly keyboardFocus = nativePlatform() === 'ios' ? inject(KEYBOARD_FOCUS) : null;
+  private readonly keyboardFocus = nativePlatform() === 'ios' ? keyboardFocusOf(this.engine) : null;
 
   constructor() {
     ownHost(this.node, this.constructor);
@@ -357,203 +440,522 @@ export abstract class ViewBase {
   // --- accessibility ---------------------------------------------------------------------
 
   /** Whether the view is an accessibility element. Defaults to false for a plain view. */
-  readonly accessible = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set accessible(value: unknown) {
+    setInput(this, 'accessible', optionalBoolean(value));
+  }
+  get accessible(): InputReader<boolean | undefined> {
+    return VIEW.accessible;
+  }
   /** What a screen reader announces for the view. */
-  readonly accessibilityLabel = input<string>();
+  @Input()
+  set accessibilityLabel(value: string | undefined) {
+    setInput(this, 'accessibilityLabel', value);
+  }
+  get accessibilityLabel(): InputReader<string | undefined> {
+    return VIEW.accessibilityLabel;
+  }
   /** `aria-label`: web spelling of `accessibilityLabel`. */
-  readonly ariaLabel = input<string>(undefined, { alias: 'aria-label' });
+  @Input({ alias: 'aria-label' })
+  set ariaLabel(value: string | undefined) {
+    setInput(this, 'ariaLabel', value);
+  }
+  get ariaLabel(): InputReader<string | undefined> {
+    return VIEW.ariaLabel;
+  }
   /** Android: `nativeID`s of the views that label this one. */
-  readonly accessibilityLabelledBy = input<string | readonly string[]>();
+  @Input()
+  set accessibilityLabelledBy(value: string | readonly string[] | undefined) {
+    setInput(this, 'accessibilityLabelledBy', value);
+  }
+  get accessibilityLabelledBy(): InputReader<string | readonly string[] | undefined> {
+    return VIEW.accessibilityLabelledBy;
+  }
   /** `aria-labelledby`: web spelling of `accessibilityLabelledBy`. */
-  readonly ariaLabelledBy = input<string | readonly string[]>(undefined, {
-    alias: 'aria-labelledby',
-  });
+  @Input({ alias: 'aria-labelledby' })
+  set ariaLabelledBy(value: string | readonly string[] | undefined) {
+    setInput(this, 'ariaLabelledBy', value);
+  }
+  get ariaLabelledBy(): InputReader<string | readonly string[] | undefined> {
+    return VIEW.ariaLabelledBy;
+  }
   /** What happens when the user acts on the view, when the label alone does not say. */
-  readonly accessibilityHint = input<string>();
+  @Input()
+  set accessibilityHint(value: string | undefined) {
+    setInput(this, 'accessibilityHint', value);
+  }
+  get accessibilityHint(): InputReader<string | undefined> {
+    return VIEW.accessibilityHint;
+  }
   /** The kind of control this is, for assistive technologies. */
-  readonly accessibilityRole = input<AccessibilityRole>();
+  @Input()
+  set accessibilityRole(value: AccessibilityRole | undefined) {
+    setInput(this, 'accessibilityRole', value);
+  }
+  get accessibilityRole(): InputReader<AccessibilityRole | undefined> {
+    return VIEW.accessibilityRole;
+  }
   /** `role`: the web spelling, which takes the ARIA roles as well as `accessibilityRole`'s. */
-  readonly role = input<Role | AccessibilityRole>();
+  @Input()
+  set role(value: Role | AccessibilityRole | undefined) {
+    setInput(this, 'role', value);
+  }
+  get role(): InputReader<Role | AccessibilityRole | undefined> {
+    return VIEW.role;
+  }
   /** Disabled, selected, checked, busy and expanded, as one object. */
-  readonly accessibilityState = input<AccessibilityState>();
+  @Input()
+  set accessibilityState(value: AccessibilityState | undefined) {
+    setInput(this, 'accessibilityState', value);
+  }
+  get accessibilityState(): InputReader<AccessibilityState | undefined> {
+    return VIEW.accessibilityState;
+  }
   /** `aria-busy`. */
-  readonly ariaBusy = input<boolean>(undefined, { alias: 'aria-busy', transform: optionalBoolean });
+  @Input({ alias: 'aria-busy' })
+  set ariaBusy(value: unknown) {
+    setInput(this, 'ariaBusy', optionalBoolean(value));
+  }
+  get ariaBusy(): InputReader<boolean | undefined> {
+    return VIEW.ariaBusy;
+  }
   /** `aria-checked`. */
-  readonly ariaChecked = input<boolean | 'mixed'>(undefined, {
-    alias: 'aria-checked',
+  @Input({ alias: 'aria-checked' })
+  set ariaChecked(value: unknown) {
     // Written as an attribute it is text, and native takes a boolean or `mixed`.
-    transform: (value: unknown) => (value === 'mixed' ? 'mixed' : optionalBoolean(value)),
-  });
+    setInput(this, 'ariaChecked', value === 'mixed' ? 'mixed' : optionalBoolean(value));
+  }
+  get ariaChecked(): InputReader<boolean | 'mixed' | undefined> {
+    return VIEW.ariaChecked;
+  }
   /** `aria-disabled`. */
-  readonly ariaDisabled = input<boolean>(undefined, {
-    alias: 'aria-disabled',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-disabled' })
+  set ariaDisabled(value: unknown) {
+    setInput(this, 'ariaDisabled', optionalBoolean(value));
+  }
+  get ariaDisabled(): InputReader<boolean | undefined> {
+    return VIEW.ariaDisabled;
+  }
   /** `aria-expanded`. */
-  readonly ariaExpanded = input<boolean>(undefined, {
-    alias: 'aria-expanded',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-expanded' })
+  set ariaExpanded(value: unknown) {
+    setInput(this, 'ariaExpanded', optionalBoolean(value));
+  }
+  get ariaExpanded(): InputReader<boolean | undefined> {
+    return VIEW.ariaExpanded;
+  }
   /** `aria-selected`. */
-  readonly ariaSelected = input<boolean>(undefined, {
-    alias: 'aria-selected',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-selected' })
+  set ariaSelected(value: unknown) {
+    setInput(this, 'ariaSelected', optionalBoolean(value));
+  }
+  get ariaSelected(): InputReader<boolean | undefined> {
+    return VIEW.ariaSelected;
+  }
   /** The current value of an adjustable control, for a screen reader. */
-  readonly accessibilityValue = input<AccessibilityValue>();
+  @Input()
+  set accessibilityValue(value: AccessibilityValue | undefined) {
+    setInput(this, 'accessibilityValue', value);
+  }
+  get accessibilityValue(): InputReader<AccessibilityValue | undefined> {
+    return VIEW.accessibilityValue;
+  }
   /** `aria-valuemin`. */
-  readonly ariaValueMin = input<number>(undefined, {
-    alias: 'aria-valuemin',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-valuemin' })
+  set ariaValueMin(value: unknown) {
+    setInput(this, 'ariaValueMin', optionalNumber(value));
+  }
+  get ariaValueMin(): InputReader<number | undefined> {
+    return VIEW.ariaValueMin;
+  }
   /** `aria-valuemax`. */
-  readonly ariaValueMax = input<number>(undefined, {
-    alias: 'aria-valuemax',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-valuemax' })
+  set ariaValueMax(value: unknown) {
+    setInput(this, 'ariaValueMax', optionalNumber(value));
+  }
+  get ariaValueMax(): InputReader<number | undefined> {
+    return VIEW.ariaValueMax;
+  }
   /** `aria-valuenow`. */
-  readonly ariaValueNow = input<number>(undefined, {
-    alias: 'aria-valuenow',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-valuenow' })
+  set ariaValueNow(value: unknown) {
+    setInput(this, 'ariaValueNow', optionalNumber(value));
+  }
+  get ariaValueNow(): InputReader<number | undefined> {
+    return VIEW.ariaValueNow;
+  }
   /** `aria-valuetext`. */
-  readonly ariaValueText = input<string>(undefined, { alias: 'aria-valuetext' });
+  @Input({ alias: 'aria-valuetext' })
+  set ariaValueText(value: string | undefined) {
+    setInput(this, 'ariaValueText', value);
+  }
+  get ariaValueText(): InputReader<string | undefined> {
+    return VIEW.ariaValueText;
+  }
   /**
    * A heading's level, 1 to 6. The desktop host reads it, and VoiceOver on macOS 26 and later
    * speaks it; iOS and Android do not read it.
    */
-  readonly accessibilityLevel = input<number>(undefined, { transform: optionalNumber });
+  @Input()
+  set accessibilityLevel(value: unknown) {
+    setInput(this, 'accessibilityLevel', optionalNumber(value));
+  }
+  get accessibilityLevel(): InputReader<number | undefined> {
+    return VIEW.accessibilityLevel;
+  }
   /** `aria-level`. */
-  readonly ariaLevel = input<number>(undefined, { alias: 'aria-level', transform: optionalNumber });
+  @Input({ alias: 'aria-level' })
+  set ariaLevel(value: unknown) {
+    setInput(this, 'ariaLevel', optionalNumber(value));
+  }
+  get ariaLevel(): InputReader<number | undefined> {
+    return VIEW.ariaLevel;
+  }
   /** The `nativeID`s of the views that describe this one, read after its label. */
-  readonly accessibilityDescribedBy = input<string | readonly string[]>();
+  @Input()
+  set accessibilityDescribedBy(value: string | readonly string[] | undefined) {
+    setInput(this, 'accessibilityDescribedBy', value);
+  }
+  get accessibilityDescribedBy(): InputReader<string | readonly string[] | undefined> {
+    return VIEW.accessibilityDescribedBy;
+  }
   /** `aria-describedby`: a list separated by commas, or an array. */
-  readonly ariaDescribedBy = input<string | readonly string[]>(undefined, {
-    alias: 'aria-describedby',
-  });
+  @Input({ alias: 'aria-describedby' })
+  set ariaDescribedBy(value: string | readonly string[] | undefined) {
+    setInput(this, 'ariaDescribedBy', value);
+  }
+  get ariaDescribedBy(): InputReader<string | readonly string[] | undefined> {
+    return VIEW.ariaDescribedBy;
+  }
   /** Whether a field must be filled in before what it belongs to can be sent. */
-  readonly accessibilityRequired = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set accessibilityRequired(value: unknown) {
+    setInput(this, 'accessibilityRequired', optionalBoolean(value));
+  }
+  get accessibilityRequired(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityRequired;
+  }
   /** `aria-required`. */
-  readonly ariaRequired = input<boolean>(undefined, {
-    alias: 'aria-required',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-required' })
+  set ariaRequired(value: unknown) {
+    setInput(this, 'ariaRequired', optionalBoolean(value));
+  }
+  get ariaRequired(): InputReader<boolean | undefined> {
+    return VIEW.ariaRequired;
+  }
   /** Whether a field's value is not one it accepts. */
-  readonly accessibilityInvalid = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set accessibilityInvalid(value: unknown) {
+    setInput(this, 'accessibilityInvalid', optionalBoolean(value));
+  }
+  get accessibilityInvalid(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityInvalid;
+  }
   /** `aria-invalid`. */
-  readonly ariaInvalid = input<boolean>(undefined, {
-    alias: 'aria-invalid',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-invalid' })
+  set ariaInvalid(value: unknown) {
+    setInput(this, 'ariaInvalid', optionalBoolean(value));
+  }
+  get ariaInvalid(): InputReader<boolean | undefined> {
+    return VIEW.ariaInvalid;
+  }
   /** An item's place in its set, from 1, where not every item of the set is in the tree. */
-  readonly accessibilityPosInSet = input<number>(undefined, { transform: optionalNumber });
+  @Input()
+  set accessibilityPosInSet(value: unknown) {
+    setInput(this, 'accessibilityPosInSet', optionalNumber(value));
+  }
+  get accessibilityPosInSet(): InputReader<number | undefined> {
+    return VIEW.accessibilityPosInSet;
+  }
   /** `aria-posinset`. */
-  readonly ariaPosInSet = input<number>(undefined, {
-    alias: 'aria-posinset',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-posinset' })
+  set ariaPosInSet(value: unknown) {
+    setInput(this, 'ariaPosInSet', optionalNumber(value));
+  }
+  get ariaPosInSet(): InputReader<number | undefined> {
+    return VIEW.ariaPosInSet;
+  }
   /** How many items the set has, with `accessibilityPosInSet`. */
-  readonly accessibilitySetSize = input<number>(undefined, { transform: optionalNumber });
+  @Input()
+  set accessibilitySetSize(value: unknown) {
+    setInput(this, 'accessibilitySetSize', optionalNumber(value));
+  }
+  get accessibilitySetSize(): InputReader<number | undefined> {
+    return VIEW.accessibilitySetSize;
+  }
   /** `aria-setsize`. */
-  readonly ariaSetSize = input<number>(undefined, {
-    alias: 'aria-setsize',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-setsize' })
+  set ariaSetSize(value: unknown) {
+    setInput(this, 'ariaSetSize', optionalNumber(value));
+  }
+  get ariaSetSize(): InputReader<number | undefined> {
+    return VIEW.ariaSetSize;
+  }
   /** How many rows a grid or table has, where not every row is in the tree. */
-  readonly accessibilityRowCount = input<number>(undefined, { transform: optionalNumber });
+  @Input()
+  set accessibilityRowCount(value: unknown) {
+    setInput(this, 'accessibilityRowCount', optionalNumber(value));
+  }
+  get accessibilityRowCount(): InputReader<number | undefined> {
+    return VIEW.accessibilityRowCount;
+  }
   /** `aria-rowcount`. */
-  readonly ariaRowCount = input<number>(undefined, {
-    alias: 'aria-rowcount',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-rowcount' })
+  set ariaRowCount(value: unknown) {
+    setInput(this, 'ariaRowCount', optionalNumber(value));
+  }
+  get ariaRowCount(): InputReader<number | undefined> {
+    return VIEW.ariaRowCount;
+  }
   /** How many columns a grid or table has, where not every column is in the tree. */
-  readonly accessibilityColumnCount = input<number>(undefined, { transform: optionalNumber });
+  @Input()
+  set accessibilityColumnCount(value: unknown) {
+    setInput(this, 'accessibilityColumnCount', optionalNumber(value));
+  }
+  get accessibilityColumnCount(): InputReader<number | undefined> {
+    return VIEW.accessibilityColumnCount;
+  }
   /** `aria-colcount`. */
-  readonly ariaColumnCount = input<number>(undefined, {
-    alias: 'aria-colcount',
-    transform: optionalNumber,
-  });
+  @Input({ alias: 'aria-colcount' })
+  set ariaColumnCount(value: unknown) {
+    setInput(this, 'ariaColumnCount', optionalNumber(value));
+  }
+  get ariaColumnCount(): InputReader<number | undefined> {
+    return VIEW.ariaColumnCount;
+  }
   /** Custom actions a screen reader can invoke; each arrives as `(accessibilityAction)`. */
-  readonly accessibilityActions = input<readonly AccessibilityAction[]>();
+  @Input()
+  set accessibilityActions(value: readonly AccessibilityAction[] | undefined) {
+    setInput(this, 'accessibilityActions', value);
+  }
+  get accessibilityActions(): InputReader<readonly AccessibilityAction[] | undefined> {
+    return VIEW.accessibilityActions;
+  }
   /**
    * Android: announce changes to this view's content without focus moving to it. iOS has no live
    * regions, as in React Native: call `announce()` on `Accessibility` from `@ng-native/device`.
    */
-  readonly accessibilityLiveRegion = input<AccessibilityLiveRegion>();
+  @Input()
+  set accessibilityLiveRegion(value: AccessibilityLiveRegion | undefined) {
+    setInput(this, 'accessibilityLiveRegion', value);
+  }
+  get accessibilityLiveRegion(): InputReader<AccessibilityLiveRegion | undefined> {
+    return VIEW.accessibilityLiveRegion;
+  }
   /** `aria-live`. Android only: see `accessibilityLiveRegion`. */
-  readonly ariaLive = input<AccessibilityLiveRegion>(undefined, { alias: 'aria-live' });
+  @Input({ alias: 'aria-live' })
+  set ariaLive(value: AccessibilityLiveRegion | undefined) {
+    setInput(this, 'ariaLive', value);
+  }
+  get ariaLive(): InputReader<AccessibilityLiveRegion | undefined> {
+    return VIEW.ariaLive;
+  }
   /** iOS: hide this view and its children from assistive technologies. */
-  readonly accessibilityElementsHidden = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set accessibilityElementsHidden(value: unknown) {
+    setInput(this, 'accessibilityElementsHidden', optionalBoolean(value));
+  }
+  get accessibilityElementsHidden(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityElementsHidden;
+  }
   /** `aria-hidden`: `accessibilityElementsHidden` on iOS, `no-hide-descendants` on Android. */
-  readonly ariaHidden = input<boolean>(undefined, {
-    alias: 'aria-hidden',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-hidden' })
+  set ariaHidden(value: unknown) {
+    setInput(this, 'ariaHidden', optionalBoolean(value));
+  }
+  get ariaHidden(): InputReader<boolean | undefined> {
+    return VIEW.ariaHidden;
+  }
   /** Android: whether this view is exposed to accessibility, and whether its children are. */
-  readonly importantForAccessibility = input<ImportantForAccessibility>();
+  @Input()
+  set importantForAccessibility(value: ImportantForAccessibility | undefined) {
+    setInput(this, 'importantForAccessibility', value);
+  }
+  get importantForAccessibility(): InputReader<ImportantForAccessibility | undefined> {
+    return VIEW.importantForAccessibility;
+  }
   /** iOS: VoiceOver ignores every sibling while this view is shown, as a modal expects. */
-  readonly accessibilityViewIsModal = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set accessibilityViewIsModal(value: unknown) {
+    setInput(this, 'accessibilityViewIsModal', optionalBoolean(value));
+  }
+  get accessibilityViewIsModal(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityViewIsModal;
+  }
   /** `aria-modal`. */
-  readonly ariaModal = input<boolean>(undefined, {
-    alias: 'aria-modal',
-    transform: optionalBoolean,
-  });
+  @Input({ alias: 'aria-modal' })
+  set ariaModal(value: unknown) {
+    setInput(this, 'ariaModal', optionalBoolean(value));
+  }
+  get ariaModal(): InputReader<boolean | undefined> {
+    return VIEW.ariaModal;
+  }
   /** iOS: keep the view's colours when the Invert Colors setting is on; images want this. */
-  readonly accessibilityIgnoresInvertColors = input<boolean>(undefined, {
-    transform: optionalBoolean,
-  });
+  @Input()
+  set accessibilityIgnoresInvertColors(value: unknown) {
+    setInput(this, 'accessibilityIgnoresInvertColors', optionalBoolean(value));
+  }
+  get accessibilityIgnoresInvertColors(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityIgnoresInvertColors;
+  }
   /** iOS: the language VoiceOver reads the label in, as a BCP 47 tag. */
-  readonly accessibilityLanguage = input<string>();
+  @Input()
+  set accessibilityLanguage(value: string | undefined) {
+    setInput(this, 'accessibilityLanguage', value);
+  }
+  get accessibilityLanguage(): InputReader<string | undefined> {
+    return VIEW.accessibilityLanguage;
+  }
   /** iOS: the title shown by the Large Content Viewer on a long press with large text on. */
-  readonly accessibilityLargeContentTitle = input<string>();
+  @Input()
+  set accessibilityLargeContentTitle(value: string | undefined) {
+    setInput(this, 'accessibilityLargeContentTitle', value);
+  }
+  get accessibilityLargeContentTitle(): InputReader<string | undefined> {
+    return VIEW.accessibilityLargeContentTitle;
+  }
   /** iOS: opt this view into the Large Content Viewer. */
-  readonly accessibilityShowsLargeContentViewer = input<boolean>(undefined, {
-    transform: optionalBoolean,
-  });
+  @Input()
+  set accessibilityShowsLargeContentViewer(value: unknown) {
+    setInput(this, 'accessibilityShowsLargeContentViewer', optionalBoolean(value));
+  }
+  get accessibilityShowsLargeContentViewer(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityShowsLargeContentViewer;
+  }
   /** iOS: tell VoiceOver the view responds to a tap even without a role that implies it. */
-  readonly accessibilityRespondsToUserInteraction = input<boolean>(undefined, {
-    transform: optionalBoolean,
-  });
+  @Input()
+  set accessibilityRespondsToUserInteraction(value: unknown) {
+    setInput(this, 'accessibilityRespondsToUserInteraction', optionalBoolean(value));
+  }
+  get accessibilityRespondsToUserInteraction(): InputReader<boolean | undefined> {
+    return VIEW.accessibilityRespondsToUserInteraction;
+  }
 
   // --- identity and hit testing ----------------------------------------------------------
 
   /** A handle native code can find the view by; also what `:id` selectors match. */
-  readonly nativeID = input<string>();
+  @Input()
+  set nativeID(value: string | undefined) {
+    setInput(this, 'nativeID', value);
+  }
+  get nativeID(): InputReader<string | undefined> {
+    return VIEW.nativeID;
+  }
   /** `id`: the web spelling of `nativeID`. */
-  readonly id = input<string>();
+  @Input()
+  set id(value: string | undefined) {
+    setInput(this, 'id', value);
+  }
+  get id(): InputReader<string | undefined> {
+    return VIEW.id;
+  }
   /** A handle for end-to-end test tooling. */
-  readonly testID = input<string>();
+  @Input()
+  set testID(value: string | undefined) {
+    setInput(this, 'testID', value);
+  }
+  get testID(): InputReader<string | undefined> {
+    return VIEW.testID;
+  }
   /** Extend the touchable area beyond the view's bounds, without moving anything visible. */
-  readonly hitSlop = input<Insets | number>();
+  @Input()
+  set hitSlop(value: Insets | number | undefined) {
+    setInput(this, 'hitSlop', value);
+  }
+  get hitSlop(): InputReader<Insets | number | undefined> {
+    return VIEW.hitSlop;
+  }
   /** Whether this view, its children, or neither can be the target of a touch. */
-  readonly pointerEvents = input<PointerEvents>();
+  @Input()
+  set pointerEvents(value: PointerEvents | undefined) {
+    setInput(this, 'pointerEvents', value);
+  }
+  get pointerEvents(): InputReader<PointerEvents | undefined> {
+    return VIEW.pointerEvents;
+  }
   /** Set to false to keep a layout-only view alive; Fabric otherwise removes it from the tree. */
-  readonly collapsable = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set collapsable(value: unknown) {
+    setInput(this, 'collapsable', optionalBoolean(value));
+  }
+  get collapsable(): InputReader<boolean | undefined> {
+    return VIEW.collapsable;
+  }
   /** Set to false to keep this view's layout-only children from being flattened. */
-  readonly collapsableChildren = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set collapsableChildren(value: unknown) {
+    setInput(this, 'collapsableChildren', optionalBoolean(value));
+  }
+  get collapsableChildren(): InputReader<boolean | undefined> {
+    return VIEW.collapsableChildren;
+  }
   /** Detach children that are outside the visible bounds. A scroll view optimisation. */
-  readonly removeClippedSubviews = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set removeClippedSubviews(value: unknown) {
+    setInput(this, 'removeClippedSubviews', optionalBoolean(value));
+  }
+  get removeClippedSubviews(): InputReader<boolean | undefined> {
+    return VIEW.removeClippedSubviews;
+  }
   /** Composite the view offscreen so a translucent view with children blends correctly. */
-  readonly needsOffscreenAlphaCompositing = input<boolean>(undefined, {
-    transform: optionalBoolean,
-  });
+  @Input()
+  set needsOffscreenAlphaCompositing(value: unknown) {
+    setInput(this, 'needsOffscreenAlphaCompositing', optionalBoolean(value));
+  }
+  get needsOffscreenAlphaCompositing(): InputReader<boolean | undefined> {
+    return VIEW.needsOffscreenAlphaCompositing;
+  }
   /** Android: whether the view takes keyboard or TV focus. RN's `tabIndex` is this. */
-  readonly focusable = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set focusable(value: unknown) {
+    setInput(this, 'focusable', optionalBoolean(value));
+  }
+  get focusable(): InputReader<boolean | undefined> {
+    return VIEW.focusable;
+  }
   /**
    * macOS and Linux: the words shown beside the pointer when it rests on the view, as an icon
    * button's name is. The web host sets `title`; iOS and Android have no tooltip and ignore it.
    */
-  readonly tooltip = input<string>();
+  @Input()
+  set tooltip(value: string | undefined) {
+    setInput(this, 'tooltip', value);
+  }
+  get tooltip(): InputReader<string | undefined> {
+    return VIEW.tooltip;
+  }
   /** iOS: render the view to a bitmap once and reuse it; for a static view that animates. */
-  readonly shouldRasterizeIOS = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input()
+  set shouldRasterizeIOS(value: unknown) {
+    setInput(this, 'shouldRasterizeIOS', optionalBoolean(value));
+  }
+  get shouldRasterizeIOS(): InputReader<boolean | undefined> {
+    return VIEW.shouldRasterizeIOS;
+  }
   /** Android: cache the view in a hardware texture; the same trade as `shouldRasterizeIOS`. */
-  readonly renderToHardwareTextureAndroid = input<boolean>(undefined, {
-    transform: optionalBoolean,
-  });
+  @Input()
+  set renderToHardwareTextureAndroid(value: unknown) {
+    setInput(this, 'renderToHardwareTextureAndroid', optionalBoolean(value));
+  }
+  get renderToHardwareTextureAndroid(): InputReader<boolean | undefined> {
+    return VIEW.renderToHardwareTextureAndroid;
+  }
   /** Android: a ripple or theme drawable painted behind the view's content. */
-  readonly nativeBackgroundAndroid = input<AndroidDrawable>();
+  @Input()
+  set nativeBackgroundAndroid(value: AndroidDrawable | undefined) {
+    setInput(this, 'nativeBackgroundAndroid', value);
+  }
+  get nativeBackgroundAndroid(): InputReader<AndroidDrawable | undefined> {
+    return VIEW.nativeBackgroundAndroid;
+  }
   /** Android: a ripple or theme drawable painted over the view's content. */
-  readonly nativeForegroundAndroid = input<AndroidDrawable>();
+  @Input()
+  set nativeForegroundAndroid(value: AndroidDrawable | undefined) {
+    setInput(this, 'nativeForegroundAndroid', value);
+  }
+  get nativeForegroundAndroid(): InputReader<AndroidDrawable | undefined> {
+    return VIEW.nativeForegroundAndroid;
+  }
 
   // --- merged views of the aliases ------------------------------------------------------
 
@@ -617,15 +1019,12 @@ export abstract class ViewBase {
    * or not the app ever set the prop, and mounting four hundred rows spent a third of its time on
    * the accessibility surface alone. Angular calls this once with everything that changed instead.
    *
-   * It works with signal inputs, which is easy to assume it does not: `ngOnChanges` fires for
-   * them as it does for any other input, because `ngOnChangesSetInput` records a `SimpleChange`
-   * before writing the signal. `signal-onchanges.test.ts` is there to keep that fact honest.
-   *
-   * What remains is the allocation - a signal input builds its node whether or not anything binds
-   * to it, and there are forty-six here. Moving prop groups into directives selected by the props
-   * they carry (`[accessibilityLabel], [aria-label], ...`) is how that goes away: an element that
-   * binds none of them would allocate nothing. Measured on a 400-row mount it is worth about 40ms,
-   * at the price of an import per group.
+   * The inputs are lean inputs (`lean-input.ts`) rather than signal inputs, which is the same
+   * measurement taken further: a signal input builds its node, getter and context for every
+   * element whether or not anything binds it, and with sixty-three here a list row of a view and
+   * two texts allocated 236 of them, most of its memory and a third of its creation time. A lean
+   * input costs an element nothing until it binds one, and Angular still calls this once with what
+   * changed. `lean-inputs.test.ts` keeps both halves of that honest.
    */
   ngOnChanges(_changes?: SimpleChanges): void {
     this.writeAccessibility();
