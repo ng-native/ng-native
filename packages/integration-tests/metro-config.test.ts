@@ -361,59 +361,150 @@ describe('the Metro preset', () => {
   });
 
   /**
-   * RxJS exports `rxjs/operators` with `require` and `node` conditions that `rxjs` itself does not
-   * meet in a bundle, so the two resolved to different builds: `@angular/core`'s import of the
-   * operators bundled 190 CommonJS modules beside the ES5 build the root came from. The operators
-   * are the ones beside the root's own index, from whichever build the root resolved to.
+   * RxJS 7 has a `package.json` without `exports` in each entry point's directory, and Metro reads
+   * the closest one, so on a native platform `rxjs/operators` resolved by its `main` to the
+   * CommonJS build while `rxjs` resolved through `exports` to the ES5 one: `@angular/core`'s import
+   * of the operators bundled 190 CommonJS modules beside the ES5 build. Each entry point is the one
+   * beside the root's own index, from whichever build and copy the root resolved to.
    */
-  describe('rxjs/operators', () => {
-    type Context = { resolveRequest: Resolve; originModulePath: string };
-    const withBuild = (build: string | null, run: (rxjs: string) => void) => {
+  describe('an RxJS entry point', () => {
+    type Context = {
+      resolveRequest: Resolve;
+      originModulePath: string;
+      getPackage(packageJsonPath: string): { version: string } | null;
+    };
+    const ENTRIES = ['operators', 'ajax', 'fetch', 'testing', 'webSocket'];
+    /** RxJS installed at `rxjs`, with every entry point in the builds named. */
+    const install = (rxjs: string, builds: string[]) => {
+      for (const build of ['cjs', 'esm5']) {
+        mkdirSync(path.join(rxjs, 'dist', build), { recursive: true });
+        writeFileSync(path.join(rxjs, 'dist', build, 'index.js'), '');
+        for (const entry of builds.includes(build) ? ENTRIES : []) {
+          mkdirSync(path.join(rxjs, 'dist', build, entry), { recursive: true });
+          writeFileSync(path.join(rxjs, 'dist', build, entry, 'index.js'), '');
+        }
+      }
+      writeFileSync(path.join(rxjs, 'package.json'), '{"name":"rxjs","version":"7.8.2"}');
+    };
+    const inTemp = (run: (dir: string) => void) => {
       const dir = mkdtempSync(path.join(tmpdir(), 'ngn-rxjs-'));
       try {
-        const rxjs = path.join(dir, 'node_modules', 'rxjs');
-        for (const flavour of ['cjs', 'esm5']) {
-          mkdirSync(path.join(rxjs, 'dist', flavour, 'operators'), { recursive: true });
-          writeFileSync(path.join(rxjs, 'dist', flavour, 'index.js'), '');
-          if (flavour === build) {
-            writeFileSync(path.join(rxjs, 'dist', flavour, 'operators', 'index.js'), '');
-          }
-        }
-        run(rxjs);
+        run(dir);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     };
-    const resolve = (rxjs: string, name: string) =>
-      (withAngularNative(base()) as MetroConfig).resolver.resolveRequest!(
+    /** Metro on iOS: the root through `exports`, an entry point by its own `main`. */
+    const metro =
+      (rxjsFor: (from: string) => string): Resolve =>
+      (context, asked) => {
+        const rxjs = rxjsFor((context as Context).originModulePath);
+        return {
+          type: 'sourceFile',
+          filePath:
+            asked === 'rxjs'
+              ? path.join(rxjs, 'dist', 'esm5', 'index.js')
+              : path.join(rxjs, 'dist', 'cjs', asked.slice('rxjs/'.length), 'index.js'),
+        };
+      };
+    const resolve = (
+      name: string,
+      resolveRequest: Resolve,
+      originModulePath = '/app/node_modules/@angular/core/fesm2022/core.mjs',
+      projectRoot = '/app',
+    ) =>
+      (withAngularNative({ ...base(), projectRoot }) as MetroConfig).resolver.resolveRequest!(
         {
-          resolveRequest: (_context, asked) => ({
-            type: 'sourceFile',
-            filePath:
-              asked === 'rxjs'
-                ? path.join(rxjs, 'dist', 'esm5', 'index.js')
-                : path.join(rxjs, 'dist', 'cjs', 'operators', 'index.js'),
-          }),
-          originModulePath: '/app/node_modules/@angular/core/fesm2022/core.mjs',
+          resolveRequest,
+          originModulePath,
+          getPackage: (file) =>
+            file.endsWith(`${path.sep}rxjs${path.sep}package.json`) ? { version: '7.8.2' } : null,
         } as Context,
         name,
         'ios',
       );
 
-    it('is the build the root resolved to', () => {
-      withBuild('esm5', (rxjs) => {
-        assert.deepEqual(resolve(rxjs, 'rxjs/operators'), {
+    for (const entry of ENTRIES) {
+      it(`resolves rxjs/${entry} from the build the root resolved to`, () => {
+        inTemp((dir) => {
+          const rxjs = path.join(dir, 'node_modules', 'rxjs');
+          install(rxjs, ['cjs', 'esm5']);
+          assert.deepEqual(
+            resolve(
+              `rxjs/${entry}`,
+              metro(() => rxjs),
+            ),
+            {
+              type: 'sourceFile',
+              filePath: path.join(rxjs, 'dist', 'esm5', entry, 'index.js'),
+            },
+          );
+        });
+      });
+    }
+
+    it('is left as resolved where the root build has no entry point beside it', () => {
+      inTemp((dir) => {
+        const rxjs = path.join(dir, 'node_modules', 'rxjs');
+        install(rxjs, ['cjs']);
+        assert.deepEqual(
+          resolve(
+            'rxjs/operators',
+            metro(() => rxjs),
+          ),
+          {
+            type: 'sourceFile',
+            filePath: path.join(rxjs, 'dist', 'cjs', 'operators', 'index.js'),
+          },
+        );
+      });
+    });
+
+    it("is left where an app's resolver sends it outside RxJS", () => {
+      inTemp((dir) => {
+        const rxjs = path.join(dir, 'node_modules', 'rxjs');
+        install(rxjs, ['cjs', 'esm5']);
+        const own = path.join(dir, 'src', 'operators.ts');
+        const app: Resolve = (context, asked, platform) =>
+          asked === 'rxjs/operators'
+            ? { type: 'sourceFile', filePath: own }
+            : metro(() => rxjs)(context, asked, platform);
+        assert.deepEqual(resolve('rxjs/operators', app), { type: 'sourceFile', filePath: own });
+      });
+    });
+
+    it("is left where an app's resolver sends it to another copy of RxJS", () => {
+      inTemp((dir) => {
+        const rxjs = path.join(dir, 'node_modules', 'rxjs');
+        const other = path.join(dir, 'vendor', 'node_modules', 'rxjs');
+        install(rxjs, ['cjs', 'esm5']);
+        install(other, ['cjs', 'esm5']);
+        const app: Resolve = (context, asked, platform) =>
+          metro(() => (asked === 'rxjs' ? rxjs : other))(context, asked, platform);
+        assert.deepEqual(resolve('rxjs/operators', app), {
           type: 'sourceFile',
-          filePath: path.join(rxjs, 'dist', 'esm5', 'operators', 'index.js'),
+          filePath: path.join(other, 'dist', 'cjs', 'operators', 'index.js'),
         });
       });
     });
 
-    it('is left as resolved where the root build has no operators beside it', () => {
-      withBuild(null, (rxjs) => {
-        assert.deepEqual(resolve(rxjs, 'rxjs/operators'), {
+    it("is the app's copy where a library has a second copy at the same version", () => {
+      inTemp((dir) => {
+        const project = path.join(dir, 'app');
+        const appRxjs = path.join(project, 'node_modules', 'rxjs');
+        const libRxjs = path.join(dir, 'libs', 'ui', 'node_modules', 'rxjs');
+        install(appRxjs, ['cjs', 'esm5']);
+        install(libRxjs, ['cjs', 'esm5']);
+        const fromLibrary = path.join(dir, 'libs', 'ui', 'src', 'index.ts');
+        const resolution = resolve(
+          'rxjs/operators',
+          metro((from) => (from.startsWith(project) ? appRxjs : libRxjs)),
+          fromLibrary,
+          project,
+        );
+        assert.deepEqual(resolution, {
           type: 'sourceFile',
-          filePath: path.join(rxjs, 'dist', 'cjs', 'operators', 'index.js'),
+          filePath: path.join(appRxjs, 'dist', 'esm5', 'operators', 'index.js'),
         });
       });
     });

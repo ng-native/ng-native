@@ -316,31 +316,48 @@ function nativeAnimatedHelper(resolve, context, name, platform) {
 }
 
 /**
- * `rxjs/operators`, from the build `rxjs` itself resolved to.
+ * An RxJS entry point such as `rxjs/operators`, from the build `rxjs` itself resolved to, or the
+ * resolution as it was.
  *
- * RxJS exports `./operators` with `node` and `require` conditions ahead of its default, and a
- * bundle can meet them for the subpath where the root falls through to its ES5 build: Angular's
- * `rxjs` import then bundled the ES5 build, and its `rxjs/operators` import 190 CommonJS modules of
- * the same library beside it, which tree shaking cannot drop. The operators the root's build has
- * beside its own index are the same module the subpath means. Where that build has none, the
- * request resolves as it would have.
+ * RxJS 7 has a `package.json` of its own in each entry point's directory, with no `exports` in it,
+ * and Metro reads the closest one, so the entry resolves by its main fields rather than by RxJS's
+ * `exports`. On iOS, Android and the desktop those fields lead to `main`, the CommonJS build, while
+ * `rxjs` resolves through `exports` to the ES5 one: Angular's `rxjs/operators` imports then bundled
+ * 190 CommonJS modules of RxJS beside it, with an `Observable` class of their own. The entry the
+ * root's build has beside its own index is the module the subpath names. A resolution outside that
+ * copy of RxJS (an app's resolver sending it elsewhere), or a build with no such entry beside its
+ * index, stays as it was.
  *
  * @param {Function} resolve
  * @param {object} context
  * @param {string} name
  * @param {string | null} platform
+ * @param {{ type?: string, filePath?: string } | null | undefined} resolution
+ * @param {string | undefined} projectRoot
  */
-function rxjsOperators(resolve, context, name, platform) {
-  if (name !== 'rxjs/operators') return undefined;
+function rxjsEntryPoint(resolve, context, name, platform, resolution, projectRoot) {
+  const file = resolution?.type === 'sourceFile' ? resolution.filePath : undefined;
+  const entry = /^rxjs\/([^/]+)$/.exec(name)?.[1];
+  if (!file || !entry) return resolution;
   let root;
   try {
-    root = resolve(context, 'rxjs', platform)?.filePath;
+    root = appCopy(
+      resolve,
+      context,
+      'rxjs',
+      platform,
+      resolve(context, 'rxjs', platform),
+      projectRoot,
+    );
   } catch {
-    return undefined;
+    return resolution;
   }
-  if (!root) return undefined;
-  const filePath = path.join(path.dirname(root), 'operators', 'index.js');
-  return existsSync(filePath) ? { type: 'sourceFile', filePath } : undefined;
+  const own = packageRoot(context, file, 'rxjs');
+  if (!root?.filePath || !own || packageRoot(context, root.filePath, 'rxjs') !== own) {
+    return resolution;
+  }
+  const filePath = path.join(path.dirname(root.filePath), entry, 'index.js');
+  return existsSync(filePath) ? { type: 'sourceFile', filePath } : resolution;
 }
 
 /** Marks a resolver this preset already wrapped, so applying the preset twice wraps it once. */
@@ -413,8 +430,6 @@ function withTypeScriptJsImports(next, projectRoot, kept = new Set()) {
     if (chunkUrl) return chunkUrl;
     const helper = nativeAnimatedHelper(resolve, context, name, platform);
     if (helper) return helper;
-    const operators = rxjsOperators(resolve, context, name, platform);
-    if (operators) return operators;
     if (projectRoot && /^@babel\/runtime(\/|$)/.test(name)) {
       try {
         const fromProject = {
@@ -436,7 +451,11 @@ function withTypeScriptJsImports(next, projectRoot, kept = new Set()) {
         projectRoot,
       );
       noteSecondCopy(resolution, name, context);
-      return macosOverride(resolution, asked, platform);
+      return macosOverride(
+        rxjsEntryPoint(resolve, context, name, platform, resolution, projectRoot),
+        asked,
+        platform,
+      );
     } catch (error) {
       if (!/^\.{1,2}\/.*\.[mc]?js$/.test(name)) throw error;
       try {
