@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import type { Type } from '@angular/core';
 import { mount } from '@ng-native/platform';
 import { Engine, StyleResolver, type StyleSheet, type StyleTarget } from '@ng-native/fabric';
-import { resetStyleStats, styleStats } from '../fabric/src/css.ts';
+import { resetStyleStats, setMatchSharing, styleStats } from '../fabric/src/css.ts';
 import { createFakeFabric } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
 
@@ -62,6 +62,7 @@ describe('what CSS costs', () => {
       compoundTests: 0,
       ruleTests: 0,
       nodesResolved: 0,
+      matchesShared: 0,
       rulesFiled: 0,
       subjectTests: 0,
       placesIndexed: 0,
@@ -91,8 +92,21 @@ describe('what CSS costs', () => {
     // fixture's twenty-five rules become one or two tries per node instead of twenty-five, which
     // is what makes a utility sheet of hundreds affordable. Each node is still cascaded once per
     // commit however many descendants ask it for inherited values.
-    assert.equal(styled.stats.ruleTests, 3000, 'was 50,000 before the rules were indexed');
-    assert.equal(styled.stats.compoundTests, 6000, 'was 53,000');
+    // The rows are alike, and so are their labels: the first of each is matched, and every
+    // other is given what it matched.
+    assert.equal(styled.stats.matchesShared, 1998);
+    assert.equal(styled.stats.ruleTests, 3);
+    assert.equal(styled.stats.compoundTests, 6);
+
+    // Each matched on its own, as every node is that is like no other in its commit.
+    setMatchSharing(false);
+    try {
+      const alone = await mountRows(Styled, ROWS);
+      assert.equal(alone.stats.ruleTests, 3000, 'was 50,000 before the rules were indexed');
+      assert.equal(alone.stats.compoundTests, 6000, 'was 53,000');
+    } finally {
+      setMatchSharing(true);
+    }
   });
 
   it('re-resolves nothing when a commit changes one row out of a thousand', async () => {

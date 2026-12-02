@@ -8,6 +8,7 @@
  * inherent and is what React's own Fabric renderer does.
  */
 
+import { IdleCollector } from './idle-collect.ts';
 import { boundCalc, boundCalcRefusal } from './bound-calc.ts';
 import {
   boundDeclaration,
@@ -8244,6 +8245,8 @@ export class Engine implements HostEngine {
   private hoistsHeld = false;
   /** The nodes taken out of a child list since the last commit. See `releaseDetached`. */
   private readonly removedSinceCommit = new Set<EngineNode>();
+  /** Collects once the app is idle after removing many views: see `idle-collect.ts`. */
+  private readonly idleCollector = new IdleCollector();
   /**
    * `@keyframes` by name, across every sheet registered. One registry rather than one per sheet,
    * because that is the scope CSS gives them: a name defined in a global stylesheet is usable
@@ -9683,7 +9686,10 @@ export class Engine implements HostEngine {
     // With what it holds: a node Angular destroys can be put back, as content projected into
     // an `@if` is, and its children's views would then be handed to the view it is made again
     // as. Native gives a view one parent for its life, and aborts on a second.
-    if (node.committed) this.forgetCommitted(node);
+    if (node.committed) {
+      this.forgetCommitted(node);
+      this.idleCollector.destroyedNode();
+    }
     // Destroyed, it is held no longer: it is gone from native with its parent's next commit.
     this.heldMoves.delete(node);
     this.stopEased(node);
@@ -10346,6 +10352,8 @@ export class Engine implements HostEngine {
     // beneath it on every frame.
     if (affectsStyle) {
       node.styleDirty = true;
+      // Nothing matched before is shared after, in a commit that changes what one matches.
+      this.styles.forgetShared();
       // `.peer:focus ~ .label`: what a later sibling matches can hang on this node's classes and
       // state, though nothing about the sibling moved. Only sheets that ask about siblings pay.
       // Not for a change `beside` says no rule asks of an element before another.
@@ -10570,6 +10578,8 @@ export class Engine implements HostEngine {
   /** `node`'s child list changed: `moved` came into it at `at`, or went out of it from there. */
   private markStructure(node: EngineNode, moved: EngineNode, at: number): void {
     node.structureDirty = true;
+    // What is over each element moved: see `StyleResolver.forgetShared`.
+    this.styles.forgetShared();
     this.layoutStale = true;
     // An item whose least width is measured holds something else now: see `settleMinimums`.
     if (this.minimums.size) {
@@ -10760,6 +10770,7 @@ export class Engine implements HostEngine {
     try {
       const committed = this.commitChanges();
       this.setEndedOwned();
+      this.idleCollector.committed(committed);
       return committed;
     } finally {
       if (outer) wordsLines = undefined;
@@ -11298,10 +11309,13 @@ export class Engine implements HostEngine {
     this.markAdded();
     // What `:has()` answers is kept for the commit, where a sheet asks it: see `keepHasAnswers`.
     keepHasAnswers(this.hasSheets);
+    // And what an element matched is shared with the elements alike: see `matchedShared`.
+    this.styles.shareMatches(true);
     try {
       this.commitWhole();
     } finally {
       keepHasAnswers(false);
+      this.styles.shareMatches(false);
       this.markedBefore.clear();
       this.placesMarked.clear();
       this.placesMarkedAfter.clear();
@@ -18348,6 +18362,7 @@ export class Engine implements HostEngine {
    */
   dispose(): void {
     this.disposed = true;
+    this.idleCollector.dispose();
     this.leaveEvents();
     if (this.quietTimer !== null) clearTimeout(this.quietTimer);
     this.quietTimer = null;
