@@ -16,6 +16,16 @@
  * to `maxWaitMs`: an app that never stops committing, a clock ticking faster than `idleMs` or an
  * endless animation, is collected then. A commit that changes nothing, a change-detection pass
  * that left the tree as it was, does not restart it. Nowhere without `gc`, nothing.
+ *
+ * Then the heap is trimmed, where the runtime reports its size (Hermes's
+ * `HermesInternal.getInstrumentedStats`). Hermes frees the objects but keeps the heap's segments,
+ * and gives one back to the system only as a full collection compacts it, at most one a collection,
+ * and only once its target, which follows what is live from collection to collection, has come
+ * down. After the views of a large list are freed, the heap they grew stays mapped, around a
+ * hundred megabytes, until enough collections have run. So after the idle collection, more run, one
+ * every `trimMs` (between them the app answers whatever came in), while the heap shrinks or has
+ * shrunk within the last `trimPatience` of them, up to `trimMax`. A commit that changed something
+ * stops it: the app is busy again, and its next idle collection starts it again.
  */
 export class IdleCollector {
   private destroyed = 0;
@@ -23,22 +33,45 @@ export class IdleCollector {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** The collection however busy the app is: set with the first wait, and never restarted. */
   private deadline: ReturnType<typeof setTimeout> | null = null;
+  /** The next collection that trims the heap, after the idle one. */
+  private trim: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private readonly collect: (() => void) | undefined;
+  private readonly heapSize: (() => number | undefined) | undefined;
   private readonly threshold: number;
   private readonly idleMs: number;
   private readonly maxWaitMs: number;
+  private readonly trimMs: number;
+  private readonly trimPatience: number;
+  private readonly trimMax: number;
 
   constructor(
     collect: (() => void) | undefined = (globalThis as { gc?: () => void }).gc,
-    threshold = 500,
-    idleMs = 1000,
-    maxWaitMs = 10_000,
+    heapSize: (() => number | undefined) | undefined = hermesHeapSize(),
+    {
+      threshold = 500,
+      idleMs = 1000,
+      maxWaitMs = 10_000,
+      trimMs = 16,
+      trimPatience = 2,
+      trimMax = 64,
+    }: {
+      threshold?: number;
+      idleMs?: number;
+      maxWaitMs?: number;
+      trimMs?: number;
+      trimPatience?: number;
+      trimMax?: number;
+    } = {},
   ) {
     this.collect = collect;
+    this.heapSize = heapSize;
     this.threshold = threshold;
     this.idleMs = idleMs;
     this.maxWaitMs = maxWaitMs;
+    this.trimMs = trimMs;
+    this.trimPatience = trimPatience;
+    this.trimMax = trimMax;
   }
 
   /** A node was destroyed: its native side waits on a collection. */
@@ -49,9 +82,11 @@ export class IdleCollector {
   /**
    * A commit ran, which changed something or not (`changed`): wait for the app to be idle again,
    * if enough is waiting on a collection. One that changed nothing starts a wait where none runs,
-   * for nodes destroyed since the last that did, and leaves one that runs as it is.
+   * for nodes destroyed since the last that did, and leaves one that runs as it is. One that
+   * changed something stops trimming the heap.
    */
   committed(changed: boolean): void {
+    if (changed) this.stopTrimming();
     if (this.disposed || !this.collect || this.destroyed < this.threshold) return;
     this.deadline ??= setTimeout(() => this.run(), this.maxWaitMs);
     if (this.timer !== null) {
@@ -65,12 +100,40 @@ export class IdleCollector {
   dispose(): void {
     this.disposed = true;
     this.stop();
+    this.stopTrimming();
   }
 
   private run(): void {
     this.stop();
+    this.stopTrimming();
     this.destroyed = 0;
+    this.collectAndTrim(this.size(), 0, 0);
+  }
+
+  /**
+   * A collection, then another after `trimMs` while the heap shrank within the last
+   * `trimPatience` of them: `smallest` is the least it has been, `stalled` how many in a row did
+   * not go under it, `count` how many trimmed so far.
+   */
+  private collectAndTrim(smallest: number | undefined, stalled: number, count: number): void {
     this.collect!();
+    const size = this.size();
+    if (smallest === undefined || size === undefined) return;
+    stalled = size < smallest ? 0 : stalled + 1;
+    if (stalled >= this.trimPatience || count >= this.trimMax) return;
+    this.trim = setTimeout(() => {
+      this.trim = null;
+      this.collectAndTrim(Math.min(size, smallest), stalled, count + 1);
+    }, this.trimMs);
+  }
+
+  private size(): number | undefined {
+    try {
+      const size = this.heapSize?.();
+      return typeof size === 'number' && Number.isFinite(size) ? size : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private stop(): void {
@@ -78,4 +141,21 @@ export class IdleCollector {
     if (this.deadline !== null) clearTimeout(this.deadline);
     this.timer = this.deadline = null;
   }
+
+  private stopTrimming(): void {
+    if (this.trim !== null) clearTimeout(this.trim);
+    this.trim = null;
+  }
+}
+
+/** Hermes's heap size, in bytes: what its segments map. Undefined outside Hermes. */
+function hermesHeapSize(): (() => number | undefined) | undefined {
+  const internal = (
+    globalThis as {
+      HermesInternal?: { getInstrumentedStats?: () => { js_heapSize?: number } };
+    }
+  ).HermesInternal;
+  const stats = internal?.getInstrumentedStats;
+  if (typeof stats !== 'function') return undefined;
+  return () => stats.call(internal).js_heapSize;
 }
