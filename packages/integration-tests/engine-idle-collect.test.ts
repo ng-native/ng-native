@@ -67,6 +67,51 @@ describe('a collection once idle after removing many views', () => {
     assert.equal(collections, 1);
   });
 
+  it('waits no longer for a commit that changes nothing', () => {
+    removeRows(600);
+    // A clock or a change-detection pass that leaves the tree as it is.
+    for (let at = 0; at < 4; at++) {
+      mock.timers.tick(250);
+      assert.equal(engine.commit(), false);
+    }
+    assert.equal(collections, 1);
+  });
+
+  it('collects within ten seconds while the app keeps committing', () => {
+    removeRows(600);
+    const view = engine.createElement('view');
+    engine.appendChild(engine.root, view);
+    // A frame of an animation driven from JavaScript, every 100 ms.
+    for (let frame = 1; frame < 100; frame++) {
+      engine.setProp(view, 'nativeID', `frame-${frame}`);
+      assert.equal(engine.commit(), true);
+      mock.timers.tick(100);
+    }
+    assert.equal(collections, 0, 'not before ten seconds');
+    mock.timers.tick(100);
+    assert.equal(collections, 1);
+    mock.timers.tick(5000);
+    assert.equal(collections, 1, 'once, until more is removed');
+  });
+
+  it('counts the views destroyed across commits', () => {
+    removeRows(300);
+    mock.timers.tick(5000);
+    assert.equal(collections, 0, 'too few yet');
+    removeRows(300);
+    mock.timers.tick(1000);
+    assert.equal(collections, 1);
+  });
+
+  it('counts again from none after a collection', () => {
+    removeRows(600);
+    mock.timers.tick(1000);
+    assert.equal(collections, 1);
+    removeRows(100);
+    mock.timers.tick(10_000);
+    assert.equal(collections, 1, 'a hundred more are too few');
+  });
+
   it('does not collect for a few views', () => {
     removeRows(100);
     mock.timers.tick(10_000);

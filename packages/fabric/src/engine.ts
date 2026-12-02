@@ -10770,7 +10770,7 @@ export class Engine implements HostEngine {
     try {
       const committed = this.commitChanges();
       this.setEndedOwned();
-      this.idleCollector.committed();
+      this.idleCollector.committed(committed);
       return committed;
     } finally {
       if (outer) wordsLines = undefined;
