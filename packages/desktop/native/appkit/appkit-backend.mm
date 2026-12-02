@@ -194,26 +194,17 @@ void AppKitBackend::reorderChildren(SurfaceId, Tag parent, const std::vector<Tag
       [fabric addObject:view];
     }
   }
+  // Each of those is in the container, so they fill the slots they hold now, in order, and every
+  // other view, one the order does not name included, keeps its own: none is added or dropped.
+  NSSet<NSView *> *ordered = [NSSet setWithArray:fabric];
   NSArray<NSView *> *current = container.subviews;
   NSMutableArray<NSView *> *wanted = [NSMutableArray arrayWithCapacity:current.count];
   NSUInteger next = 0;
   for (NSView *view in current) {
-    if ([view isKindOfClass:NGNView.class] && next < fabric.count) {
-      [wanted addObject:fabric[next++]];
-    } else if (![view isKindOfClass:NGNView.class]) {
-      [wanted addObject:view];
-    }
+    [wanted addObject:[ordered containsObject:view] ? fabric[next++] : view];
   }
   touched(parentView);
   touched(container);
-  if (next != fabric.count) {
-    // Fewer Fabric views where they were than the order names, which the tree says cannot be: in
-    // order on top, as appends would leave them, rather than out of order.
-    for (NSView *view in fabric) {
-      [container addSubview:view];
-    }
-    return;
-  }
   if (![wanted isEqualToArray:current]) {
     container.subviews = wanted;
   }
