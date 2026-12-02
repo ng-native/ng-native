@@ -1,0 +1,106 @@
+# Findings
+
+What the suite says about ng-native, what was changed because of it, and what is left. The numbers
+are in [RESULTS.md](RESULTS.md); every change below was measured against the build without it,
+the two run alternately in the same session so the machine's load falls on both.
+
+## Where ng-native stands
+
+- **At rest it is the leanest cross-platform option measured.** On macOS it launches fastest of
+  all five apps (153 ms to the first frame), runs as one process, and idles at 32 MB, 0.02% CPU and
+  under one wakeup a second: close to SwiftUI's figures, under half of Flutter's memory, against Tauri's and
+  Electron's four or five processes and 80 to 90 MB. On iOS it launches and idles as React Native
+  does.
+- **Building many views at once is where it pays.** Creating 1,000 rows takes about 290 ms on
+  macOS (SwiftUI 239, Flutter 70, the web views 13 to 28) and 377 ms on the iOS simulator (React
+  Native 236). About half of it is JavaScript: Angular creating the views, and the CSS engine
+  resolving and merging each element's style. The rest is the platform mounting native views,
+  which SwiftUI and React Native pay too.
+- **Small updates are as fast as the frame** on every platform: select, update every tenth row.
+- **Moving rows on iOS costs what React Native's does** (swap 525 ms against 548): React Native's
+  differ sends a swap of two rows in 1,000 as a removal and reinsertion of every row between them,
+  and UIKit mounts each. On macOS the desktop host now collapses that to one reorder (19 ms).
+
+## What was changed, and what it gained
+
+All in release builds, with the operation timed until the main thread has mounted it.
+
+| Change                                                                                                                       | Where                                                                   | Measured                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Inputs made only when bound, not as ~80 signals on every element                                                             | `packages/components` (`lean-input.ts`)                                 | create1k −40% macOS, −30% iOS; 10,000 rows 1.8 → 0.85 GB                                                 |
+| Press outputs, and `pressed`/`hovered`, made only when used                                                                  | `packages/components` (`lean-output.ts`, `pressable.ts`)                | create1k about −10%, then −3.5%                                                                          |
+| `KEYBOARD_FOCUS` asked for once per app, menu tokens only where they can be                                                  | `packages/components`                                                   | create1k about −5% (iOS path)                                                                            |
+| A view inserted among many siblings found without collecting them; sidebar and SVG checks no longer scan or cast every child | `packages/desktop/native`                                               | macOS: a 10,000-row clear no longer leaves seconds of mounting queued; with the row above, create1k −13% |
+| Moves within a parent applied as one reorder                                                                                 | `packages/desktop/native` (`mounting-manager.cpp`, `appkit-backend.mm`) | macOS swap 170 → 19 ms                                                                                   |
+| A garbage collection once idle after many views were removed                                                                 | `packages/fabric` (`idle-collect.ts`)                                   | iOS memory after clearing 10,000 rows 468 → 268 MB                                                       |
+| Packaged macOS apps launched with malloc's large-block cache off (`LSEnvironment`)                                           | `packages/desktop` (`package.mjs`)                                      | macOS memory after clearing 10,000 rows 336 → 155 MB, after the operations about 400 → 255; no time cost |
+| One copy of RxJS in the bundle                                                                                               | `packages/metro`                                                        | bundle −170 KB                                                                                           |
+| Style sharing: equivalent elements reuse the rules the first matched                                                         | `packages/fabric/src/css.ts`                                            | a list styled with Tailwind utilities −26% to commit, with component classes −5 to 6% (Node)             |
+| Style sharing kept on beside sibling and position rules, off only for the elements such a rule can reach                     | `packages/fabric/src/css.ts`                                            | 1,000 Tailwind rows with `space-y-2` and `divide-y` in the sheet: 66 → 10 ms to commit (Node)            |
+
+Before and after on the same machine (ng-native, base → now): create1k 583 → 292 ms on macOS and
+582 → 377 ms on iOS; create10k 15.8 → 3.1 s on macOS and 5.9 → 3.8 s on iOS; memory with 10,000
+rows 1,823 → 777 MB on macOS and 1,932 → 925 MB on iOS; memory after clearing them on macOS
+1,643 → 152 MB.
+
+## What was tried and dropped
+
+Each measured, alternately with the build without it, and dropped for no gain or a loss:
+
+- **Bundle tree shaking** (Expo's experimental flag): 3.80 → 3.24 MB of bytecode, but launch
+  unchanged (about 140 ms) and idle memory 1 MB lower. Hermes maps bytecode lazily. Splitting the
+  components barrel would gain less.
+- **Writing a primitive's default props once per kind of element**: no difference. The cost is the
+  prop being there, which native needs.
+- **Drawing text on Core Animation's background thread** (macOS): slower, create1k +14% and a
+  removal three times as long.
+- **Turning off frame-change notifications on Fabric views** (macOS): looked like a faster
+  `remove` in one A/B, but three more alternating rounds showed none. `remove` on macOS lands at
+  about 20 ms or about 69 ms depending on which frame the mount falls in, with or without it.
+- **Angular's full compiler (`ngp`) instead of OXC**: no consistent difference in any operation.
+- **A separate engine path for elements never committed**: the update bookkeeping it would skip is
+  about 3% of creation.
+- **Reusing built props in `mergeProps`**: 3 to 4% at most, keyed on many more inputs than style.
+- **View recycling on macOS**: about 14 ms per 1,000 rows, against the risk of one view's state
+  leaking into the next.
+- **Splitting `<text>` into a plain text and a pressable one**: at most 6.5%, and making the press
+  signals lazy took half of that without changing the API. `<text pressable (press)>` stays.
+- **Handing freed `malloc` memory back after the idle collection** (macOS,
+  `malloc_zone_pressure_relief` after `gc`, at once and a second later): it released 0 MB each
+  time. It does not empty the large-block cache that held the memory; turning the cache off at
+  launch does (above).
+
+Checked and found nothing to fix: change detection runs once per operation; the release bundle has
+`ngDevMode` off; the Linux host's insert walk is a linked list in C and its removal is cheap.
+
+Style sharing and selectors that ask about siblings or position (`:nth-child`, `+`, `~`, `:has()`,
+Tailwind's `space-*` or `divide-*`): each such rule is narrowed to a class, id, element name or
+attribute its element, its parent or an element over it must have, and only elements with it are
+matched on their own. What is left: the children such a rule does reach are still matched one by
+one (a list that is itself `divide-y` commits as without sharing), and a rule naming nothing, such
+as `:nth-child(odd)` or `* + *`, still turns sharing off for its sheet.
+
+## Fixed in the benchmark itself
+
+- **The frame wait.** ng-native and React Native commit on the JavaScript thread and mount on the
+  main thread afterwards, and `requestAnimationFrame` does not wait for the mount: a change the main
+  thread took seconds to mount read as done in milliseconds. Both now wait for a round trip through
+  the main thread (`AppState.getCurrentAppState`, which the desktop host now answers from its main
+  thread, as iOS does).
+- **App Nap and the lock screen.** A window macOS thinks nobody sees has its timers throttled after
+  a few idle seconds, and behind the lock screen a web view draws nothing: the harness turns App Nap
+  off for every app and refuses to run with the screen locked.
+
+## What is left
+
+- **iOS creation (377 ms against React Native's 236).** The remaining JavaScript is spread thin:
+  Angular's view creation about a quarter, the CSS engine's reconcile, resolve and merge about
+  three fifths, with no single piece over about 10%. Closing it means doing less per element in
+  the engine, not another cache.
+- **macOS mounting.** Drawing text and committing layers is about a quarter of the main thread's
+  work when a list is built, and AppKit's own `removeFromSuperview` grows with the number of
+  siblings. Both are AppKit's, and SwiftUI pays the first.
+- **Memory after work.** What was left on macOS after clearing a list was mostly freed memory
+  `malloc` kept: React Native's differ builds the mutations of a 10,000-row commit in one vector
+  that doubles to 46 MB, and macOS's allocator cached each freed block. The packaged app now turns
+  that cache off. What remains is Hermes's heap (about 116 MB) and about 35 MB of live allocations.

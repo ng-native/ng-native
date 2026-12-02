@@ -1,0 +1,75 @@
+/* The screen in benchmarks/WORKLOAD.md: points are CSS pixels on macOS. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #000000;
+  /* Dark scroll bars where the system shows them (Chromium with "always show scroll bars"). */
+  color-scheme: dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  overflow: hidden;
+}
+
+app-root {
+  display: block;
+  height: 100%;
+}
+
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px;
+}
+
+.header {
+  color: #ffffff;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  padding: 6px 10px;
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+
+.tint0 {
+  background: #1c1c1e;
+}
+
+.tint1 {
+  background: #232326;
+}
+
+.tint2 {
+  background: #2a2a33;
+}
+
+.row.selected {
+  background: #0a84ff;
+}
+
+.id {
+  flex-shrink: 0;
+  width: 60px;
+  color: #8e8e93;
+  font-size: 12px;
+}
+
+.label {
+  color: #e5e5ea;
+  font-size: 12px;
+}

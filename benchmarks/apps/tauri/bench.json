@@ -1,0 +1,7 @@
+{
+  "id": "tauri",
+  "macos": {
+    "build": "pnpm install --frozen-lockfile && pnpm run build",
+    "app": "dist/TauriBench.app"
+  }
+}

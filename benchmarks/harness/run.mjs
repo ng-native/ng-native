@@ -1,0 +1,470 @@
+#!/usr/bin/env node
+/**
+ * Measure the benchmark apps, one at a time, and write the numbers to `results/`.
+ *
+ *   node harness/run.mjs --platform macos                    # every app with a macOS build
+ *   node harness/run.mjs --platform ios --apps flutter,swiftui
+ *   node harness/run.mjs --platform macos --build            # run each app's build command first
+ *   node harness/run.mjs --platform macos --launches 7 --iterations 12
+ *
+ * Per app it measures:
+ * - size: the `.app` on disk, and zipped (roughly what a user downloads)
+ * - launchMs: process start to the first frame (POST /ready), median of `--launches` launches after
+ *   one warm-up launch that is reported but not counted
+ * - idleMb, idleCpu, idleWakeups: memory once settled, then CPU and wakeups over 10 s, summed over
+ *   the whole process family (harness/proctree.c)
+ * - every operation in WORKLOAD.md, `--iterations` times; the first two are warm-up
+ * - memory on a fresh launch with 1,000 rows, with 10,000 rows, and after clearing them again,
+ *   then once more, empty, after the operations
+ *
+ * Nothing else should be running: close other apps, plug in the Mac, leave it alone. Apps run one
+ * at a time, and the iOS apps on one simulator that nothing else uses.
+ */
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BenchServer } from './server.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const benchmarks = path.dirname(here);
+const repo = path.dirname(benchmarks);
+
+export const OPS = [
+  'create1k',
+  'replace1k',
+  'update10th',
+  'select',
+  'swap',
+  'remove',
+  'create10k',
+  'append1k',
+  'clear',
+];
+const WARMUP_ITERATIONS = 2;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Every app with a bench.json: benchmarks/apps/* and the ng-native example. */
+export function findApps() {
+  const dirs = [
+    ...readdirSync(path.join(benchmarks, 'apps')).map((name) =>
+      path.join(benchmarks, 'apps', name),
+    ),
+    path.join(repo, 'examples', 'benchmark'),
+  ];
+  return dirs
+    .filter((dir) => existsSync(path.join(dir, 'bench.json')))
+    .flatMap((dir) => {
+      const config = JSON.parse(readFileSync(path.join(dir, 'bench.json'), 'utf8'));
+      return (Array.isArray(config) ? config : [config]).map((entry) => ({ ...entry, dir }));
+    });
+}
+
+/** @param {number[]} values */
+export function median(values) {
+  if (!values.length) return null;
+  const sorted = values.toSorted((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Apparent size of a directory tree, in bytes. Symbolic links count as links, not as what they
+ * point at: a `.framework` links `Versions/Current` and its top-level entries back into itself, and
+ * following them counts Electron's and Flutter's frameworks twice.
+ *
+ * @param {string} dir
+ */
+export function treeBytes(dir) {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isDirectory()) total += treeBytes(full);
+    else if (entry.isFile()) total += lstatSync(full).size;
+  }
+  return total;
+}
+
+/** Size of the `.app` zipped with ditto, as it would be downloaded. @param {string} app */
+function zippedBytes(app) {
+  const zip = path.join(tmpdir(), `bench-${process.pid}-${path.basename(app)}.zip`);
+  try {
+    execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, zip]);
+    return statSync(zip).size;
+  } finally {
+    rmSync(zip, { force: true });
+  }
+}
+
+const MB = 1024 * 1024;
+
+function buildProctree() {
+  const out = path.join(tmpdir(), `bench-proctree-${process.pid}`);
+  const built = spawnSync('cc', ['-O1', '-o', out, path.join(here, 'proctree.c')], {
+    stdio: 'inherit',
+  });
+  if (built.status !== 0) throw new Error('Could not compile harness/proctree.c with cc.');
+  return out;
+}
+
+/** @param {string} proctree @param {number} pid */
+function memoryOf(proctree, pid) {
+  const text = execFileSync(proctree, ['mem', String(pid)], { encoding: 'utf8' });
+  const total = /^total (\d+)$/m.exec(text);
+  if (!total) throw new Error(`proctree mem ${pid} printed no total:\n${text}`);
+  const processes = text
+    .split('\n')
+    .map((line) => /^(\d+) (\d+) (.*)$/.exec(line))
+    .filter(Boolean)
+    .map((m) => ({ pid: Number(m[1]), mb: round(Number(m[2]) / MB), name: m[3] }));
+  return { mb: round(Number(total[1]) / MB), processes };
+}
+
+/** @param {string} proctree @param {number} pid @param {number} secs */
+function idleOf(proctree, pid, secs) {
+  const text = execFileSync(proctree, ['idle', String(pid), String(secs)], { encoding: 'utf8' });
+  const cpu = /^cpu ([\d.]+)$/m.exec(text);
+  const wakeups = /^wakeups ([\d.]+)$/m.exec(text);
+  if (!cpu || !wakeups) throw new Error(`proctree idle printed:\n${text}`);
+  return { cpu: Number(cpu[1]), wakeups: Number(wakeups[1]) };
+}
+
+const round = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Whether the Mac's screen is locked. Behind the lock screen nothing is composited: a web view
+ * stops drawing frames altogether (Tauri never reports its first frame), and every other app's
+ * frame timing changes, so a run with the screen locked measures nothing worth keeping.
+ */
+export function screenLocked() {
+  const out = spawnSync('ioreg', ['-n', 'Root', '-d1', '-a'], { encoding: 'utf8' }).stdout ?? '';
+  return /<key>CGSSessionScreenIsLocked<\/key>\s*<true\/>/.test(out);
+}
+
+/** Launchers: start the app, return its pid, and stop it. */
+const platforms = {
+  macos: {
+    /** @param {any} app @param {string} proctree */
+    async launch(app, proctree) {
+      const bundle = path.resolve(app.dir, app.macos.app);
+      const plist = path.join(bundle, 'Contents', 'Info.plist');
+      const executable = execFileSync(
+        '/usr/libexec/PlistBuddy',
+        ['-c', 'Print :CFBundleExecutable', plist],
+        {
+          encoding: 'utf8',
+        },
+      ).trim();
+      const binary = path.join(bundle, 'Contents', 'MacOS', executable);
+      const launchedAt = Date.now();
+      // App Nap off, through the argument domain of the app's defaults, which persists nothing: a
+      // window macOS thinks is not seen (behind another, or behind the lock screen) has its timers
+      // coalesced and its priority lowered after a few idle seconds, which slowed one app's
+      // operations fourfold after the idle measurement. A user's app, frontmost, is never napping.
+      const child = spawn(
+        proctree,
+        ['exec', binary, '-NSAppSleepDisabled', 'YES', ...(app.macos.args ?? [])],
+        {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...launchEnvironment(bundle), ...(app.macos.env ?? {}) },
+        },
+      );
+      let log = '';
+      child.stdout.on('data', (chunk) => (log += chunk));
+      child.stderr.on('data', (chunk) => (log += chunk));
+      return {
+        pid: /** @type {number} */ (child.pid),
+        launchedAt,
+        log: () => log,
+        async stop() {
+          if (child.exitCode !== null) return;
+          const exited = new Promise((resolve) => child.once('exit', resolve));
+          child.kill('SIGTERM');
+          await Promise.race([exited, wait(5000)]);
+          if (child.exitCode === null) child.kill('SIGKILL');
+        },
+      };
+    },
+    bundle: (app) => path.resolve(app.dir, app.macos.app),
+  },
+  ios: {
+    async launch(app) {
+      const device = process.env.BENCH_SIMULATOR ?? 'booted';
+      spawnSync('xcrun', ['simctl', 'terminate', device, app.ios.bundleId]);
+      const launchedAt = Date.now();
+      const out = execFileSync('xcrun', ['simctl', 'launch', device, app.ios.bundleId], {
+        encoding: 'utf8',
+      });
+      const pid = Number(/:\s*(\d+)/.exec(out)?.[1]);
+      if (!pid) throw new Error(`simctl launch printed no pid: ${out}`);
+      return {
+        pid,
+        launchedAt,
+        log: () => '',
+        async stop() {
+          spawnSync('xcrun', ['simctl', 'terminate', device, app.ios.bundleId]);
+        },
+      };
+    },
+    install(app) {
+      const device = process.env.BENCH_SIMULATOR ?? 'booted';
+      execFileSync('xcrun', ['simctl', 'install', device, path.resolve(app.dir, app.ios.app)], {
+        stdio: 'inherit',
+      });
+    },
+    bundle: (app) => path.resolve(app.dir, app.ios.app),
+  },
+};
+
+/**
+ * One app, start to finish.
+ *
+ * @param {any} app @param {'macos' | 'ios'} platform @param {BenchServer} server
+ * @param {string} proctree @param {{ launches: number, iterations: number, idleSecs: number }} options
+ */
+async function measureApp(app, platform, server, proctree, options) {
+  const launcher = platforms[platform];
+  const bundle = launcher.bundle(app);
+  if (!existsSync(bundle))
+    throw new Error(`${app.id}: no build at ${bundle}. Build it, or pass --build.`);
+  launcher.install?.(app);
+
+  const result = {
+    id: app.id,
+    platform,
+    size: { appMb: round(treeBytes(bundle) / MB), zippedMb: round(zippedBytes(bundle) / MB) },
+    launches: [],
+    coldLaunchMs: null,
+    launchMs: null,
+    idleMb: null,
+    idleProcesses: null,
+    idleCpu: null,
+    idleWakeups: null,
+    ops: {},
+    memory: {},
+  };
+
+  // Launches: the first is the warm-up (a fresh build compiles and caches on first launch), the
+  // rest are timed, and the last also runs the operations.
+  for (let launch = 0; launch <= options.launches; launch += 1) {
+    server.reset(app.id);
+    const running = await launcher.launch(app, proctree);
+    try {
+      const ready = await server.ready().catch((error) => {
+        throw new Error(`${error.message}\n${running.log().slice(-2000)}`);
+      });
+      const launchMs = ready.t - running.launchedAt;
+      result.launches.push(launchMs);
+      process.stdout.write(`  launch ${launch}: ${launchMs} ms\n`);
+      const last = launch === options.launches;
+      if (!last) {
+        await server.send({ cmd: 'quit' }, 10_000).catch(() => {});
+        continue;
+      }
+
+      await wait(3000);
+      const idle = memoryOf(proctree, running.pid);
+      result.idleMb = idle.mb;
+      result.idleProcesses = idle.processes;
+      const cpu = idleOf(proctree, running.pid, options.idleSecs);
+      result.idleCpu = cpu.cpu;
+      result.idleWakeups = cpu.wakeups;
+      process.stdout.write(
+        `  idle: ${idle.mb} MB in ${idle.processes.length} process(es), ${cpu.cpu}% CPU, ${cpu.wakeups} wakeups/s\n`,
+      );
+
+      // Memory per row on a fresh app, before the operations fill the heap with their garbage.
+      for (const [label, rows, settleMs] of [
+        ['rows1k', 1000, 2000],
+        ['rows10k', 10000, 2000],
+        ['afterClear', 0, 3000],
+      ]) {
+        await server.send({ cmd: 'state', rows });
+        await wait(settleMs);
+        result.memory[label] = memoryOf(proctree, running.pid).mb;
+      }
+
+      const samples = Object.fromEntries(OPS.map((op) => [op, []]));
+      for (let i = 0; i < options.iterations; i += 1) {
+        for (const op of OPS) {
+          const { ms } = await server.send({ cmd: 'run', op });
+          if (typeof ms !== 'number' || !Number.isFinite(ms))
+            throw new Error(`${op}: no ms in the result`);
+          if (i >= WARMUP_ITERATIONS) samples[op].push(ms);
+        }
+        process.stdout.write(`  iteration ${i + 1}/${options.iterations}\r`);
+      }
+      process.stdout.write('\n');
+      for (const op of OPS) {
+        result.ops[op] = {
+          median: round(median(samples[op])),
+          min: round(Math.min(...samples[op])),
+          max: round(Math.max(...samples[op])),
+          samples: samples[op].map(round),
+        };
+      }
+
+      // After the operations: what the app holds once it has done some work and is back to an empty
+      // list. A runtime that keeps its heap at its high-water mark shows it here.
+      await server.send({ cmd: 'state', rows: 0 });
+      await wait(3000);
+      result.memory.afterOps = memoryOf(proctree, running.pid).mb;
+      // BENCH_VMMAP=1: where that memory is, by region type, for telling a runtime's heap from
+      // native allocations. macOS only, and only the app's own process.
+      if (process.env.BENCH_VMMAP && platform === 'macos') {
+        result.vmmap = spawnSync('vmmap', ['--summary', String(running.pid)], {
+          encoding: 'utf8',
+        }).stdout;
+      }
+      await server.send({ cmd: 'quit' }, 10_000).catch(() => {});
+    } catch (error) {
+      // What the app last printed, and whether it is still running, say why it stopped answering.
+      const alive = spawnSync('kill', ['-0', String(running.pid)]).status === 0;
+      const log = running.log().slice(-3000);
+      const detail = `${alive ? 'still running' : 'exited'}${log ? `, last output:\n${log}` : ''}`;
+      throw new Error(`${error instanceof Error ? error.message : error} (the app ${detail})`);
+    } finally {
+      // BENCH_LOG=<file>: what the app printed on its last launch, for a run that needs explaining.
+      if (process.env.BENCH_LOG && launch === options.launches) {
+        writeFileSync(process.env.BENCH_LOG, running.log());
+      }
+      await running.stop();
+      await wait(1000);
+    }
+  }
+  result.coldLaunchMs = result.launches[0];
+  result.launchMs = round(median(result.launches.slice(1)));
+  return result;
+}
+
+/**
+ * The environment an app gets when macOS opens it: the harness's, without the allocator settings
+ * a developer's shell may carry (`MallocNanoZone`, `MallocStackLogging`), and with what the app's
+ * `Info.plist` asks of a launch through Launch Services (`LSEnvironment`), which running its
+ * executable directly would otherwise skip.
+ *
+ * @param {string} bundle
+ */
+function launchEnvironment(bundle) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('Malloc')),
+  );
+  const asked = spawnSync(
+    'plutil',
+    ['-extract', 'LSEnvironment', 'json', '-o', '-', path.join(bundle, 'Contents', 'Info.plist')],
+    { encoding: 'utf8' },
+  );
+  if (asked.status === 0) Object.assign(env, JSON.parse(asked.stdout));
+  return env;
+}
+
+async function main(argv) {
+  const option = (name, fallback) => {
+    const at = argv.indexOf(name);
+    return at >= 0 ? argv[at + 1] : fallback;
+  };
+  const platform = option('--platform', 'macos');
+  if (!(platform in platforms)) throw new Error(`--platform is macos or ios, not ${platform}`);
+  const wanted = option('--apps')?.split(',');
+  const options = {
+    launches: Number(option('--launches', 5)),
+    iterations: Number(option('--iterations', 10)),
+    idleSecs: Number(option('--idle-secs', 10)),
+  };
+  const apps = findApps().filter((app) => app[platform] && (!wanted || wanted.includes(app.id)));
+  if (wanted) {
+    const missing = wanted.filter((id) => !apps.some((app) => app.id === id));
+    if (missing.length) throw new Error(`No ${platform} build config for: ${missing.join(', ')}`);
+  }
+  if (!apps.length) throw new Error(`No app has a ${platform} entry in its bench.json.`);
+
+  const proctree = buildProctree();
+  const server = await new BenchServer().start();
+  // Keep the display awake and the screen unlocked for the whole run: a web view behind the lock
+  // screen stops drawing frames, so an app would never report its first frame.
+  const awake = spawn('caffeinate', ['-dimsu', '-w', String(process.pid)], { stdio: 'ignore' });
+  const results = [];
+  let failed = false;
+  try {
+    for (const app of apps) {
+      console.log(`\n${app.id} (${platform})`);
+      if (screenLocked() && !argv.includes('--allow-locked')) {
+        failed = true;
+        console.error('  FAILED: the screen is locked; unlock it and run again');
+        results.push({ id: app.id, platform, error: 'the screen was locked' });
+        continue;
+      }
+      if (argv.includes('--build') && app[platform].build) {
+        const built = spawnSync(app[platform].build, {
+          cwd: app.dir,
+          shell: true,
+          stdio: 'inherit',
+        });
+        if (built.status !== 0) {
+          console.error(`  build failed`);
+          failed = true;
+          continue;
+        }
+      }
+      try {
+        results.push(await measureApp(app, platform, server, proctree, options));
+      } catch (error) {
+        failed = true;
+        console.error(`  FAILED: ${error instanceof Error ? error.message : error}`);
+        results.push({
+          id: app.id,
+          platform,
+          error: String(error instanceof Error ? error.message : error),
+        });
+      }
+    }
+  } finally {
+    awake.kill();
+    await server.stop();
+    rmSync(proctree, { force: true });
+  }
+
+  const outDir = path.join(benchmarks, 'results');
+  mkdirSync(outDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const file = path.join(outDir, `${platform}-${stamp}.json`);
+  writeFileSync(
+    file,
+    JSON.stringify(
+      { platform, machine: machine(), date: new Date().toISOString(), options, results },
+      null,
+      2,
+    ) + '\n',
+  );
+  console.log(`\nWrote ${path.relative(process.cwd(), file)}`);
+  if (failed) process.exitCode = 1;
+}
+
+function machine() {
+  const sysctl = (key) => spawnSync('sysctl', ['-n', key], { encoding: 'utf8' }).stdout.trim();
+  const sw = spawnSync('sw_vers', ['-productVersion'], { encoding: 'utf8' }).stdout.trim();
+  return {
+    cpu: sysctl('machdep.cpu.brand_string'),
+    memoryGb: Number(sysctl('hw.memsize')) / 1024 ** 3,
+    macos: sw,
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

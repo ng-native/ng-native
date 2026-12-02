@@ -38,3 +38,11 @@ packages/web-compat/wpt/.cache
 packages/web-compat/wpt/expectations.json
 
 packages/metro/ngp
+
+# Benchmark results and build output
+benchmarks/results/
+benchmarks/pnpm-lock.yaml
+benchmarks/apps/*/dist/
+benchmarks/apps/web/.angular/
+benchmarks/apps/flutter/
+examples/benchmark/dist/

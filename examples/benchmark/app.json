@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Benchmark",
+    "slug": "benchmark",
+    "version": "1.0.0",
+    "newArchEnabled": true,
+    "platforms": ["ios", "macos"],
+    "experiments": {
+      "outOfTreePlatforms": true
+    },
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "dev.ngnative.bench.ngnative",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "plugins": ["@ng-native/metro", "@ng-native/desktop"]
+  }
+}

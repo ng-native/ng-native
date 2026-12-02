@@ -1,0 +1,11 @@
+{
+  "name": "bench-electron",
+  "private": true,
+  "scripts": {
+    "build": "pnpm --filter bench-web build && node build.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0"
+  }
+}

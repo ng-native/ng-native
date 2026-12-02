@@ -1,0 +1,9 @@
+{
+  "id": "swiftui",
+  "macos": { "build": "./build.sh macos", "app": "dist/macos/Bench.app" },
+  "ios": {
+    "build": "./build.sh ios",
+    "app": "dist/ios/Bench.app",
+    "bundleId": "dev.ngnative.bench.swiftui"
+  }
+}

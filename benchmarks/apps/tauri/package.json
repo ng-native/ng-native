@@ -1,0 +1,10 @@
+{
+  "name": "bench-tauri",
+  "private": true,
+  "scripts": {
+    "build": "pnpm --filter bench-web build && tauri build --bundles app && node copy-app.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

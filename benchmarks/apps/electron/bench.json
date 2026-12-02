@@ -1,0 +1,7 @@
+{
+  "id": "electron",
+  "macos": {
+    "build": "pnpm install --frozen-lockfile && pnpm run build",
+    "app": "dist/ElectronBench.app"
+  }
+}
