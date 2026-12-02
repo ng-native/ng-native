@@ -17,6 +17,7 @@
 export class IdleCollector {
   private destroyed = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
   private readonly collect: (() => void) | undefined;
   private readonly threshold: number;
   private readonly idleMs: number;
@@ -38,7 +39,7 @@ export class IdleCollector {
 
   /** A commit ran: wait for the app to be idle again, if enough is waiting on a collection. */
   committed(): void {
-    if (!this.collect || this.destroyed < this.threshold) return;
+    if (this.disposed || !this.collect || this.destroyed < this.threshold) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -47,8 +48,9 @@ export class IdleCollector {
     }, this.idleMs);
   }
 
-  /** The engine is going away: no collection on its behalf. */
+  /** The engine is going away: no collection on its behalf, from a commit after it either. */
   dispose(): void {
+    this.disposed = true;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
   }

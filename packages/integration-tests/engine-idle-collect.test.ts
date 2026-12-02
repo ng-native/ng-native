@@ -79,4 +79,13 @@ describe('a collection once idle after removing many views', () => {
     mock.timers.tick(10_000);
     assert.equal(collections, 0);
   });
+
+  it('does not collect for an engine that commits once it is gone', () => {
+    removeRows(600);
+    engine.dispose();
+    // A commit can still reach a disposed engine: from a listener that disposed it, say.
+    engine.commit();
+    mock.timers.tick(10_000);
+    assert.equal(collections, 0);
+  });
 });
