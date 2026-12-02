@@ -11,7 +11,13 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Engine, type EngineNode, type StyleSheet } from '@ng-native/fabric';
+import {
+  Engine,
+  StyleResolver,
+  type EngineNode,
+  type StyleSheet,
+  type StyleTarget,
+} from '@ng-native/fabric';
 import { compileCss, createFakeFabric, type FakeFabricNode } from '@ng-native/testing';
 import { resetStyleStats, setMatchSharing, styleStats } from '../fabric/src/css.ts';
 
@@ -241,6 +247,103 @@ describe('style sharing', () => {
     assert.equal(props(spaced[0]!.row)['marginBottom'], 16);
     assert.equal(props(spaced[1]!.row)['borderBottomWidth'], 1);
     assert.equal(props(spaced[2]!.row)['marginBottom'], undefined);
+  });
+
+  it('matches on its own a row a rule asking around is for by an attribute it has', () => {
+    const css = '[data-k]:nth-child(odd) { width: 2px } .row { height: 10px }';
+    let made: ReturnType<typeof rows> = [];
+    const { shared } = compare(css, (s) => {
+      made = rows(s, s.add(s.engine.root, 'list'), 6);
+      // Alike, one at an odd place and one at an even: each matched on its own.
+      s.engine.setProp(made[2]!.row, 'data-k', '1');
+      s.engine.setProp(made[3]!.row, 'data-k', '1');
+      s.engine.setProp(made[4]!.row, 'data-k', 0);
+      // `false` is no attribute: shared with the rows that have none.
+      s.engine.setProp(made[5]!.row, 'data-k', false);
+      s.commit();
+    });
+    // The second row without the attribute, and the cells of each pair of alike rows but the
+    // first: a row with it is matched on its own, and one with another value has another key.
+    assert.equal(shared, 1 + 2);
+    assert.equal(props(made[3]!.row)['width'], undefined);
+    assert.equal(props(made[2]!.row)['width'], 2);
+    assert.equal(props(made[4]!.row)['width'], 2);
+    assert.equal(props(made[0]!.row)['width'], undefined);
+  });
+
+  it('tells rows apart by a control state, and by a list each holds as an attribute', () => {
+    const states = compileCss('.row:checked .cell { width: 2px }', 'app.css', {
+      generated: true,
+    }) as StyleSheet;
+    const { shared } = compare(states, (s) => {
+      const made = rows(s, s.add(s.engine.root, 'list'), 4);
+      s.engine.setControlState(made[1]!.row, 'checked', true);
+      s.engine.setControlState(made[2]!.row, 'checked', false);
+      s.commit();
+      assert.equal(props(made[1]!.cell)['width'], 2);
+      assert.equal(props(made[2]!.cell)['width'], undefined);
+    });
+    assert.ok(shared > 0);
+    // A list reads as its items joined, as `String` gives it: `["1"]` is `1`, `["2"]` is not.
+    const lists = compare('[data-k="1"] .cell { width: 2px } .row { height: 1px }', (s) => {
+      const made = rows(s, s.add(s.engine.root, 'list'), 3);
+      s.engine.setProp(made[0]!.row, 'data-k', ['1']);
+      s.engine.setProp(made[1]!.row, 'data-k', ['2']);
+      s.commit();
+      assert.equal(props(made[0]!.cell)['width'], 2);
+      assert.equal(props(made[1]!.cell)['width'], undefined);
+    });
+    // No key stands for a list, so neither row shares, nor anything under it.
+    assert.equal(lists.shared, 0);
+  });
+
+  it('starts the share again for what moves while it is kept: conditions, sheets, names', () => {
+    const target = (
+      classes: string,
+      parent: StyleTarget | null,
+      props: Record<string, unknown> = {},
+      templateSheet: StyleSheet | null = null,
+    ): StyleTarget => ({
+      tag: 'view',
+      parent,
+      classes: new Set(classes.split(' ')),
+      props,
+      templateSheet,
+      hostSheet: null,
+      styleCache: null,
+      styleDirty: true,
+    });
+    const resolver = new StyleResolver(
+      sheet('.row { height: 10px } @media (min-width: 500px) { .row { height: 20px } }'),
+      BASE,
+    );
+    resolver.shareMatches(true);
+    try {
+      // The conditions move.
+      assert.equal(resolver.resolve(target('row', null), 1).style['height'], 10);
+      resolver.setConditions({ ...BASE, width: 600 });
+      assert.equal(resolver.resolve(target('row', null), 2).style['height'], 20);
+      // A sheet naming an attribute is met: the rows' keys were made without it.
+      const named = sheet('[data-k="1"] .cell { width: 2px }');
+      const first = target('row', null, { 'data-k': '1' });
+      const second = target('row', null);
+      resolver.resolve(target('cell', first), 3);
+      resolver.resolve(target('cell', second), 3);
+      resolver.noteSheet(named, true);
+      assert.equal(resolver.resolve(target('cell', first, {}, named), 3).style['width'], 2);
+      assert.equal(
+        resolver.resolve(target('cell', second, {}, named), 3).style['width'],
+        undefined,
+      );
+      // A sheet with `::ng-deep` is met: what is in its host is matched against it from then.
+      const deep = sheet(':host ::ng-deep .cell { width: 3px }');
+      const host = (): StyleTarget => ({ ...target('host', null), hostSheet: deep });
+      assert.equal(resolver.resolve(target('cell', host()), 4).style['width'], undefined);
+      resolver.noteSheet(deep, true);
+      assert.equal(resolver.resolve(target('cell', host()), 4).style['width'], 3);
+    } finally {
+      resolver.shareMatches(false);
+    }
   });
 
   it('stripes rows by a class and :nth-child, and shares what the stripe is not for', () => {
