@@ -1236,6 +1236,8 @@ export const styleStats = {
   ruleTests: 0,
   /** Nodes cascaded, as opposed to handed back from the memo. */
   nodesResolved: 0,
+  /** Nodes given the rules an element alike matched in the same commit: see `matchedShared`. */
+  matchesShared: 0,
   /** Rules filed by key selector: each sheet's once, however many sheets come after it. */
   rulesFiled: 0,
   /** Nodes asked whether a rule `:has()` was asked for could be for them: see `isFor`. */
@@ -1248,6 +1250,7 @@ export function resetStyleStats(): void {
   styleStats.compoundTests = 0;
   styleStats.ruleTests = 0;
   styleStats.nodesResolved = 0;
+  styleStats.matchesShared = 0;
   styleStats.rulesFiled = 0;
   styleStats.subjectTests = 0;
   styleStats.placesIndexed = 0;
@@ -2905,6 +2908,273 @@ const BROWSER_ENTRIES: readonly RuleEntry[] = BROWSER_STYLES.rules.map((rule) =>
   weight: rule.specificity,
 }));
 
+/**
+ * Whether a selector, or any selector inside it, asks about what is beside or beneath the element
+ * it is matched against, or about its place in its parent's list: `+` or `~`, `:nth-child()` and
+ * its family, `:empty`, or `:has()`. Two elements alike in themselves and in everything over them
+ * can still match such a rule differently, so neither is given what the other matched unless the
+ * rule cannot be for either: see `AroundReach`. Read as `collectClasses` reads a rule, through
+ * every field, so a selector nested anywhere is seen.
+ */
+function asksAround(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some(asksAround);
+  const part = value as Partial<Compound> & { combinators?: readonly Combinator[] };
+  if (part.nth !== undefined || part.empty !== undefined || part.has !== undefined) return true;
+  if (part.combinators?.some((one) => SIBLING_COMBINATORS.has(one))) return true;
+  return Object.values(value).some(asksAround);
+}
+
+/** What an element is tested for cheaply, by kind: a class, an id, a name, an attribute. */
+interface Marks {
+  readonly classes: Set<string>;
+  readonly ids: Set<string>;
+  readonly types: Set<string>;
+  readonly attributes: Set<string>;
+}
+
+const noMarks = (): Marks => ({
+  classes: new Set(),
+  ids: new Set(),
+  types: new Set(),
+  attributes: new Set(),
+});
+
+const marksEmpty = (marks: Marks): boolean =>
+  marks.classes.size + marks.ids.size + marks.types.size + marks.attributes.size === 0;
+
+/**
+ * Which elements the rules of a sheet that ask around (`asksAround`) can be for, by a mark each
+ * such rule asks its element to have, or its parent, or an element over it: `.space-y-4 > * ~ *`
+ * is for nothing but a child of a `.space-y-4`, and `.row:nth-child(2n)` for nothing but a `.row`.
+ * An element without a mark of `self`, under a parent without one of `parent`, with no mark of
+ * `above` on itself or over it, is matched by none of those rules, so it can be given what an
+ * element alike matched: see `StyleResolver.matchedShared`.
+ */
+interface AroundReach {
+  /** Some such rule asks no mark of its element or of any over it: it can be for any element. */
+  readonly any: boolean;
+  /** A mark of each rule the element itself must have. */
+  readonly self: Marks;
+  /** A mark of each rule the element's parent must have. */
+  readonly parent: Marks;
+  /** A mark of each rule the element, or one over it, must have. */
+  readonly above: Marks;
+}
+
+type Reaching = { -readonly [K in keyof AroundReach]: AroundReach[K] };
+
+const reaching = (): Reaching => ({
+  any: false,
+  self: noMarks(),
+  parent: noMarks(),
+  above: noMarks(),
+});
+
+/**
+ * One thing an element must have to match a compound, among those `hasMark` tests: its first
+ * class, its id, an attribute it must have whatever its value, its name, or one of those of the
+ * compound of an `:is()` with no other argument. `:not()` asks nothing an element must have.
+ */
+function markOf(compound: Compound, into: Marks): boolean {
+  if (compound.classes.length) return !!into.classes.add(compound.classes[0]!);
+  if (compound.id !== undefined) return !!into.ids.add(compound.id);
+  // A control's state is asked of its states before its props, and `class` of its class list.
+  const test = compound.attributes?.find((one) => !one.state && one.name !== 'class');
+  if (test) return !!into.attributes.add(test.name);
+  if (compound.type !== undefined && compound.type !== '*') return !!into.types.add(compound.type);
+  for (const alternatives of compound.is ?? []) {
+    if (alternatives.length === 1 && markOf(alternatives[0]!, into)) return true;
+  }
+  return false;
+}
+
+/**
+ * Note in `into` a mark that a rule asks of its element, `self`, or failing that of its parent,
+ * `parent`, or of an element over it, `above`. A compound joined to the one after it by a child
+ * or a descendant combinator is over that one's element, and so is what a compound asks for over
+ * its own (`parents`, `ancestors`); a compound before `+` or `~` is beside it, at the same height,
+ * and is over the element only in what it asks for over itself. Only child combinators and
+ * siblings between the element and a compound one over it make that compound its parent's. A
+ * rule with no such mark is for any element.
+ */
+function noteReach(rule: StyleRule, into: Reaching): void {
+  const { compounds, combinators } = rule;
+  // How many elements over the rule's own the compound at `at` is for, and whether exactly.
+  let height = 0;
+  let exact = true;
+  for (let at = compounds.length - 1; at >= 0; at--) {
+    const joined = at < compounds.length - 1 ? combinators[at]! : null;
+    const beside = joined !== null && SIBLING_COMBINATORS.has(joined);
+    if (joined !== null && !beside) {
+      height++;
+      exact &&= joined === 'child';
+    }
+    if (markAt(compounds[at]!, beside, exact ? height : Infinity, into)) return;
+  }
+  into.any = true;
+}
+
+/**
+ * Note a mark of a compound `height` elements over a rule's own, `Infinity` for one at least
+ * that far, or beside the one that is (`beside`): see `noteReach`. Whether one was found.
+ */
+function markAt(compound: Compound, beside: boolean, height: number, into: Reaching): boolean {
+  const at = (up: number): Marks => (up === 0 ? into.self : up === 1 ? into.parent : into.above);
+  if (!beside && markOf(compound, at(height))) return true;
+  if (compound.parents?.some((one) => markOf(one, at(height + 1)))) return true;
+  return compound.ancestors?.some((one) => markOf(one, into.above)) === true;
+}
+
+/** What the rules of a sheet that ask around reach, or null for a sheet with none. Read once. */
+const AROUND = new WeakMap<StyleSheet, AroundReach | null>();
+
+function aroundReach(sheet: StyleSheet | null): AroundReach | null {
+  if (sheet === null) return null;
+  let reach = AROUND.get(sheet);
+  if (reach === undefined) {
+    const found = reaching();
+    let asks = false;
+    for (const rule of sheet.rules) {
+      if (
+        rule.combinators.some((one) => SIBLING_COMBINATORS.has(one)) ||
+        asksAround(rule.compounds)
+      ) {
+        asks = true;
+        noteReach(rule, found);
+      }
+    }
+    // A sheet that says it asks, with no rule seen to: every element is matched on its own.
+    if (!asks && (sheet.structural === true || sheet.has === true)) asks = found.any = true;
+    reach = asks ? found : null;
+    AROUND.set(sheet, reach);
+  }
+  return reach;
+}
+
+/** The reach of the rules that ask around in several sheets together, or null for none. */
+function aroundReachOf(sheets: readonly (StyleSheet | null)[]): AroundReach | null {
+  let all: Reaching | null = null;
+  for (const sheet of sheets) {
+    const reach = aroundReach(sheet);
+    if (reach === null) continue;
+    all ??= reaching();
+    all.any ||= reach.any;
+    for (const [to, from] of [
+      [all.self, reach.self],
+      [all.parent, reach.parent],
+      [all.above, reach.above],
+    ] as const) {
+      for (const kind of ['classes', 'ids', 'types', 'attributes'] as const)
+        for (const name of from[kind]) to[kind].add(name);
+    }
+  }
+  return all;
+}
+
+/** Whether an element has one of `marks` itself, as `matchesCompound` reads each. */
+function hasMark(node: StyleTarget, marks: Marks): boolean {
+  if (marks.classes.size && node.classes) {
+    for (const name of node.classes) if (marks.classes.has(name)) return true;
+  }
+  if (marks.ids.size && marks.ids.has(node.props['nativeID'] as string)) return true;
+  if (marks.types.size && marks.types.has(node.typeName ?? node.tag)) return true;
+  for (const name of marks.attributes) if (attributePresent(node, name)) return true;
+  return false;
+}
+
+/** Whether an attribute is there for a test of it with no value, as `matchesAttribute` says. */
+function attributePresent(node: StyleTarget, name: string): boolean {
+  const value = attributeOf(node, name);
+  return value !== undefined && value !== null && value !== false;
+}
+
+/** What matching reads of an element and everything over it, as one key: see `matchedShared`. */
+interface ShareKey {
+  /** The key of each element under one with this key, by what matching reads of it alone. */
+  readonly under: Map<string, ShareKey>;
+  /** What an element with this key matches, once one has been matched. */
+  rules?: readonly StyleRule[];
+}
+
+/** What the elements matched in one commit matched, by `ShareKey`: see `matchedShared`. */
+interface MatchShare {
+  /** What the keys were made under. Any of them moving starts the share again. */
+  readonly generation: number;
+  readonly named: number;
+  readonly deep: number;
+  readonly layered: boolean;
+  readonly boxes: boolean;
+  /**
+   * What the rules that ask around in the sheets every element is matched against can be for,
+   * or null for none: an element one of them can be for is matched on its own.
+   */
+  readonly around: AroundReach | null;
+  /** The attributes any selector reads, by name, in the order a key reads them. */
+  readonly names: readonly string[];
+  /** The key above a node with no parent. */
+  readonly root: ShareKey;
+  /** Each node's key in this commit, or null for one that shares nothing. */
+  readonly keys: Map<StyleTarget, ShareKey | null>;
+  /** Whether a node or one over it has one of some marks, by the marks: see `AroundReach`. */
+  readonly marked: Map<Marks, Map<StyleTarget, boolean>>;
+}
+
+/** Whether `StyleResolver.shareMatches` shares anything: off only in a test, to compare with. */
+let sharing = true;
+
+/** Share what alike elements match, or match each on its own: for a test that compares the two. */
+export function setMatchSharing(on: boolean): void {
+  sharing = on;
+}
+
+/**
+ * What the engine's own styles for HTML's elements read of an element: the attributes they name,
+ * and whether one asks around it. Read once, on the first commit that shares.
+ */
+let entries: { readonly names: readonly string[]; readonly around: boolean } | null = null;
+
+function entryStyles(): { readonly names: readonly string[]; readonly around: boolean } {
+  const sheets = [ELEMENT_STYLES, BROWSER_STYLES] as readonly StyleSheet[];
+  return (entries ??= {
+    names: sheets.flatMap((sheet) => [...classReach(sheet).named]),
+    around: sheets.some((sheet) => aroundReach(sheet) !== null),
+  });
+}
+
+/** A string as a part of a key: its length first, so no two lists of parts read alike. */
+const keyPart = (text: string): string => text.length + ':' + text;
+
+/** An attribute's value as a part of a key, or null for one no key can tell apart cheaply. */
+function valuePart(value: unknown): string | null {
+  switch (typeof value) {
+    case 'undefined':
+      return '-';
+    case 'string':
+      return 's' + keyPart(value);
+    case 'number':
+    case 'boolean':
+      return typeof value + String(value) + ';';
+    default:
+      return value === null ? 'n' : null;
+  }
+}
+
+/** The interaction states and kinds of an element matching reads, as bits of one number. */
+function flagsOf(node: StyleTarget): number {
+  return (
+    (node.focused ? 1 : 0) |
+    (node.active ? 2 : 0) |
+    (node.hovered ? 4 : 0) |
+    (node.focusWithin ? 8 : 0) |
+    (node.focusVisible ? 16 : 0) |
+    (node.styled ? 32 : 0) |
+    (node.browserStyled ? 64 : 0) |
+    (node.anonymous ? 128 : 0) |
+    (node.outsideCascade ? 256 : 0)
+  );
+}
+
 /** One rule in a cascade: the sheet it came from, which `:host` needs, and its weight here. */
 interface RuleEntry {
   readonly rule: StyleRule;
@@ -4421,7 +4691,7 @@ export class StyleResolver {
     styleStats.nodesResolved++;
 
     const rules = stands ? rulesKept(cached!, node) : undefined;
-    const matched = found ?? rules ?? this.matchedBy(node);
+    const matched = found ?? rules ?? this.matchedShared(node);
     const parentTokens = parent ? parent.tokens : this.tokensOnRoot;
     this.heir(node, parent, matched);
     const styled = this.styled(node, matched, parentTokens, parentInherited);
@@ -4524,6 +4794,193 @@ export class StyleResolver {
     // A browser's own styles, then the engine's, then every stylesheet's, weakest first.
     const own = node.browserStyled ? BROWSER_ENTRIES.concat(candidates) : candidates;
     return this.matched(node, node.styled ? ELEMENT_ENTRIES.concat(own) : own);
+  }
+
+  /**
+   * The rules a node matches now, taken from an element alike matched earlier in the commit
+   * where there is one, as a browser's style sharing does: the rows of a list and what is in each
+   * are matched once for each way they differ, not once each.
+   *
+   * Alike is what matching reads, of the node and of each element over it: its name, its sheets,
+   * its classes in order, each attribute a selector names, a control's states, and its
+   * interaction states (`signature`). Two nodes alike in all of that, under elements alike in
+   * all of it to the top, are told apart by no rule but one that asks about what is beside or
+   * beneath them, so a node any such rule could be for is matched on its own. Such a rule that
+   * asks a class, an id, a name or an attribute of its element, its parent or one over it, is
+   * for no node without it there (`AroundReach`): `.space-y-4 > * ~ *` stops nothing but the
+   * children of a `.space-y-4`.
+   *
+   * Only while the engine commits (`shareMatches`), as little matching reads changes then, and
+   * what does (the words of a paragraph laid out again) starts the share again (`forgetShared`).
+   * The keys are worked out from the tree as it is for each commit: a key kept from one commit to
+   * the next would be out of date for a change above the node that marked only nodes under it.
+   */
+  private matchedShared(node: StyleTarget): readonly StyleRule[] {
+    const key = this.shareKey(node);
+    if (key === null) return this.matchedBy(node);
+    if (key.rules !== undefined) {
+      styleStats.matchesShared++;
+      return key.rules;
+    }
+    return (key.rules = this.matchedBy(node));
+  }
+
+  /** What is shared in the commit running, or null for none: see `matchedShared`. */
+  private share: MatchShare | null = null;
+  private readonly sheetIds = new WeakMap<StyleSheet, number>();
+  private nextSheetId = 1;
+
+  /**
+   * Share what alike elements match from here, for the commit the engine is starting, or stop
+   * at its end: see `matchedShared`.
+   */
+  shareMatches(on: boolean): void {
+    this.share = on && sharing ? this.newShare() : null;
+  }
+
+  /**
+   * Something matching reads changed while a commit runs: nothing matched before it is given to
+   * an element after it.
+   */
+  forgetShared(): void {
+    if (this.share !== null) this.share = this.newShare();
+  }
+
+  private newShare(): MatchShare {
+    const shared = [this.globalSheet, ...this.addedSheets, ...this.deepSheets];
+    const names = new Set([...this.named, ...entryStyles().names]);
+    for (const sheet of shared)
+      if (sheet) for (const name of classReach(sheet).named) names.add(name);
+    return {
+      generation: this.generation,
+      named: this.named.size,
+      deep: this.deepSheets.size,
+      layered: this.layered,
+      boxes: boxesDrawn,
+      around: aroundReachOf(shared),
+      names: [...names],
+      root: { under: new Map() },
+      keys: new Map(),
+      marked: new Map(),
+    };
+  }
+
+  /** A node's key in the commit's share, or null where it shares nothing. */
+  private shareKey(node: StyleTarget): ShareKey | null {
+    let share = this.share;
+    if (share === null) return null;
+    if (
+      share.generation !== this.generation ||
+      share.named !== this.named.size ||
+      share.deep !== this.deepSheets.size ||
+      share.layered !== this.layered ||
+      share.boxes !== boxesDrawn
+    ) {
+      share = this.share = this.newShare();
+    }
+    if (!this.matchedAlone(node, share)) return null;
+    return this.keyOf(node, share);
+  }
+
+  /**
+   * Whether every rule a node is tried against asks only about it and what is over it: no rule
+   * of the shared sheets or of its own that asks around it can be for it (`AroundReach`), and
+   * nothing makes it a generated box, tried against the sheet of the element it is in. A sheet
+   * the resolver was never told of is not taken to.
+   */
+  private matchedAlone(node: StyleTarget, share: MatchShare): boolean {
+    if (boxesDrawn && node.tag.charCodeAt(0) === COLON) return false;
+    if ((node.styled || node.browserStyled) && entryStyles().around) return false;
+    if (share.around !== null && this.reached(node, share.around, share)) return false;
+    return this.alone(node, node.templateSheet, share) && this.alone(node, node.hostSheet, share);
+  }
+
+  private alone(node: StyleTarget, sheet: StyleSheet | null, share: MatchShare): boolean {
+    if (sheet === null) return true;
+    if (!this.noted.has(sheet)) return false;
+    const reach = aroundReach(sheet);
+    return reach === null || !this.reached(node, reach, share);
+  }
+
+  /** Whether a rule that asks around, of those `reach` is of, can be for a node. */
+  private reached(node: StyleTarget, reach: AroundReach, share: MatchShare): boolean {
+    return (
+      reach.any ||
+      hasMark(node, reach.self) ||
+      (node.parent !== null && hasMark(node.parent, reach.parent)) ||
+      this.marked(node, reach.above, share)
+    );
+  }
+
+  /** Whether a node, or one over it, has one of `marks`: kept for the commit's share. */
+  private marked(node: StyleTarget, marks: Marks, share: MatchShare): boolean {
+    if (marksEmpty(marks)) return false;
+    let known = share.marked.get(marks);
+    if (known === undefined) share.marked.set(marks, (known = new Map()));
+    let found = known.get(node);
+    if (found === undefined) {
+      found =
+        hasMark(node, marks) || (node.parent !== null && this.marked(node.parent, marks, share));
+      known.set(node, found);
+    }
+    return found;
+  }
+
+  /** A node's key, from its parent's and what matching reads of it: see `ShareKey`. */
+  private keyOf(node: StyleTarget, share: MatchShare): ShareKey | null {
+    const known = share.keys.get(node);
+    if (known !== undefined) return known;
+    const above = node.parent === null ? share.root : this.keyOf(node.parent, share);
+    const signature = above === null ? null : this.signature(node, share);
+    let key: ShareKey | null = null;
+    if (signature !== null) {
+      key = above!.under.get(signature) ?? null;
+      if (key === null) above!.under.set(signature, (key = { under: new Map() }));
+    }
+    share.keys.set(node, key);
+    return key;
+  }
+
+  /**
+   * What matching reads of a node itself, as text: everything `matchesCompound` and `rulesFor`
+   * ask of the element they are given, other than what is beside or beneath it. Null where an
+   * attribute holds a value no text can stand for, which `String` would read as `matchesAttribute`
+   * does but which costs too much to be worth it.
+   */
+  private signature(node: StyleTarget, share: MatchShare): string | null {
+    let text =
+      keyPart(node.tag) +
+      keyPart(node.typeName ?? '') +
+      this.sheetId(node.templateSheet) +
+      ',' +
+      this.sheetId(node.hostSheet) +
+      ',' +
+      flagsOf(node) +
+      ',';
+    const classes = node.classes;
+    if (classes !== null) {
+      text += classes.size + ',';
+      for (const name of classes) text += keyPart(name);
+    }
+    for (const name of share.names) {
+      const part = valuePart(attributeOf(node, name));
+      if (part === null) return null;
+      text += part;
+    }
+    const states = node.controlStates;
+    if (states !== undefined) {
+      text += 'c' + states.size + ',';
+      for (const [name, on] of states) text += keyPart(name) + (on ? '1' : '0');
+    }
+    return text;
+  }
+
+  /** A number for a sheet, the same for the life of the resolver; 0 for none. */
+  private sheetId(sheet: StyleSheet | null): number {
+    if (sheet === null) return 0;
+    let id = this.sheetIds.get(sheet);
+    if (id === undefined) this.sheetIds.set(sheet, (id = this.nextSheetId++));
+    return id;
   }
 
   /**

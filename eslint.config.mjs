@@ -210,6 +210,7 @@ export default tseslint.config(
       'packages/integration-tests/css-cost.test.ts',
       'packages/integration-tests/css-global-sheet-added.test.ts',
       'packages/integration-tests/css-has.test.ts',
+      'packages/integration-tests/css-match-sharing.test.ts',
       'packages/integration-tests/css-oracle.test.ts',
       'packages/integration-tests/css-restyle-keeps-matches.test.ts',
       'packages/integration-tests/icon-restyle.test.ts',
