@@ -201,7 +201,8 @@ function isDomComponent(context) {
       return false;
     }
   }
-  return /^(\s|\/\/.*\n|\/\*[\s\S]*?\*\/)*['"]use dom['"]/.test(text);
+  // Each comment ends at its first `*/`, so a match never runs on over the code after one.
+  return /^(\s|\/\/.*\n|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*['"]use dom['"]/.test(text);
 }
 
 /** @type {import('eslint').Rule.RuleModule} */

@@ -4795,11 +4795,13 @@ function markUnitless(code) {
  * Each negative written out on a property with nothing below zero, tagged with a unit of its own
  * so it reaches the compiler as what it is. A browser drops `width: -4px` and clamps
  * `calc(1px - 5px)`, and lightningcss folds the second to the first, so they are told apart here,
- * in the text, before it does: nesting is lowered by the same fold.
+ * in the text, before it does: nesting is lowered by the same fold. A comment before a property
+ * ends where it first closes: one that ran on to a later comment's end would take the properties
+ * between the two.
  */
 function markNegatives(code) {
   return code.replace(
-    /\/\*.*?\*\/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{;}](?:\s|\/\*.*?\*\/)*)([a-z][a-z-]*)(\s*:)([^;{}]*)/gis,
+    /\/\*.*?\*\/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{;}](?:\s|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*)([a-z][a-z-]*)(\s*:)([^;{}]*)/gis,
     (whole, before, name, colon, value) => {
       if (NEVER_NEGATIVE_NAME.test(name?.toLowerCase())) {
         return `${before}${name}${colon}${tagNegatives(value)}`;

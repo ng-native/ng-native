@@ -109,6 +109,27 @@ test('an Expo DOM component, which runs in a web view, is left alone', async () 
   }
 });
 
+test("a file with code before its 'use dom' is no DOM component, whatever comments surround it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ng-native-eslint-'));
+  try {
+    const file = join(dir, 'a.ts');
+    const code =
+      `/* a */ export const a = 1; /* b */ 'use dom';\n` +
+      component('<button (click)="go()"></button>');
+    writeFileSync(file, code);
+    const rules = (await lint(code, file, dir)).map((message) => message.split(' ')[1]);
+    assert.deepEqual(rules.sort(), ['@ng-native/no-dom-events:', '@ng-native/no-html-controls:']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a file that starts with many comments is linted in linear time', async () => {
+  const started = process.cpuUsage();
+  await lint(`${'/* a */'.repeat(31)}\nexport const a = 1;\n`, 'a.ts');
+  assert.ok(process.cpuUsage(started).user < 2_000_000);
+});
+
 test('a DOM event or a global listener in a host object or a HostListener is reported', async () => {
   const code =
     "import { Directive, HostListener } from '@angular/core';\n" +
