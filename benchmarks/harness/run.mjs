@@ -149,8 +149,48 @@ const round = (n) => Math.round(n * 100) / 100;
  * frame timing changes, so a run with the screen locked measures nothing worth keeping.
  */
 export function screenLocked() {
-  const out = spawnSync('ioreg', ['-n', 'Root', '-d1', '-a'], { encoding: 'utf8' }).stdout ?? '';
-  return /<key>CGSSessionScreenIsLocked<\/key>\s*<true\/>/.test(out);
+  const ioreg = spawnSync('ioreg', ['-n', 'Root', '-d1', '-a'], { encoding: 'utf8' });
+  if (ioreg.status !== 0) throw new Error(`ioreg failed, so the lock screen cannot be checked`);
+  return /<key>CGSSessionScreenIsLocked<\/key>\s*<true\/>/.test(ioreg.stdout);
+}
+
+/**
+ * The simulator the iOS apps run on: `BENCH_SIMULATOR`, or the one booted simulator. With several
+ * booted, `simctl`'s `booted` picks any of them, so the harness asks which instead.
+ */
+function simulator() {
+  if (process.env.BENCH_SIMULATOR) return process.env.BENCH_SIMULATOR;
+  const list = JSON.parse(
+    execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], { encoding: 'utf8' }),
+  );
+  const booted = Object.values(list.devices)
+    .flat()
+    .filter((device) => device.state === 'Booted');
+  if (booted.length !== 1) {
+    throw new Error(
+      `${booted.length} simulators are booted: set BENCH_SIMULATOR to the udid of the one to use`,
+    );
+  }
+  return booted[0].udid;
+}
+
+/** Whether any process in the group `pgid` is still running. @param {number} pgid */
+function groupRunning(pgid) {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** @param {number} pgid @param {NodeJS.Signals} signal */
+function signalGroup(pgid, signal) {
+  try {
+    process.kill(-pgid, signal);
+  } catch {
+    // The group has already gone.
+  }
 }
 
 /** Launchers: start the app, return its pid, and stop it. */
@@ -173,27 +213,41 @@ const platforms = {
       // window macOS thinks is not seen (behind another, or behind the lock screen) has its timers
       // coalesced and its priority lowered after a few idle seconds, which slowed one app's
       // operations fourfold after the idle measurement. A user's app, frontmost, is never napping.
+      //
+      // Detached, so the app leads a process group of its own, and stopping it stops its helpers.
       const child = spawn(
         proctree,
         ['exec', binary, '-NSAppSleepDisabled', 'YES', ...(app.macos.args ?? [])],
         {
+          detached: true,
           stdio: ['ignore', 'pipe', 'pipe'],
           env: { ...launchEnvironment(bundle), ...(app.macos.env ?? {}) },
         },
       );
+      const closed = new Promise((resolve) => child.once('close', resolve));
+      const started = new Promise((resolve, reject) => {
+        child.once('spawn', resolve);
+        child.once('error', reject);
+      });
+      await started;
+      const pid = /** @type {number} */ (child.pid);
+      // A harness ended by a signal (main turns SIGINT and SIGTERM into an exit) takes the app with
+      // it: being detached, it would not get the terminal's SIGINT.
+      const killOnExit = () => signalGroup(pid, 'SIGKILL');
+      process.on('exit', killOnExit);
       let log = '';
       child.stdout.on('data', (chunk) => (log += chunk));
       child.stderr.on('data', (chunk) => (log += chunk));
       return {
-        pid: /** @type {number} */ (child.pid),
+        pid,
         launchedAt,
         log: () => log,
         async stop() {
-          if (child.exitCode !== null) return;
-          const exited = new Promise((resolve) => child.once('exit', resolve));
-          child.kill('SIGTERM');
-          await Promise.race([exited, wait(5000)]);
-          if (child.exitCode === null) child.kill('SIGKILL');
+          signalGroup(pid, 'SIGTERM');
+          for (let waited = 0; groupRunning(pid) && waited < 5000; waited += 100) await wait(100);
+          if (groupRunning(pid)) signalGroup(pid, 'SIGKILL');
+          await Promise.race([closed, wait(5000)]);
+          process.off('exit', killOnExit);
         },
       };
     },
@@ -201,7 +255,7 @@ const platforms = {
   },
   ios: {
     async launch(app) {
-      const device = process.env.BENCH_SIMULATOR ?? 'booted';
+      const device = simulator();
       spawnSync('xcrun', ['simctl', 'terminate', device, app.ios.bundleId]);
       const launchedAt = Date.now();
       const out = execFileSync('xcrun', ['simctl', 'launch', device, app.ios.bundleId], {
@@ -219,7 +273,7 @@ const platforms = {
       };
     },
     install(app) {
-      const device = process.env.BENCH_SIMULATOR ?? 'booted';
+      const device = simulator();
       execFileSync('xcrun', ['simctl', 'install', device, path.resolve(app.dir, app.ios.app)], {
         stdio: 'inherit',
       });
@@ -378,10 +432,18 @@ async function main(argv) {
   const platform = option('--platform', 'macos');
   if (!(platform in platforms)) throw new Error(`--platform is macos or ios, not ${platform}`);
   const wanted = option('--apps')?.split(',');
+  const count = (name, fallback, min) => {
+    const value = Number(option(name, fallback));
+    if (!Number.isInteger(value) || value < min) {
+      throw new Error(`${name} is a whole number from ${min}, not ${option(name, fallback)}`);
+    }
+    return value;
+  };
   const options = {
-    launches: Number(option('--launches', 5)),
-    iterations: Number(option('--iterations', 10)),
-    idleSecs: Number(option('--idle-secs', 10)),
+    launches: count('--launches', 5, 1),
+    // Each operation needs a timed iteration after the warm-ups.
+    iterations: count('--iterations', 10, WARMUP_ITERATIONS + 1),
+    idleSecs: count('--idle-secs', 10, 1),
   };
   const apps = findApps().filter((app) => app[platform] && (!wanted || wanted.includes(app.id)));
   if (wanted) {
@@ -391,10 +453,12 @@ async function main(argv) {
   if (!apps.length) throw new Error(`No app has a ${platform} entry in its bench.json.`);
 
   const proctree = buildProctree();
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130));
   const server = await new BenchServer().start();
   // Keep the display awake and the screen unlocked for the whole run: a web view behind the lock
   // screen stops drawing frames, so an app would never report its first frame.
   const awake = spawn('caffeinate', ['-dimsu', '-w', String(process.pid)], { stdio: 'ignore' });
+  awake.on('error', (error) => console.error(`caffeinate did not start: ${error.message}`));
   const results = [];
   let failed = false;
   try {
@@ -415,11 +479,16 @@ async function main(argv) {
         if (built.status !== 0) {
           console.error(`  build failed`);
           failed = true;
+          results.push({ id: app.id, platform, error: 'the build failed' });
           continue;
         }
       }
       try {
-        results.push(await measureApp(app, platform, server, proctree, options));
+        const result = await measureApp(app, platform, server, proctree, options);
+        if (screenLocked() && !argv.includes('--allow-locked')) {
+          throw new Error('the screen locked during the run');
+        }
+        results.push(result);
       } catch (error) {
         failed = true;
         console.error(`  FAILED: ${error instanceof Error ? error.message : error}`);
