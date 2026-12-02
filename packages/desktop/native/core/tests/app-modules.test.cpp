@@ -91,6 +91,21 @@ TEST_CASE("AppState follows the app's activity") {
                         R"(appStateDidChange {"app_state":"active"})", R"(appStateDidChange {"app_state":"background"})"});
 }
 
+TEST_CASE("AppState answers getCurrentAppState from the UI thread, after what it had queued") {
+  Fixture f;
+  f.state->activity.set(ngn::Activity::Inactive);
+  std::vector<std::function<void()>> ui;
+  f.services.runOnUiThread = [&](std::function<void()> task) { ui.push_back(std::move(task)); };
+  auto module = f.make(ngn::makeAppState(f.services));
+  dynamic current;
+  module->callWithCallbacks("getCurrentAppState", dynamic::array(nullptr, nullptr), {[&](dynamic a) { current = a; }, nullptr});
+  // Not answered until the UI thread runs it: a mount queued before it is on screen by then.
+  CHECK(current == nullptr);
+  REQUIRE(ui.size() == 1);
+  ui[0]();
+  CHECK(current == dynamic::array(dynamic::object("app_state", "inactive")));
+}
+
 TEST_CASE("Appearance reads the scheme, overrides it and follows the system") {
   Fixture f;
   f.state->colorScheme.set("dark");

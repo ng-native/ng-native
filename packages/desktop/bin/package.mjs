@@ -398,7 +398,8 @@ export function sandboxProblems(config) {
  * host reads before JavaScript runs (the bundle, the capabilities, the updates server and how it
  * was distributed, and the certificate updates are signed with), and Sparkle's feed and public key
  * in a `dmg` that has one. Sparkle checks for updates on its own schedule by default
- * (`SUEnableAutomaticChecks`), so it does not ask the user on the second launch whether to.
+ * (`SUEnableAutomaticChecks`), so it does not ask the user on the second launch whether to. And
+ * malloc's setting (`LSEnvironment`), which only a launch through macOS applies.
  *
  * @param {DesktopAppConfig} config
  * @param {{ format: 'app' | 'dmg' | 'mas', executable: string, bundleIdentifier: string, iconName: string | null, feedUrl?: string, sparkleKey?: string, updatesCertificate?: string }} options
@@ -439,6 +440,11 @@ export function infoPlist(
       CFBundleTypeIconFile: type.icon ? path.basename(type.icon) : undefined,
     })),
     LSMinimumSystemVersion: MINIMUM_MACOS,
+    // Read by malloc as the process starts, when macOS opens the app. Fabric's differ builds the
+    // mutations of a large commit in one vector, tens of megabytes for a long list, and malloc
+    // otherwise keeps each freed block of that size for reuse: about 180 MB an app no longer used,
+    // after building and clearing a list of 10,000 rows.
+    LSEnvironment: { MallocLargeCache: '0' },
     NSHighResolutionCapable: true,
     NSPrincipalClass: 'NSApplication',
     ...permissions.usageStrings,

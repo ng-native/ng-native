@@ -59,6 +59,14 @@ void FakeBackend::removeChild(SurfaceId, Tag parent, Tag child, int index) {
   calls.push_back("remove " + std::to_string(child) + " from " + std::to_string(parent) + " at " + std::to_string(index));
 }
 
+void FakeBackend::reorderChildren(SurfaceId, Tag parent, const std::vector<Tag> &order) {
+  std::string listed;
+  for (Tag tag : order) {
+    listed += (listed.empty() ? "" : ",") + std::to_string(tag);
+  }
+  calls.push_back("reorder " + std::to_string(parent) + ": " + listed);
+}
+
 void FakeBackend::updateProps(const ShadowView &view) {
   props[view.tag] = view.props;
   calls.push_back("props " + std::to_string(view.tag));

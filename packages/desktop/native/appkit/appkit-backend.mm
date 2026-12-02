@@ -111,17 +111,32 @@ void AppKitBackend::insertChild(SurfaceId surfaceId, Tag parent, Tag child, int 
     return;
   }
   NSView *container = parentView.contentContainer;
-  NSMutableArray<NSView *> *siblings = [NSMutableArray array];
-  for (NSView *v in container.subviews) {
-    if ([v isKindOfClass:NGNView.class]) {
-      [siblings addObject:v];
+  touched(parentView);
+  // The index counts Fabric children only, so it is placed below the index-th of those. Found by
+  // walking the subviews only as far as that one, and not at all when the index is past every
+  // subview, which is how a list is built: one append after another. Collecting every Fabric
+  // sibling on each insert made building a list of N rows N^2 steps on the main thread.
+  //
+  // The `subviews` snapshot is let go before the insert: it shares the superview's array until
+  // that array changes, and kept alive in the transaction's autorelease pool, every insert after
+  // it copied the whole array again.
+  NSView *below = nil;
+  @autoreleasepool {
+    NSArray<NSView *> *subviews = container.subviews;
+    if (index < (int)subviews.count) {
+      int seen = 0;
+      for (NSView *v in subviews) {
+        if ([v isKindOfClass:NGNView.class] && seen++ == index) {
+          below = v;
+          break;
+        }
+      }
     }
   }
-  touched(parentView);
-  if (index >= (int)siblings.count) {
-    [container addSubview:childView];
+  if (below != nil) {
+    [container addSubview:childView positioned:NSWindowBelow relativeTo:below];
   } else {
-    [container addSubview:childView positioned:NSWindowBelow relativeTo:siblings[index]];
+    [container addSubview:childView];
   }
 }
 
@@ -146,6 +161,62 @@ void AppKitBackend::removeChild(SurfaceId, Tag parent, Tag child, int) {
   }
   touched(view.superview);
   [view removeFromSuperview];
+}
+
+// A plain child of a plain parent: one that `insertChild` and `removeChild` would only add to and
+// take from the parent's container, with nothing presented, dismissed or installed on the way.
+bool AppKitBackend::canMove(Tag parent, Tag child) const {
+  NGNView *parentView = views_[@(parent)];
+  NGNView *childView = views_[@(child)];
+  if (parentView == nil || childView == nil || [parentView conformsToProtocol:@protocol(NGNMountsChildren)]) {
+    return false;
+  }
+  if ([childView isKindOfClass:NGNModalHostView.class] || [childView isKindOfClass:NGNSplitView.class]) {
+    return false;
+  }
+  return childView.superview == parentView.contentContainer;
+}
+
+// The moves of a transaction, in one step: AppKit reorders the subviews it already has for almost
+// nothing, where taking each out and putting it back costs a walk of its siblings. A swap of two
+// rows of a thousand is that for every row between them, the way Fabric's differ sends it. Views
+// that are not Fabric's keep their places; Fabric's take theirs in `order`.
+void AppKitBackend::reorderChildren(SurfaceId, Tag parent, const std::vector<Tag> &order) {
+  NGNView *parentView = views_[@(parent)];
+  NSView *container = parentView.contentContainer;
+  if (container == nil) {
+    return;
+  }
+  NSMutableArray<NSView *> *fabric = [NSMutableArray arrayWithCapacity:order.size()];
+  for (Tag tag : order) {
+    NGNView *view = views_[@(tag)];
+    if (view != nil && view.superview == container) {
+      [fabric addObject:view];
+    }
+  }
+  NSArray<NSView *> *current = container.subviews;
+  NSMutableArray<NSView *> *wanted = [NSMutableArray arrayWithCapacity:current.count];
+  NSUInteger next = 0;
+  for (NSView *view in current) {
+    if ([view isKindOfClass:NGNView.class] && next < fabric.count) {
+      [wanted addObject:fabric[next++]];
+    } else if (![view isKindOfClass:NGNView.class]) {
+      [wanted addObject:view];
+    }
+  }
+  touched(parentView);
+  touched(container);
+  if (next != fabric.count) {
+    // Fewer Fabric views where they were than the order names, which the tree says cannot be: in
+    // order on top, as appends would leave them, rather than out of order.
+    for (NSView *view in fabric) {
+      [container addSubview:view];
+    }
+    return;
+  }
+  if (![wanted isEqualToArray:current]) {
+    container.subviews = wanted;
+  }
 }
 
 void AppKitBackend::updateProps(const ShadowView &view) {

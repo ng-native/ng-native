@@ -196,10 +196,23 @@ bool rowContentTakesClick(const ViewTree &tree, const std::vector<Tag> &chain) {
   return false;
 }
 
-void Sidebars::childrenChanged(const ViewTree &tree, Tag parent) {
+void Sidebars::childrenChanged(const ViewTree &, Tag parent) {
   // Resolved in settle, once the transaction has put every node in its place.
   dirtyParents_.insert(parent);
-  if (const auto *parentNode = tree.find(parent)) {
+  if (scanned_.insert(parent).second) {
+    scanParents_.push_back(parent);
+  }
+}
+
+void Sidebars::scanForSplits(const ViewTree &tree) {
+  auto parents = std::move(scanParents_);
+  scanParents_.clear();
+  scanned_.clear();
+  for (Tag parent : parents) {
+    const auto *parentNode = tree.find(parent);
+    if (parentNode == nullptr) {
+      continue;
+    }
     for (Tag child : parentNode->children) {
       const auto *node = tree.find(child);
       bool splits = named(node, SplitViewComponentName) || named(node, "RNSTabsHostIOS");
@@ -271,6 +284,7 @@ int depth(const ViewTree &tree, Tag tag) {
 Sidebars::Changes Sidebars::settle(const ViewTree &tree, SurfaceId surfaceId) {
   Changes changes;
 
+  scanForSplits(tree);
   auto splits = std::move(newSplits_);
   newSplits_.clear();
   std::erase_if(splits, [&](Tag tag) { return !tree.contains(tag); });

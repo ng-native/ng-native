@@ -395,6 +395,19 @@ describe('infoPlist', () => {
     assert.match(text, /<key>access<\/key>\n\t*<string>read<\/string>/);
   });
 
+  it('launches the app with malloc keeping no freed large blocks', () => {
+    const text = infoPlist(desktopAppConfig({ name: 'Notes' }), {
+      format: 'app',
+      executable: 'Notes',
+      bundleIdentifier: 'com.example.notes',
+      iconName: null,
+    });
+    assert.match(
+      text,
+      /<key>LSEnvironment<\/key>\n\t*<dict>\n\t*<key>MallocLargeCache<\/key>\n\t*<string>0<\/string>\n\t*<\/dict>/,
+    );
+  });
+
   it('leaves out Sparkle, the updates server and the icon where there are none', () => {
     const text = infoPlist(desktopAppConfig({ name: 'Notes' }), {
       format: 'app',
