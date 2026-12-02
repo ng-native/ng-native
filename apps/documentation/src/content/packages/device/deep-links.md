@@ -58,6 +58,11 @@ router's is kept in whichever order the two are provided.
 permission the platform no longer asks for (see [Permissions](/packages/expo/permissions)). Android
 has no url for that page, so `open()` cannot reach it there.
 
+`openSettings('notifications')` opens the app's notification settings instead. On Android that
+screen has to be told the app's package name, which comes from `expo-application`: in an app without
+that module, or where the screen will not open, the app's own page opens. On iOS it opens the
+`app-settings:notifications` url, and the app's own page if that will not open.
+
 A url that came from a person or a server can name any scheme, another app's included. Check it
 against the schemes you mean to open, usually `https:` and the app's own, before passing it to
 `open()`, to [`Browser`](/packages/expo/browser)'s `open()` or to a `ui-link`'s `destination`.

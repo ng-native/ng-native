@@ -319,6 +319,18 @@ describe('deep links', () => {
     assert.equal(opened, 1);
   });
 
+  it('hands the settings page asked for to the platform', () => {
+    const pages: (string | undefined)[] = [];
+    const platform = {
+      ...source(null).value,
+      openSettings: (page?: string) => void pages.push(page),
+    };
+    const links = build(DeepLinks, [{ provide: DeepLinks.SOURCE, useValue: platform }]);
+    links.openSettings('notifications');
+    links.openSettings();
+    assert.deepEqual(pages, ['notifications', undefined]);
+  });
+
   it('does nothing for settings over a source that cannot open them', () => {
     const links = build(DeepLinks, [{ provide: DeepLinks.SOURCE, useValue: source(null).value }]);
     assert.doesNotThrow(() => links.openSettings());
