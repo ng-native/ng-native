@@ -40,8 +40,9 @@ node harness/run.mjs --platform macos --build
 node harness/run.mjs --platform macos
 BENCH_SIMULATOR=<udid> node harness/run.mjs --platform ios
 
-# Tables
-node harness/report.mjs results/macos-<stamp>.json results/ios-<stamp>.json > RESULTS.md
+# Tables: they replace RESULTS.md from `## macOS` down, below its hand-written notes
+node harness/report.mjs results/macos-<stamp>.json results/ios-<stamp>.json > tables.md
+pnpm format
 ```
 
 `--apps a,b` picks apps, `--allow-locked` measures with the screen locked (only to compare one app

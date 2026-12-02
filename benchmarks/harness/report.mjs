@@ -2,7 +2,9 @@
 /**
  * Turn results files into Markdown tables.
  *
- *   node harness/report.mjs results/macos-....json results/ios-....json > RESULTS.md
+ *   node harness/report.mjs results/macos-....json results/ios-....json > tables.md
+ *
+ * The tables go in RESULTS.md from `## macOS` down; the notes above them are written by hand.
  *
  * Several files for one platform merge by app id, the later file winning, so one app can be re-run
  * on its own without re-running the rest.
