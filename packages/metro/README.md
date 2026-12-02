@@ -54,8 +54,8 @@ compiled. See
   matter parsed and its Markdown lexed by `marked`, an optional peer, as the app is bundled.
   `markdown.d.ts` types the import: add `"types": ["@ng-native/metro/markdown"]` to the app's
   `tsconfig.json`.
-- `polyfills/*.js` - the `ng-dev-mode`, `animation-globals` and `finalization-registry` polyfills
-  the preset installs before `@angular/core` first runs.
+- `polyfills/*.js` - the `ng-dev-mode`, `animation-globals`, `finalization-registry` and
+  `array-copy-methods` polyfills the preset installs before `@angular/core` first runs.
 
 ## Docs
 

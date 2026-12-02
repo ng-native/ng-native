@@ -107,6 +107,10 @@ describe('the Metro preset', () => {
       polyfills.some((p) => p.endsWith('finalization-registry.js')),
       'without it Angular 22.2 throws on Hermes before the app registers',
     );
+    assert.ok(
+      polyfills.some((p) => p.endsWith('array-copy-methods.js')),
+      'without it toSorted and friends throw on a Hermes that lacks them',
+    );
   });
 
   /**
@@ -172,6 +176,48 @@ describe('the Metro preset', () => {
     it('leaves a real one alone', () => {
       class Real {}
       assert.equal(load({ FinalizationRegistry: Real }).FinalizationRegistry, Real);
+    });
+  });
+
+  /**
+   * Hermes may lack the ES2023 array methods, and Node, where unit tests run, has them, so a
+   * missing one throws only on the device.
+   */
+  describe('the array copy methods', () => {
+    const METHODS = ['toSorted', 'toReversed', 'toSpliced', 'with', 'findLast', 'findLastIndex'];
+    const load = (keep: string[] = []) => {
+      const file = require.resolve('@ng-native/metro/polyfills/array-copy-methods.js');
+      const context = vm.createContext({});
+      for (const name of METHODS.filter((m) => !keep.includes(m))) {
+        vm.runInContext(`delete Array.prototype.${name}`, context);
+      }
+      vm.runInContext(readFileSync(file, 'utf8'), context);
+      return (source: string) => vm.runInContext(source, context);
+    };
+
+    it('adds each method when Hermes lacks it, leaving the receiver untouched', () => {
+      const run = load();
+      assert.deepEqual(run('[3, 1, 2].toSorted()'), run('[1, 2, 3]'));
+      assert.deepEqual(run('[3, 1, 2].toSorted((a, b) => b - a)'), run('[3, 2, 1]'));
+      assert.deepEqual(run('[1, 2, 3].toReversed()'), run('[3, 2, 1]'));
+      assert.deepEqual(run('[1, 2, 3, 4].toSpliced(1, 2, 9)'), run('[1, 9, 4]'));
+      assert.deepEqual(run('[1, 2, 3].toSpliced(-1)'), run('[1, 2]'));
+      assert.deepEqual(run('[1, 2, 3].with(-1, 9)'), run('[1, 2, 9]'));
+      assert.equal(run('[1, 2, 3, 4].findLast((n) => n % 2 === 1)'), 3);
+      assert.equal(run('[1, 2, 3, 4].findLastIndex((n) => n > 9)'), -1);
+      assert.deepEqual(run('const a = [2, 1]; a.toSorted(); a.toReversed(); a'), run('[2, 1]'));
+    });
+
+    it('rejects what the built-ins reject', () => {
+      const run = load();
+      assert.throws(() => run('[1].toSorted(1)'), /TypeError/);
+      assert.throws(() => run('[1].with(5, 0)'), /RangeError/);
+    });
+
+    it('keeps a method Hermes already has', () => {
+      const run = load(['toSorted']);
+      assert.match(run('String(Array.prototype.toSorted)'), /\[native code\]/);
+      assert.equal(run('Array.prototype.propertyIsEnumerable("toReversed")'), false);
     });
   });
 
