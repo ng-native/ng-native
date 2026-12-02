@@ -28,7 +28,7 @@ Read with these in mind:
 
 ## macOS
 
-Apple M4 Pro, 48 GB, macOS 26.6.2. 2026-12-02. 5 timed launches after a warm-up, 8 timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.
+Apple M4 Pro, 48 GB, macOS 26.6.2. 2026-12-01 and 2026-12-02. 5 timed launches after a warm-up, 8 timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.
 
 ### Size, launch and idle
 
@@ -87,7 +87,7 @@ Apple M4 Pro, 48 GB, macOS 26.6.2. 2026-12-02. 5 timed launches after a warm-up,
 
 ## iOS simulator
 
-Apple M4 Pro, 48 GB, macOS 26.6.2. 2026-12-02. 5 timed launches after a warm-up, 8 timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.
+Apple M4 Pro, 48 GB, macOS 26.6.2. 2026-12-01 and 2026-12-02. 5 timed launches after a warm-up, 8 timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.
 
 ### Size, launch and idle
 

@@ -23,18 +23,18 @@ const NAMES = {
 
 /** @param {string[]} files */
 export function load(files) {
-  /** @type {Map<string, { machine: any, date: string, options: any, apps: Map<string, any> }>} */
+  /** @type {Map<string, { machine: any, options: any, apps: Map<string, any> }>} */
   const platforms = new Map();
   for (const file of files) {
     const run = JSON.parse(readFileSync(file, 'utf8'));
     const entry = platforms.get(run.platform) ?? {
       machine: run.machine,
-      date: run.date,
       options: run.options,
       apps: new Map(),
     };
-    for (const result of run.results) if (!result.error) entry.apps.set(result.id, result);
-    entry.date = run.date;
+    for (const result of run.results) {
+      if (!result.error) entry.apps.set(result.id, { ...result, date: run.date });
+    }
     platforms.set(run.platform, entry);
   }
   return platforms;
@@ -52,12 +52,14 @@ function row(label, values, digits = 1) {
 /** @param {ReturnType<typeof load>} platforms */
 export function markdown(platforms) {
   const out = [];
-  for (const [platform, { machine, date, options, apps }] of platforms) {
+  for (const [platform, { machine, options, apps }] of platforms) {
     const ids = [...apps.keys()].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
     const list = ids.map((id) => apps.get(id));
+    // The days the apps in the tables were measured, which differ when one app was re-run.
+    const dates = [...new Set(list.map((r) => r.date.slice(0, 10)))].sort().join(' and ');
     out.push(`## ${platform === 'macos' ? 'macOS' : 'iOS simulator'}`, '');
     out.push(
-      `${machine.cpu}, ${machine.memoryGb} GB, macOS ${machine.macos}. ${date.slice(0, 10)}. ` +
+      `${machine.cpu}, ${machine.memoryGb} GB, macOS ${machine.macos}. ${dates}. ` +
         `${options.launches} timed launches after a warm-up, ${options.iterations - 2} timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.`,
       '',
     );
