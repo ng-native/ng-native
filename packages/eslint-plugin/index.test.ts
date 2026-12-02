@@ -118,10 +118,7 @@ test("a file with code before its 'use dom' is no DOM component, whatever commen
       component('<button (click)="go()"></button>');
     writeFileSync(file, code);
     const rules = (await lint(code, file, dir)).map((message) => message.split(' ')[1]);
-    assert.deepEqual(rules.sort(), [
-      '@ng-native/no-dom-events:',
-      '@ng-native/no-html-controls:',
-    ]);
+    assert.deepEqual(rules.sort(), ['@ng-native/no-dom-events:', '@ng-native/no-html-controls:']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
