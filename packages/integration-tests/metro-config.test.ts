@@ -361,6 +361,65 @@ describe('the Metro preset', () => {
   });
 
   /**
+   * RxJS exports `rxjs/operators` with `require` and `node` conditions that `rxjs` itself does not
+   * meet in a bundle, so the two resolved to different builds: `@angular/core`'s import of the
+   * operators bundled 190 CommonJS modules beside the ES5 build the root came from. The operators
+   * are the ones beside the root's own index, from whichever build the root resolved to.
+   */
+  describe('rxjs/operators', () => {
+    type Context = { resolveRequest: Resolve; originModulePath: string };
+    const withBuild = (build: string | null, run: (rxjs: string) => void) => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'ngn-rxjs-'));
+      try {
+        const rxjs = path.join(dir, 'node_modules', 'rxjs');
+        for (const flavour of ['cjs', 'esm5']) {
+          mkdirSync(path.join(rxjs, 'dist', flavour, 'operators'), { recursive: true });
+          writeFileSync(path.join(rxjs, 'dist', flavour, 'index.js'), '');
+          if (flavour === build) {
+            writeFileSync(path.join(rxjs, 'dist', flavour, 'operators', 'index.js'), '');
+          }
+        }
+        run(rxjs);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const resolve = (rxjs: string, name: string) =>
+      (withAngularNative(base()) as MetroConfig).resolver.resolveRequest!(
+        {
+          resolveRequest: (_context, asked) => ({
+            type: 'sourceFile',
+            filePath:
+              asked === 'rxjs'
+                ? path.join(rxjs, 'dist', 'esm5', 'index.js')
+                : path.join(rxjs, 'dist', 'cjs', 'operators', 'index.js'),
+          }),
+          originModulePath: '/app/node_modules/@angular/core/fesm2022/core.mjs',
+        } as Context,
+        name,
+        'ios',
+      );
+
+    it('is the build the root resolved to', () => {
+      withBuild('esm5', (rxjs) => {
+        assert.deepEqual(resolve(rxjs, 'rxjs/operators'), {
+          type: 'sourceFile',
+          filePath: path.join(rxjs, 'dist', 'esm5', 'operators', 'index.js'),
+        });
+      });
+    });
+
+    it('is left as resolved where the root build has no operators beside it', () => {
+      withBuild(null, (rxjs) => {
+        assert.deepEqual(resolve(rxjs, 'rxjs/operators'), {
+          type: 'sourceFile',
+          filePath: path.join(rxjs, 'dist', 'cjs', 'operators', 'index.js'),
+        });
+      });
+    });
+  });
+
+  /**
    * pnpm installs a package once per set of peers it resolves. A workspace library that lists
    * `@ng-native/components` but not the app's `@babel/core` gets react-native's Babel peer at 8
    * where the app has 7, so both, and every package peering on them, land in a second directory

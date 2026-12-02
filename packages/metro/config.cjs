@@ -315,6 +315,34 @@ function nativeAnimatedHelper(resolve, context, name, platform) {
   };
 }
 
+/**
+ * `rxjs/operators`, from the build `rxjs` itself resolved to.
+ *
+ * RxJS exports `./operators` with `node` and `require` conditions ahead of its default, and a
+ * bundle can meet them for the subpath where the root falls through to its ES5 build: Angular's
+ * `rxjs` import then bundled the ES5 build, and its `rxjs/operators` import 190 CommonJS modules of
+ * the same library beside it, which tree shaking cannot drop. The operators the root's build has
+ * beside its own index are the same module the subpath means. Where that build has none, the
+ * request resolves as it would have.
+ *
+ * @param {Function} resolve
+ * @param {object} context
+ * @param {string} name
+ * @param {string | null} platform
+ */
+function rxjsOperators(resolve, context, name, platform) {
+  if (name !== 'rxjs/operators') return undefined;
+  let root;
+  try {
+    root = resolve(context, 'rxjs', platform)?.filePath;
+  } catch {
+    return undefined;
+  }
+  if (!root) return undefined;
+  const filePath = path.join(path.dirname(root), 'operators', 'index.js');
+  return existsSync(filePath) ? { type: 'sourceFile', filePath } : undefined;
+}
+
 /** Marks a resolver this preset already wrapped, so applying the preset twice wraps it once. */
 const WRAPPED = Symbol.for('ng-native.resolveRequest');
 
@@ -385,6 +413,8 @@ function withTypeScriptJsImports(next, projectRoot, kept = new Set()) {
     if (chunkUrl) return chunkUrl;
     const helper = nativeAnimatedHelper(resolve, context, name, platform);
     if (helper) return helper;
+    const operators = rxjsOperators(resolve, context, name, platform);
+    if (operators) return operators;
     if (projectRoot && /^@babel\/runtime(\/|$)/.test(name)) {
       try {
         const fromProject = {
