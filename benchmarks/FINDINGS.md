@@ -27,18 +27,19 @@ the two run alternately in the same session so the machine's load falls on both.
 
 All in release builds, with the operation timed until the main thread has mounted it.
 
-| Change                                                                                                                       | Where                                                                   | Measured                                                                                                 |
-| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Inputs made only when bound, not as ~80 signals on every element                                                             | `packages/components` (`lean-input.ts`)                                 | create1k −40% macOS, −30% iOS; 10,000 rows 1.8 → 0.85 GB                                                 |
-| Press outputs, and `pressed`/`hovered`, made only when used                                                                  | `packages/components` (`lean-output.ts`, `pressable.ts`)                | create1k about −10%, then −3.5%                                                                          |
-| `KEYBOARD_FOCUS` asked for once per app, menu tokens only where they can be                                                  | `packages/components`                                                   | create1k about −5% (iOS path)                                                                            |
-| A view inserted among many siblings found without collecting them; sidebar and SVG checks no longer scan or cast every child | `packages/desktop/native`                                               | macOS: a 10,000-row clear no longer leaves seconds of mounting queued; with the row above, create1k −13% |
-| Moves within a parent applied as one reorder                                                                                 | `packages/desktop/native` (`mounting-manager.cpp`, `appkit-backend.mm`) | macOS swap 170 → 19 ms                                                                                   |
-| A garbage collection once idle after many views were removed                                                                 | `packages/fabric` (`idle-collect.ts`)                                   | iOS memory after clearing 10,000 rows 468 → 268 MB                                                       |
-| Packaged macOS apps launched with malloc's large-block cache off (`LSEnvironment`)                                           | `packages/desktop` (`package.mjs`)                                      | macOS memory after clearing 10,000 rows 336 → 155 MB, after the operations about 400 → 255; no time cost |
-| One copy of RxJS in the bundle                                                                                               | `packages/metro`                                                        | bundle −170 KB                                                                                           |
-| Style sharing: equivalent elements reuse the rules the first matched                                                         | `packages/fabric/src/css.ts`                                            | a list styled with Tailwind utilities −26% to commit, with component classes −5 to 6% (Node)             |
-| Style sharing kept on beside sibling and position rules, off only for the elements such a rule can reach                     | `packages/fabric/src/css.ts`                                            | 1,000 Tailwind rows with `space-y-2` and `divide-y` in the sheet: 66 → 10 ms to commit (Node)            |
+| Change                                                                                                                       | Where                                                                   | Measured                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Inputs made only when bound, not as ~80 signals on every element                                                             | `packages/components` (`lean-input.ts`)                                 | create1k −40% macOS, −30% iOS; 10,000 rows 1.8 → 0.85 GB                                                                                  |
+| Press outputs, and `pressed`/`hovered`, made only when used                                                                  | `packages/components` (`lean-output.ts`, `pressable.ts`)                | create1k about −10%, then −3.5%                                                                                                           |
+| `KEYBOARD_FOCUS` asked for once per app, menu tokens only where they can be                                                  | `packages/components`                                                   | create1k about −5% (iOS path)                                                                                                             |
+| A view inserted among many siblings found without collecting them; sidebar and SVG checks no longer scan or cast every child | `packages/desktop/native`                                               | macOS: a 10,000-row clear no longer leaves seconds of mounting queued; with the row above, create1k −13%                                  |
+| Moves within a parent applied as one reorder                                                                                 | `packages/desktop/native` (`mounting-manager.cpp`, `appkit-backend.mm`) | macOS swap 170 → 19 ms                                                                                                                    |
+| A garbage collection once idle after many views were removed                                                                 | `packages/fabric` (`idle-collect.ts`)                                   | iOS memory after clearing 10,000 rows 468 → 268 MB                                                                                        |
+| Packaged macOS apps launched with malloc's large-block cache off (`LSEnvironment`)                                           | `packages/desktop` (`package.mjs`)                                      | macOS memory after clearing 10,000 rows 336 → 155 MB, after the operations about 400 → 255; no time cost                                  |
+| After the idle collection, more collections while Hermes's heap shrinks, each compacting a segment back to the system        | `packages/fabric` (`idle-collect.ts`)                                   | memory after clearing 10,000 rows 149 → 57 MB on macOS and 245 → 150 MB on iOS, after the operations 254 → 146 and 174 → 67; no time cost |
+| One copy of RxJS in the bundle                                                                                               | `packages/metro`                                                        | bundle −170 KB                                                                                                                            |
+| Style sharing: equivalent elements reuse the rules the first matched                                                         | `packages/fabric/src/css.ts`                                            | a list styled with Tailwind utilities −26% to commit, with component classes −5 to 6% (Node)                                              |
+| Style sharing kept on beside sibling and position rules, off only for the elements such a rule can reach                     | `packages/fabric/src/css.ts`                                            | 1,000 Tailwind rows with `space-y-2` and `divide-y` in the sheet: 66 → 10 ms to commit (Node)                                             |
 
 Before and after on the same machine (ng-native, base → now): create1k 583 → 292 ms on macOS
 and 582 → 377 ms on iOS; create10k 15.8 → 3.1 s on macOS and 5.9 → 3.8 s on iOS; memory with
@@ -78,6 +79,12 @@ Each measured, alternately with the build without it, and dropped for no gain or
   `malloc_zone_pressure_relief` after `gc`, at once and a second later): it released 0 MB each
   time. It does not empty the large-block cache that held the memory; turning the cache off at
   launch does (above).
+- **Tuning Hermes's collector** (macOS, the host making its runtime with its own `GCConfig`, three
+  alternating rounds each, with the heap trimmed as above): an occupancy target of 0.75 instead of
+  0.5 left memory after clearing and after the operations where it was and made create10k about 5%
+  slower; 0.3 left up to 25 MB more after clearing. Either way the trimmed heap is about 8 MB.
+  `ShouldReleaseUnused` is not read by Hermes's collector (Hades) in this version, the initial heap
+  size and the young-generation options only change start-up, and the maximum is only a cap.
 
 Checked and found nothing to fix: change detection runs once per operation; the release bundle has
 `ngDevMode` off; the Linux host's insert walk is a linked list in C and its removal is cheap.
@@ -112,4 +119,8 @@ as `:nth-child(odd)` or `* + *`, still turns sharing off for its sheet.
 - **Memory after work.** What was left on macOS after clearing a list was mostly freed memory
   `malloc` kept: React Native's differ builds the mutations of a 10,000-row commit in one vector
   that doubles to 46 MB, and macOS's allocator cached each freed block. The packaged app now turns
-  that cache off. What remains is Hermes's heap (about 116 MB) and about 35 MB of live allocations.
+  that cache off. Hermes's heap, which kept the 116 MB it grew to, is now trimmed to about 8 MB once
+  idle. What remains is about 25 MB of `malloc` and, after the operations in most runs, with or
+  without the trimming, 100 MB that `footprint` lists as owned but unmapped, in 6,435
+  regions of 16 KB, with no view or layer of the cleared rows still alive: about what one row's
+  text layer needs to draw, so likely layer backing stores the window server has not yet let go.
