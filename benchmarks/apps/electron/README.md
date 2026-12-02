@@ -8,8 +8,8 @@ cd benchmarks/apps/electron
 pnpm install --frozen-lockfile && pnpm run build   # what bench.json runs
 ```
 
-The build compiles the web app, stages `main.cjs` and the web build in `out/stage`, packages it, moves
-the bundle to `dist/ElectronBench.app` and deletes `out/`.
+The build compiles the web app, stages `main.cjs` and the web build in `out/stage`, packages it,
+moves the bundle to `dist/ElectronBench.app` and deletes `out/`.
 
 - The page loads from a custom `app://` scheme registered as standard and secure (Electron's
   recommendation over `file://`), at `app://bench/index.html?app=electron`.

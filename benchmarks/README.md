@@ -24,8 +24,8 @@ the same way in each, measured by the same harness on the same machine.
 Electron and Tauri load the same Angular production build, [`apps/web`](apps/web), so the two
 differ only in their shell. Each folder's README says how to build it and where it departs from the
 workload. `benchmarks/` is its own pnpm workspace (`pnpm-workspace.yaml`), so Electron, Tauri and
-the Angular CLI never touch the root lockfile; the ng-native app lives in the root workspace, where its
-packages are.
+the Angular CLI never touch the root lockfile; the ng-native app lives in the root workspace, where
+its packages are.
 
 Flutter will not build release (AOT) for the iOS simulator, so its iOS column is a JIT debug build
 and is not comparable. A fair iOS number for Flutter needs a physical device.
