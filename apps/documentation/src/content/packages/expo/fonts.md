@@ -80,6 +80,28 @@ A face declared in the Tailwind entry works the same way: pass the generated she
 `loadFonts()`. Its `url()` is relative to the entry file, including in a stylesheet the entry
 imports, because the Tailwind CLI inlines imports without rewriting their URLs.
 
+## Building faces into the app
+
+A development build fetches each face's file from Metro when `loadFonts()` runs, on every fresh
+install. List the files in `expo-font`'s config plugin and the next native build carries them:
+
+```json
+{
+  "expo": {
+    "plugins": [
+      ["expo-font", { "fonts": ["./src/fonts/Inter-Regular.ttf", "./src/fonts/Inter-Bold.ttf"] }]
+    ]
+  }
+}
+```
+
+`loadFonts()` then registers each of those faces from the app's own copy, under the same names, and
+fetches only the faces the build does not carry. A face is matched by its file name, so list the
+same files the stylesheet's `url()`s name. On Android only files listed as plain paths are matched,
+and not a file whose name ends `_bold`, `_italic` or `_bold_italic`, which Android reads as a style
+of another family; those faces are fetched as before. Keep the stylesheet's `@font-face` rules:
+they still give each face its family, weight and style.
+
 ## Matching a weight and a style
 
 Native looks a family up by name and that is all, so each face is registered under a name of its
