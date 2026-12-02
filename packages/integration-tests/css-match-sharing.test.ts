@@ -220,6 +220,29 @@ describe('style sharing', () => {
     assert.equal(deep.shared, 0);
   });
 
+  it('shares outside the box a rule written inside :where() is for, as Tailwind 4 spaces a list', () => {
+    const css =
+      ':where(.space-y-4 > :not(:last-child)) { margin-bottom: 16px }' +
+      ' :where(.divide-y > :not(:last-child)) { border-bottom-width: 1px }' +
+      ' .row { height: 10px } .row .cell { width: 5px }';
+    let plain: ReturnType<typeof rows> = [];
+    let spaced: ReturnType<typeof rows> = [];
+    const { shared } = compare(css, (s) => {
+      plain = rows(s, s.add(s.engine.root, 'list'), 20);
+      spaced = rows(s, s.add(s.engine.root, 'space-y-4 divide-y'), 4);
+      s.commit();
+      s.engine.removeChild(spaced[3]!.row.parent!, spaced[3]!.row);
+      s.restyle();
+    });
+    // The rows of the plain list and their cells, in both commits, and the cells of the spaced
+    // rows, whose parents are no `.space-y-4`: three of four, then two of three.
+    assert.equal(shared, 2 * 38 + 3 + 2);
+    assert.equal(props(plain[0]!.row)['marginBottom'], undefined);
+    assert.equal(props(spaced[0]!.row)['marginBottom'], 16);
+    assert.equal(props(spaced[1]!.row)['borderBottomWidth'], 1);
+    assert.equal(props(spaced[2]!.row)['marginBottom'], undefined);
+  });
+
   it('stripes rows by a class and :nth-child, and shares what the stripe is not for', () => {
     const css =
       '.row:nth-child(2n) { opacity: 0.5 } .striped > :nth-child(odd) > * { width: 2px }' +
@@ -266,6 +289,7 @@ describe('style sharing', () => {
       '.a + :nth-child(2) > .cell ~ * { width: 2px }',
       ':not(.a):first-child { width: 2px }',
       ':is(.a, .b):empty { width: 2px }',
+      ':is(.b, .a + *) { width: 2px }',
       ':not(.row) ~ .row:not(.a) .cell { width: 2px }',
     ]) {
       const result = compare(css + ' .row { margin: 1px }', (s) => {

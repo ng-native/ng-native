@@ -2999,31 +2999,47 @@ function markOf(compound: Compound, into: Marks): boolean {
  * rule with no such mark is for any element.
  */
 function noteReach(rule: StyleRule, into: Reaching): void {
-  const { compounds, combinators } = rule;
-  // How many elements over the rule's own the compound at `at` is for, and whether exactly.
-  let height = 0;
-  let exact = true;
+  if (!reachOf(rule, false, 0, into)) into.any = true;
+}
+
+/**
+ * Note a mark of a selector whose last compound is `height` elements over a rule's own, or beside
+ * the one that is (`beside`), as `noteReach` does for a rule's: whether one was found.
+ */
+function reachOf(
+  selector: ComplexSelector,
+  beside: boolean,
+  height: number,
+  into: Reaching,
+): boolean {
+  const { compounds, combinators } = selector;
   for (let at = compounds.length - 1; at >= 0; at--) {
     const joined = at < compounds.length - 1 ? combinators[at]! : null;
-    const beside = joined !== null && SIBLING_COMBINATORS.has(joined);
-    if (joined !== null && !beside) {
-      height++;
-      exact &&= joined === 'child';
-    }
-    if (markAt(compounds[at]!, beside, exact ? height : Infinity, into)) return;
+    const besideHere = joined === null ? beside : SIBLING_COMBINATORS.has(joined);
+    // A descendant combinator leaves how far over it only at least: `Infinity` from there on.
+    if (joined !== null && !besideHere) height = joined === 'child' ? height + 1 : Infinity;
+    if (markAt(compounds[at]!, besideHere, height, into)) return true;
   }
-  into.any = true;
+  return false;
 }
 
 /**
  * Note a mark of a compound `height` elements over a rule's own, `Infinity` for one at least
- * that far, or beside the one that is (`beside`): see `noteReach`. Whether one was found.
+ * that far, or beside the one that is (`beside`): see `noteReach`. Whether one was found. An
+ * `:is()` of one longer selector, `:where(.space-y-4 > :not(:last-child))` as Tailwind writes
+ * one, is read as the rest of the rule is, from the compound it is in.
  */
 function markAt(compound: Compound, beside: boolean, height: number, into: Reaching): boolean {
   const at = (up: number): Marks => (up === 0 ? into.self : up === 1 ? into.parent : into.above);
   if (!beside && markOf(compound, at(height))) return true;
   if (compound.parents?.some((one) => markOf(one, at(height + 1)))) return true;
-  return compound.ancestors?.some((one) => markOf(one, into.above)) === true;
+  if (compound.ancestors?.some((one) => markOf(one, into.above))) return true;
+  return (
+    compound.isComplex?.some(
+      (alternatives) =>
+        alternatives.length === 1 && reachOf(alternatives[0]!, beside, height, into),
+    ) === true
+  );
 }
 
 /** What the rules of a sheet that ask around reach, or null for a sheet with none. Read once. */
