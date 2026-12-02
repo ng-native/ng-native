@@ -40,6 +40,8 @@ class AppKitBackend final : public MountingBackend, public DesktopPropsSink {
   void deleteView(SurfaceId surfaceId, Tag tag) override;
   void insertChild(SurfaceId surfaceId, Tag parent, Tag child, int index) override;
   void removeChild(SurfaceId surfaceId, Tag parent, Tag child, int index) override;
+  bool canMove(Tag parent, Tag child) const override;
+  void reorderChildren(SurfaceId surfaceId, Tag parent, const std::vector<Tag> &order) override;
   void updateProps(const ShadowView &view) override;
   void updateState(const ShadowView &view) override;
   void updateLayout(const ShadowView &view) override;

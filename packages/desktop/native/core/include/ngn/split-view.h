@@ -269,7 +269,13 @@ class Sidebars {
   Changes settle(const ViewTree &tree, SurfaceId surfaceId);
 
  private:
+  // The split views among the children of each parent `childrenChanged` named, into newSplits_.
+  void scanForSplits(const ViewTree &tree);
   std::unordered_set<Tag> dirtyParents_;
+  // Parents whose children changed this transaction, first seen first, each scanned once for new
+  // split views in `settle`: scanning on every insert made a list of N rows N^2 lookups.
+  std::vector<Tag> scanParents_;
+  std::unordered_set<Tag> scanned_;
   std::vector<Tag> newSplits_;
   // Split views already sent: each is decided once, when it first mounts in its surface.
   std::unordered_set<Tag> placed_;

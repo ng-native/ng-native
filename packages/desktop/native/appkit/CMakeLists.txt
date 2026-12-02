@@ -139,7 +139,7 @@ endif()
 if(NGN_TESTS)
   add_executable(ngn_appkit_tests ../core/tests/main.cpp tests/views/accessibility.test.mm tests/views/svg-foreign-object.test.mm
     tests/views/tab-walk.test.mm tests/views/tooltip.test.mm tests/views/camera-view.test.mm tests/views/text-input-alignment.test.mm
-    tests/views/image-view.test.mm tests/views/modal-beside-split.test.mm
+    tests/views/image-view.test.mm tests/views/modal-beside-split.test.mm tests/views/reorder-children.test.mm
     tests/views/split-under-pushed-screen.test.mm tests/views/view-effects.test.mm
     tests/views/native-button.test.mm tests/views/sidebar-rows.test.mm tests/views/split-toolbar-insets.test.mm
     tests/views/split-content-inset.test.mm tests/views/sidebar-toggle-button.test.mm
