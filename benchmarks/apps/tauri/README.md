@@ -25,4 +25,7 @@ Deviations:
   set). Medians of the fast operations are therefore coarse.
 - `create10k` is about 1 s, mostly WebKit layout: a plain-DOM probe of the same 10,000 rows and CSS,
   no Angular, takes ~900 ms of forced layout in Safari 26.6 too.
-- The 800 x 600 is the window frame, title bar included, as in the Electron app.
+- The 800 x 600 is the content below the title bar (Tauri sets the window's inner size), as in
+  the Flutter and SwiftUI apps; the Electron app's 800 x 600 includes the title bar.
+- `backgroundThrottling` is `disabled`, as in the Electron app, so the run does not stall if
+  another window covers this one.

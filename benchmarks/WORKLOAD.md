@@ -29,7 +29,7 @@ A single window (desktop) or screen (mobile), black (`#000000`) background:
 
 ## The data
 
-```
+```text
 ADJECTIVES = ['pretty', 'large', 'big', 'small', 'tall', 'short', 'long', 'handsome', 'plain',
               'quaint', 'clean', 'elegant', 'easy', 'angry', 'crazy', 'helpful', 'mushy', 'odd',
               'unsightly', 'adorable', 'important', 'inexpensive', 'cheap', 'expensive', 'fancy']

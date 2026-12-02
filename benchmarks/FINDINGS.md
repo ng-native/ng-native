@@ -9,17 +9,19 @@ the two run alternately in the same session so the machine's load falls on both.
 - **At rest it is the leanest cross-platform option measured.** On macOS it launches fastest of
   all five apps (153 ms to the first frame), runs as one process, and idles at 32 MB, 0.02% CPU and
   under one wakeup a second: close to SwiftUI's figures, under half of Flutter's memory, against Tauri's and
-  Electron's four or five processes and 80 to 90 MB. On iOS it launches and idles as React Native
+  Electron's four or five processes and 81 to 92 MB. On iOS it launches and idles as React Native
   does.
 - **Building many views at once is where it pays.** Creating 1,000 rows takes about 290 ms on
   macOS (SwiftUI 239, Flutter 70, the web views 13 to 28) and 377 ms on the iOS simulator (React
   Native 236). About half of it is JavaScript: Angular creating the views, and the CSS engine
   resolving and merging each element's style. The rest is the platform mounting native views,
   which SwiftUI and React Native pay too.
-- **Small updates are as fast as the frame** on every platform: select, update every tenth row.
-- **Moving rows on iOS costs what React Native's does** (swap 525 ms against 548): React Native's
+- **Small updates are cheap.** Selecting a row and updating every tenth take 10 and 21 ms on macOS,
+  under SwiftUI's 12 and 22, and 34 and 55 ms on the iOS simulator, near React Native's 34 and 48
+  and 1.7 to 2.4 times SwiftUI's.
+- **Moving rows on iOS costs what React Native's does** (swap 544 ms against 548): React Native's
   differ sends a swap of two rows in 1,000 as a removal and reinsertion of every row between them,
-  and UIKit mounts each. On macOS the desktop host now collapses that to one reorder (19 ms).
+  and UIKit mounts each. On macOS the desktop host now collapses that to one reorder (22 ms).
 
 ## What was changed, and what it gained
 
