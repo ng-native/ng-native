@@ -18,9 +18,9 @@ the bundle to `dist/ElectronBench.app` and deletes `out/`.
 - The `app://` responses carry COOP `same-origin` and COEP `require-corp`, so the page is
   cross-origin isolated and `performance.now()` has microsecond resolution instead of Chromium's
   0.1 ms. The harness's CORS headers satisfy COEP for its requests.
-- The 800 x 600 is the window frame, title bar included (Electron's default), so the page is shorter
-  by the title bar's height than in the Tauri, Flutter and SwiftUI apps, whose 800 x 600 is the content
-  below the title bar.
+- The 800 x 600 is the window frame, title bar included (Electron's default), so the page is
+  shorter by the title bar's height than in the Tauri, Flutter and SwiftUI apps, whose 800 x 600 is
+  the content below the title bar.
 
 Deviation: `webPreferences.backgroundThrottling` is `false`, so the run does not stall if another
 window covers this one (Chromium pauses `requestAnimationFrame` in an occluded window otherwise).

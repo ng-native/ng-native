@@ -21,10 +21,10 @@ the same way in each, measured by the same harness on the same machine.
 | [`apps/electron`](apps/electron)                 | `electron`     | yes   | -                      |
 | [`apps/tauri`](apps/tauri)                       | `tauri`        | yes   | -                      |
 
-Electron and Tauri load the same Angular production build, [`apps/web`](apps/web), so the two differ
-only in their shell. Each folder's README says how to build it and where it departs from the
-workload. `benchmarks/` is its own pnpm workspace (`pnpm-workspace.yaml`), so Electron, Tauri and the
-Angular CLI never touch the root lockfile; the ng-native app lives in the root workspace, where its
+Electron and Tauri load the same Angular production build, [`apps/web`](apps/web), so the two
+differ only in their shell. Each folder's README says how to build it and where it departs from the
+workload. `benchmarks/` is its own pnpm workspace (`pnpm-workspace.yaml`), so Electron, Tauri and
+the Angular CLI never touch the root lockfile; the ng-native app lives in the root workspace, where its
 packages are.
 
 Flutter will not build release (AOT) for the iOS simulator, so its iOS column is a JIT debug build
@@ -44,7 +44,10 @@ BENCH_SIMULATOR=<udid> node harness/run.mjs --platform ios
 node harness/report.mjs results/macos-<stamp>.json results/ios-<stamp>.json > RESULTS.md
 ```
 
-`--apps a,b` picks apps, `--allow-locked` measures with the screen locked (only to compare one app with itself, never across apps), `--launches` (default 5) and `--iterations` (default 10) set the counts.
+`--apps a,b` picks apps, `--allow-locked` measures with the screen locked (only to compare one app
+with itself, never across apps), and `--launches` (default 5), `--iterations` (default 10, the
+first two warm-up) and `--idle-secs` (default 10) set the counts. On iOS, `BENCH_SIMULATOR` can be
+left out when exactly one simulator is booted.
 
 For numbers worth keeping: a plugged-in Mac, nothing else running, the screen unlocked for the whole
 run (the harness refuses to start an app while it is locked, because a locked screen stops a web
@@ -68,8 +71,8 @@ view drawing and changes every app's frame timing), and a simulator nothing else
 Memory is `phys_footprint` (Activity Monitor's Memory column) summed over the app's whole process
 family: its children and every process macOS holds it responsible for, so Electron's helpers and a
 web view's WebContent, GPU and Networking processes count against the app that started them
-(`harness/proctree.c`). The harness starts each macOS app through `proctree exec`, which makes the app
-responsible for itself; started from a terminal, its web view's helpers would be charged to the
+(`harness/proctree.c`). The harness starts each macOS app through `proctree exec`, which makes the
+app responsible for itself; started from a terminal, its web view's helpers would be charged to the
 terminal.
 
 `node --test harness/*.test.mjs` runs the harness's own tests.

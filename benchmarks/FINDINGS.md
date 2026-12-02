@@ -8,9 +8,9 @@ the two run alternately in the same session so the machine's load falls on both.
 
 - **At rest it is the leanest cross-platform option measured.** On macOS it launches fastest of
   all five apps (153 ms to the first frame), runs as one process, and idles at 32 MB, 0.02% CPU and
-  under one wakeup a second: close to SwiftUI's figures, under half of Flutter's memory, against Tauri's and
-  Electron's four or five processes and 81 to 92 MB. On iOS it launches and idles as React Native
-  does.
+  under one wakeup a second: close to SwiftUI's figures, under half of Flutter's memory, against
+  Tauri's and Electron's four or five processes and 81 to 92 MB. On iOS it launches and idles as
+  React Native does.
 - **Building many views at once is where it pays.** Creating 1,000 rows takes about 290 ms on
   macOS (SwiftUI 239, Flutter 70, the web views 13 to 28) and 377 ms on the iOS simulator (React
   Native 236). About half of it is JavaScript: Angular creating the views, and the CSS engine
@@ -40,9 +40,9 @@ All in release builds, with the operation timed until the main thread has mounte
 | Style sharing: equivalent elements reuse the rules the first matched                                                         | `packages/fabric/src/css.ts`                                            | a list styled with Tailwind utilities −26% to commit, with component classes −5 to 6% (Node)             |
 | Style sharing kept on beside sibling and position rules, off only for the elements such a rule can reach                     | `packages/fabric/src/css.ts`                                            | 1,000 Tailwind rows with `space-y-2` and `divide-y` in the sheet: 66 → 10 ms to commit (Node)            |
 
-Before and after on the same machine (ng-native, base → now): create1k 583 → 292 ms on macOS and
-582 → 377 ms on iOS; create10k 15.8 → 3.1 s on macOS and 5.9 → 3.8 s on iOS; memory with 10,000
-rows 1,823 → 777 MB on macOS and 1,932 → 925 MB on iOS; memory after clearing them on macOS
+Before and after on the same machine (ng-native, base → now): create1k 583 → 292 ms on macOS
+and 582 → 377 ms on iOS; create10k 15.8 → 3.1 s on macOS and 5.9 → 3.8 s on iOS; memory with
+10,000 rows 1,823 → 777 MB on macOS and 1,932 → 925 MB on iOS; memory after clearing them on macOS
 1,643 → 152 MB.
 
 ## What was tried and dropped

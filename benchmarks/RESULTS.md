@@ -5,7 +5,8 @@ The latest run of the suite in [WORKLOAD.md](WORKLOAD.md), produced by `harness/
 [FINDINGS.md](FINDINGS.md) in place, except Tauri, which did not reach the harness that day and is
 from [`results/macos-2026-12-01.json`](results/macos-2026-12-01.json). iOS:
 [`results/ios-2026-12-01.json`](results/ios-2026-12-01.json), with ng-native measured again with
-every change in place ([`results/ios-2026-12-01-ng-native.json`](results/ios-2026-12-01-ng-native.json)).
+every change in place
+([`results/ios-2026-12-01-ng-native.json`](results/ios-2026-12-01-ng-native.json)).
 Release builds, the screen unlocked, App Nap off, one app at a time. [FINDINGS.md](FINDINGS.md) says
 what the numbers mean for ng-native.
 
