@@ -37,7 +37,11 @@ export class BenchServer {
   async start(waitMs = 30 * 60_000) {
     const deadline = Date.now() + waitMs;
     for (let announced = false; ;) {
-      this.#server = createServer((req, res) => this.#handle(req, res));
+      // An app killed while it posts aborts the request, which rejects the body read: that request
+      // is dropped, and the run carries on.
+      this.#server = createServer((req, res) => {
+        this.#handle(req, res).catch(() => res.destroy());
+      });
       // No keep-alive timeout on the long poll: an app may wait minutes between commands.
       this.#server.requestTimeout = 0;
       this.#server.headersTimeout = 0;

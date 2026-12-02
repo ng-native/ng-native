@@ -1,5 +1,6 @@
 // node --test benchmarks/harness/*.test.mjs: the server and the reference client agree on the protocol.
 import assert from 'node:assert/strict';
+import { connect } from 'node:net';
 import { test } from 'node:test';
 import { BenchServer } from './server.mjs';
 import { build, OPS, runClient } from './reference-client.mjs';
@@ -20,6 +21,32 @@ test('a stray app does not take the commands of the app under test', async () =>
     });
     assert.equal(ready.status, 409);
     await assert.rejects(server.ready(200), /never reported/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('an app killed while it posts does not stop the harness', async () => {
+  const server = await new BenchServer().start();
+  server.reset('expected');
+  try {
+    await new Promise((resolve, reject) => {
+      const socket = connect(51742, '127.0.0.1', () => {
+        socket.write(
+          'POST /result HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\n{"app":',
+        );
+        setTimeout(() => socket.destroy(), 50);
+      });
+      socket.on('close', resolve);
+      socket.on('error', reject);
+    });
+    const ready = fetch('http://127.0.0.1:51742/ready', {
+      method: 'POST',
+      headers: { connection: 'close' },
+      body: JSON.stringify({ app: 'expected', t: 1 }),
+    });
+    assert.equal((await server.ready(2000)).t, 1);
+    assert.equal((await ready).status, 200);
   } finally {
     await server.stop();
   }
