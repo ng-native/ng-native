@@ -365,12 +365,15 @@ describe('the Metro preset', () => {
    * the closest one, so on a native platform `rxjs/operators` resolved by its `main` to the
    * CommonJS build while `rxjs` resolved through `exports` to the ES5 one: `@angular/core`'s import
    * of the operators bundled 190 CommonJS modules beside the ES5 build. Each entry point is the one
-   * beside the root's own index, from whichever build and copy the root resolved to.
+   * beside the root's own index, from whichever build and copy the root resolved to. And an app's
+   * own files reach Metro as CommonJS, so their `rxjs` resolved by `require` to the CommonJS build:
+   * every RxJS request resolves as an ES import.
    */
   describe('an RxJS entry point', () => {
     type Context = {
       resolveRequest: Resolve;
       originModulePath: string;
+      isESMImport?: boolean;
       getPackage(packageJsonPath: string): { version: string } | null;
     };
     const ENTRIES = ['operators', 'ajax', 'fetch', 'testing', 'webSocket'];
@@ -394,16 +397,20 @@ describe('the Metro preset', () => {
         rmSync(dir, { recursive: true, force: true });
       }
     };
-    /** Metro on iOS: the root through `exports`, an entry point by its own `main`. */
+    /**
+     * Metro on iOS: the root through `exports`, by `require` for a request that is not an ES
+     * import, and an entry point by its own `main`.
+     */
     const metro =
       (rxjsFor: (from: string) => string): Resolve =>
       (context, asked) => {
         const rxjs = rxjsFor((context as Context).originModulePath);
+        const root = (context as Context).isESMImport === true ? 'esm5' : 'cjs';
         return {
           type: 'sourceFile',
           filePath:
             asked === 'rxjs'
-              ? path.join(rxjs, 'dist', 'esm5', 'index.js')
+              ? path.join(rxjs, 'dist', root, 'index.js')
               : path.join(rxjs, 'dist', 'cjs', asked.slice('rxjs/'.length), 'index.js'),
         };
       };
@@ -412,11 +419,13 @@ describe('the Metro preset', () => {
       resolveRequest: Resolve,
       originModulePath = '/app/node_modules/@angular/core/fesm2022/core.mjs',
       projectRoot = '/app',
+      isESMImport = true,
     ) =>
       (withAngularNative({ ...base(), projectRoot }) as MetroConfig).resolver.resolveRequest!(
         {
           resolveRequest,
           originModulePath,
+          isESMImport,
           getPackage: (file) =>
             file.endsWith(`${path.sep}rxjs${path.sep}package.json`) ? { version: '7.8.2' } : null,
         } as Context,
@@ -433,6 +442,30 @@ describe('the Metro preset', () => {
             resolve(
               `rxjs/${entry}`,
               metro(() => rxjs),
+            ),
+            {
+              type: 'sourceFile',
+              filePath: path.join(rxjs, 'dist', 'esm5', entry, 'index.js'),
+            },
+          );
+        });
+      });
+    }
+
+    for (const name of ['rxjs', 'rxjs/operators']) {
+      it(`resolves ${name} as an ES import from a file Metro reached as CommonJS`, () => {
+        inTemp((dir) => {
+          const rxjs = path.join(dir, 'node_modules', 'rxjs');
+          install(rxjs, ['cjs', 'esm5']);
+          const entry = name === 'rxjs' ? '' : 'operators';
+          const fromApp = '/app/src/app/search.page.ts';
+          assert.deepEqual(
+            resolve(
+              name,
+              metro(() => rxjs),
+              fromApp,
+              '/app',
+              false,
             ),
             {
               type: 'sourceFile',

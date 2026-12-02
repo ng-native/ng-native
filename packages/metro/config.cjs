@@ -316,6 +316,24 @@ function nativeAnimatedHelper(resolve, context, name, platform) {
 }
 
 /**
+ * The context an RxJS request resolves in: an ES import's, wherever the request came from.
+ *
+ * RxJS exports its CommonJS build under `require` and its ES5 build by default, and Metro asks for
+ * `require` wherever the importing file reached it as CommonJS, as an app's own TypeScript does,
+ * while Angular's `.mjs` files ask as ES imports. An app that imports `rxjs` itself then bundled
+ * both builds. One build serves both kinds of import, since Metro gives the ES5 build's exports to
+ * a `require` too.
+ *
+ * @template {{ isESMImport?: boolean }} C
+ * @param {C} context
+ * @param {string} name
+ * @returns {C}
+ */
+function rxjsContext(context, name) {
+  return /^rxjs(\/|$)/.test(name) ? { ...context, isESMImport: true } : context;
+}
+
+/**
  * An RxJS entry point such as `rxjs/operators`, from the build `rxjs` itself resolved to, or the
  * resolution as it was.
  *
@@ -425,7 +443,7 @@ function withTypeScriptJsImports(next, projectRoot, kept = new Set()) {
     const resolve = next ?? asked.resolveRequest;
     const macos = macosRequest(asked, name, platform, kept);
     if (macos) return macos;
-    const context = runtimeContext(asked, projectRoot);
+    const context = rxjsContext(runtimeContext(asked, projectRoot), name);
     const chunkUrl = expoChunkUrl(context, name, platform);
     if (chunkUrl) return chunkUrl;
     const helper = nativeAnimatedHelper(resolve, context, name, platform);
