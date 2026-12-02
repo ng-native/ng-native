@@ -2,7 +2,7 @@
 
 <!-- prettier-ignore-start -->
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-20-orange.svg?style=flat-square)](#contributors-)
+[![All Contributors](https://img.shields.io/badge/all_contributors-21-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 <!-- prettier-ignore-end -->
 
@@ -189,6 +189,7 @@ Thanks goes to these wonderful people:
       <td align="center" valign="top" width="14.28%"><a href="https://robingenz.dev"><img src="https://avatars.githubusercontent.com/u/13857929?v=4&size=100" width="100px" height="100px" alt="Robin Genz"/><br /><sub><b>Robin Genz</b></sub></a><br /><a href="https://github.com/coralogix/ng-native/commits?author=robingenz" title="Documentation">📖</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://www.p4ck3tz.com"><img src="https://avatars.githubusercontent.com/u/174056391?v=4&size=100" width="100px" height="100px" alt="Frank Kuhn"/><br /><sub><b>Frank Kuhn</b></sub></a><br /><a href="https://github.com/coralogix/ng-native/commits?author=phr4nky" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://waterplea.com"><img src="https://avatars.githubusercontent.com/u/11832552?v=4&size=100" width="100px" height="100px" alt="Alex Inkin"/><br /><sub><b>Alex Inkin</b></sub></a><br /><a href="https://github.com/coralogix/ng-native/commits?author=waterplea" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/gili-yaniv"><img src="https://avatars.githubusercontent.com/u/175101014?v=4&size=100" width="100px" height="100px" alt="Gili Yaniv"/><br /><sub><b>Gili Yaniv</b></sub></a><br /><a href="https://github.com/coralogix/ng-native/commits?author=gili-yaniv" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
