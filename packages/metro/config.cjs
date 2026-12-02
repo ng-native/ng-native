@@ -43,6 +43,7 @@ const POLYFILLS = [
   require.resolve('./polyfills/ng-dev-mode.js'),
   require.resolve('./polyfills/animation-globals.js'),
   require.resolve('./polyfills/finalization-registry.js'),
+  require.resolve('./polyfills/array-copy-methods.js'),
 ];
 
 /**
