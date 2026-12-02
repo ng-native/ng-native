@@ -267,7 +267,8 @@ export class UiMenu implements AfterViewInit {
   protected choose(button: UiButton, event: Event): void {
     this.open.set(false);
     button.buttonPress.emit(event as unknown as NativeSyntheticEvent<Record<string, never>>);
-    MENU_PRESSES.get(button)?.();
+    const target = (event as unknown as NativeSyntheticEvent).target;
+    MENU_PRESSES.get(button)?.((target ?? undefined) as HostNode | undefined);
   }
 }
 
@@ -366,16 +367,20 @@ export class UiButton {
 
   constructor() {
     const describe = () => ({ role: 'button', ...(this.label() && { text: this.label() }) });
-    reportClicksOn(this.android ? 'topButtonPressed' : 'topButtonPress', undefined, describe);
+    // A menu's trigger on Android: opening a menu is no click, as it is none on iOS.
+    if (!inject(REPORTED_FOR_ITEMS, { optional: true })) {
+      reportClicksOn(this.android ? 'topButtonPressed' : 'topButtonPress', undefined, describe);
+    }
     if (this.android) MENU_PRESSES.set(this, clickReporter(describe));
   }
 }
 
 /**
  * Reports a click on a `ui-button`, for the item a `ui-menu` draws for it on Android: the button
- * itself is never drawn there, so no press of its own arrives.
+ * itself is never drawn there, so no press of its own arrives. Given the item's node, the report
+ * carries its tag and the component around it, as a press on the button would on iOS.
  */
-const MENU_PRESSES = new WeakMap<UiButton, () => void>();
+const MENU_PRESSES = new WeakMap<UiButton, (drawn?: HostNode) => void>();
 
 /** A SwiftUI `Divider`, or Compose's `HorizontalDivider`: a separator between groups of items. */
 @Component({

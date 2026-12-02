@@ -155,18 +155,39 @@ describe('a menu on Android', () => {
     ]);
   });
 
-  it('reports a press on an item as one click on its button', async () => {
+  it('reports a press on an item as one click on its button, and none for the trigger', async () => {
     const { heard } = await boot('android', 'UiMenuSort');
     const { trigger, item } = android('sort');
     await fireEvent(trigger()!, 'buttonPressed', {});
     await settle();
-    heard.length = 0;
+    assert.equal(heard.length, 0, 'opening the menu is no click, as on iOS');
     await fireEvent(item('Name'), 'itemPressed', {});
     await settle();
     assert.deepEqual(
       heard.map((event) => [event.type, event.element, event.role, event.text]),
       [['click', 'ui-button', 'button', 'Name']],
     );
+  });
+
+  it('reports an item as iOS reports its button: where it is drawn, and the component around it', async () => {
+    const report = ({ timestamp, nativeTag, ...rest }: InteractionEvent) => {
+      assert.equal(typeof nativeTag, 'number', 'the tag of the view tapped');
+      return rest;
+    };
+
+    const ios = await boot('ios', 'UiMenuInBar');
+    await fireEvent(screen.getByTestId('by-name'), 'buttonPress', {});
+    await settle();
+    const onIos = ios.heard.map(report);
+    cleanup();
+
+    const { heard } = await boot('android', 'UiMenuInBar');
+    const { trigger, item } = android('sort');
+    await fireEvent(trigger()!, 'buttonPressed', {});
+    await fireEvent(item('Name'), 'itemPressed', {});
+    await settle();
+    assert.equal(onIos[0]?.component, 'x-sort-bar');
+    assert.deepEqual(heard.map(report), onIos);
   });
 });
 

@@ -81,3 +81,22 @@ export class UiMenuSections {
   `,
 })
 export class UiMenuLabelSlot {}
+
+/** The sort menu inside a component of the app's own, which a click report names. */
+@Component({
+  selector: 'x-sort-bar',
+  imports: [UiButton, UiMenu],
+  template: `
+    <ui-menu nativeID="sort" label="Sort">
+      <ui-button nativeID="by-name" label="Name" />
+    </ui-menu>
+  `,
+})
+export class SortBar {}
+
+@Component({
+  selector: 'x-ui-menu-in-bar',
+  imports: [SortBar, UiHost],
+  template: `<ui-host [matchContents]="true"><x-sort-bar /></ui-host>`,
+})
+export class UiMenuInBar {}
