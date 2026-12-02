@@ -110,10 +110,21 @@ test('an Expo DOM component, which runs in a web view, is left alone', async () 
 });
 
 test("a file with code before its 'use dom' is no DOM component, whatever comments surround it", async () => {
-  const code =
-    `/* a */ export const a = 1; /* b */ 'use dom';\n` +
-    component('<button (click)="go()"></button>');
-  assert.notDeepEqual(await lint(code, 'a.ts'), []);
+  const dir = mkdtempSync(join(tmpdir(), 'ng-native-eslint-'));
+  try {
+    const file = join(dir, 'a.ts');
+    const code =
+      `/* a */ export const a = 1; /* b */ 'use dom';\n` +
+      component('<button (click)="go()"></button>');
+    writeFileSync(file, code);
+    const rules = (await lint(code, file, dir)).map((message) => message.split(' ')[1]);
+    assert.deepEqual(rules.sort(), [
+      '@ng-native/no-dom-events:',
+      '@ng-native/no-html-controls:',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a file that starts with many comments is linted in linear time', async () => {
