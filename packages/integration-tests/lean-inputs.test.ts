@@ -6,7 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, describe, it } from 'node:test';
-import type { Type, WritableSignal } from '@angular/core';
+import { ErrorHandler, type OutputRef, type Type, type WritableSignal } from '@angular/core';
+import { outputToObservable } from '@angular/core/rxjs-interop';
 import { cleanup, render, type FakeFabricNode } from '@ng-native/testing';
 import { compileFixture } from './compile.ts';
 
@@ -14,10 +15,12 @@ interface Host {
   readonly disabled: WritableSignal<boolean | undefined>;
   readonly label: WritableSignal<string | undefined>;
   readonly lines: WritableSignal<number>;
+  readonly shown: WritableSignal<boolean>;
   plain(): object;
   text(): object & { numberOfLines(): number | undefined; pressable(): boolean };
   button(): { disabled(): boolean | undefined; ariaLabel(): string | undefined };
   linesText(): { numberOfLines(): number | undefined };
+  tappable(): { press: OutputRef<unknown> & { emit(value: unknown): void } } | undefined;
   buttonDisabled(): boolean;
 }
 
@@ -108,6 +111,60 @@ describe('the primitives’ inputs', () => {
     assert.ok(
       !all(app.fabric.committed).some((node) => node.props['accessibilityLabel'] === 'Go'),
       'clearing the input clears the prop',
+    );
+  });
+
+  it('end their outputs with the element, as output() does', async () => {
+    const app = await render(Fixture);
+    const host = app.instance as Host;
+    const press = host.tappable()!.press;
+    let completed = false;
+    const heard: unknown[] = [];
+    outputToObservable(press).subscribe({
+      next: (value) => heard.push(value),
+      complete: () => (completed = true),
+    });
+    press.subscribe((value) => heard.push(`plain ${String(value)}`));
+    press.emit('first');
+    assert.deepEqual(heard, ['first', 'plain first']);
+
+    host.shown.set(false);
+    await app.detectChanges();
+    assert.equal(completed, true, 'outputToObservable completes when the element goes');
+    press.emit('after');
+    assert.deepEqual(
+      heard,
+      ['first', 'plain first'],
+      'no listener hears an emit after the element goes',
+    );
+    assert.throws(() => press.subscribe(() => {}), /destroyed/, 'a subscribe after it throws');
+  });
+
+  it('send a listener’s error to the ErrorHandler, and skip one removed mid-emit', async () => {
+    const errors: unknown[] = [];
+    const app = await render(Fixture, {
+      providers: [
+        {
+          provide: ErrorHandler,
+          useValue: { handleError: (error: unknown) => errors.push(error) },
+        },
+      ],
+    });
+    const press = (app.instance as Host).tappable()!.press;
+    const heard: string[] = [];
+    let second: { unsubscribe(): void } | undefined = undefined;
+    press.subscribe(() => {
+      heard.push('first');
+      second?.unsubscribe();
+      throw new Error('boom');
+    });
+    second = press.subscribe(() => heard.push('second'));
+    press.subscribe(() => heard.push('third'));
+    press.emit(undefined);
+    assert.deepEqual(heard, ['first', 'third']);
+    assert.deepEqual(
+      errors.map((error) => (error as Error).message),
+      ['boom'],
     );
   });
 });

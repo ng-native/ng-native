@@ -7,7 +7,6 @@
  */
 import {
   Directive,
-  ErrorHandler,
   Injector,
   Output,
   computed,
@@ -233,20 +232,20 @@ export abstract class TouchableBase extends ViewBase {
 
   /** The touch lifted inside the press area. Not fired after a `(longPress)` that has a listener. */
   @Output() get press(): LeanOutput<PressEvent> {
-    return (this.pressOutput ??= new LeanOutput(this.reportError));
+    return (this.pressOutput ??= new LeanOutput(this.injector));
   }
   @Output() get pressIn(): LeanOutput<PressEvent> {
-    return (this.pressInOutput ??= new LeanOutput(this.reportError));
+    return (this.pressInOutput ??= new LeanOutput(this.injector));
   }
   @Output() get pressOut(): LeanOutput<PressEvent> {
-    return (this.pressOutOutput ??= new LeanOutput(this.reportError));
+    return (this.pressOutOutput ??= new LeanOutput(this.injector));
   }
   /**
    * The touch has been held for `delayLongPress`. With no listener there is no long press, as in
    * React Native, so a slow tap is still a `press`.
    */
   @Output() get longPress(): LeanOutput<PressEvent> {
-    return (this.longPressOutput ??= new LeanOutput(this.reportError, (delta) => {
+    return (this.longPressOutput ??= new LeanOutput(this.injector, (delta) => {
       this.longPressListeners += delta;
     }));
   }
@@ -256,11 +255,6 @@ export abstract class TouchableBase extends ViewBase {
   private pressInOutput: LeanOutput<PressEvent> | null = null;
   private pressOutOutput: LeanOutput<PressEvent> | null = null;
   private longPressOutput: LeanOutput<PressEvent> | null = null;
-
-  /** Where a listener's error goes, as `output()` would send it: made with the first output. */
-  private get reportError(): (error: unknown) => void {
-    return (error) => this.injector.get(ErrorHandler).handleError(error);
-  }
 
   /**
    * Whether a press is in progress, for the pressed look. Made when first read or set: a `<text>`
