@@ -18,19 +18,30 @@ type Extra = () => Partial<Pick<InteractionEvent, 'label' | 'role' | 'text'>>;
 
 /**
  * A function that reports one click on the component's host. Observers are looked up when it is
- * called, so a control costs nothing until it is tapped in an app that has some.
+ * called, so a control costs nothing until it is tapped in an app that has some. Given the node a
+ * tap landed on, for a host that is drawn as another view, the event is the host's but its tag and
+ * the component around it are that node's.
  */
-export function clickReporter(extra?: Extra): () => void {
+export function clickReporter(extra?: Extra): (drawn?: HostNode) => void {
   const node = inject(ElementRef).nativeElement as HostNode;
   const engine = node.engine ?? inject(HostEngine);
   const injector = inject(Injector);
-  return () => {
+  return (drawn) => {
     const observers = interactionObservers(injector);
     if (!observers) return;
     const added = extra?.();
+    const { component, ...described } = describeElement(engine, node);
+    const where = drawn
+      ? {
+          component: describeElement(engine, drawn).component,
+          nativeTag: engine.tagOf?.(drawn) ?? null,
+        }
+      : { component };
     notifyInteraction(observers, {
       type: 'click',
-      ...describeElement(engine, node),
+      ...described,
+      ...(where.component !== undefined && { component: where.component }),
+      ...(where.nativeTag !== undefined && { nativeTag: where.nativeTag }),
       ...added,
       ...(added?.text && { text: added.text.slice(0, MAX_TEXT_LENGTH) }),
       source: 'click',

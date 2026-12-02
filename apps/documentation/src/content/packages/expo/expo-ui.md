@@ -84,8 +84,9 @@ The exception is strict templates, where an unknown element - and every prop on 
 error. `expo-ui-components.ts` has thin typed components for the views an app reaches for most:
 
 - **`UiHost`** - the bridge above.
-- **`UiMenu`** - a SwiftUI `Menu`. Its trigger is the `label` input or a `<ui-slot name="label">`;
-  its items are children.
+- **`UiMenu`** - a SwiftUI `Menu`, and on Android a Material dropdown menu under a button. Its
+  trigger is the `label` input or a `<ui-slot name="label">`; its items are children. See
+  [A menu](#a-menu).
 - **`UiContextMenu`** - a SwiftUI `contextMenu`, the menu a long press opens, iOS only. Its
   content is three `ui-slot`s: `trigger`, what is always shown; `items`, the menu's buttons; and
   `preview`, shown above the open menu when there is one. See [A context menu](#a-context-menu).
@@ -238,8 +239,8 @@ only by the PostScript name inside its file, so on iOS that family is committed 
 name the build read from the face's file. See
 [Fonts](/packages/expo/fonts#in-a-swiftui-font-modifier).
 
-`UiDatePicker`, `UiPicker` and `UiBottomSheet` take both platforms, as described under each. The
-rest of the typed components are SwiftUI's. On Android a text field, a menu and an image are
+`UiDatePicker`, `UiPicker`, `UiMenu` and `UiBottomSheet` take both platforms, as described under
+each. The rest of the typed components are SwiftUI's. On Android a text field and an image are
 different controls rather than renamed ones, and `UiList`, `UiForm`, `UiSection` and the others
 have no Compose view at all; use Compose's own names for those.
 
@@ -247,6 +248,40 @@ Still call `registerExpoUiViews` alongside importing these. The component suppli
 registration is what makes the element commit as the SwiftUI or Compose view. Add a component here
 when a template wants one of the other views typed, from `@expo/ui`'s own props for it - the rest
 stay names.
+
+## A menu
+
+A `ui-menu` opens from its trigger, the `label` or a `<ui-slot name="label">`, and its items are the
+`ui-button`s written in it, grouped by `ui-divider`s and `ui-section`s:
+
+```html
+<ui-host [matchContents]="true">
+  <ui-menu label="Sort" accessibilityLabel="Sort the list">
+    <ui-button label="Name" (buttonPress)="sort('name')" />
+    <ui-button label="Date" (buttonPress)="sort('date')" />
+    <ui-section title="Order">
+      <ui-button label="Ascending" (buttonPress)="order('up')" />
+      <ui-button label="Descending" (buttonPress)="order('down')" />
+    </ui-section>
+  </ui-menu>
+</ui-host>
+```
+
+On iOS it is SwiftUI's `Menu`. **On Android**, which has no menu that hangs off a button, the same
+template is a Compose button that opens a Material dropdown menu under it:
+
+- The trigger is a button with the `label` on it. `accessibilityLabel` is its content
+  description, which TalkBack reads before the label rather than in its place. A label slot is
+  drawn inside that button, so give it content Compose has, such as a `ui-text`.
+- Each `ui-button` is an item with its `label`, and a press on it is the button's `(buttonPress)`
+  and closes the menu. A button with SwiftUI's `disabled` modifier is a greyed item that cannot be
+  pressed.
+- A `ui-divider` is a divider, except at the end of the menu. A `ui-section` is set apart from
+  the items beside it by dividers, under its `title` as a greyed row.
+- A tap outside the menu, or Back, closes it.
+
+`systemImage`, a button's `systemImage` and `role`, a nested `ui-menu` and any other view among
+the items are SwiftUI's alone, and are not drawn on Android.
 
 ## A context menu
 
