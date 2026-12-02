@@ -86,9 +86,9 @@ export class Text extends TouchableBase {
   }
 
   /** Truncate after this many lines, with `ellipsizeMode` deciding where the ellipsis goes. */
-  @Input()
+  @Input({ transform: optionalNumber })
   set numberOfLines(value: unknown) {
-    setInput(this, 'numberOfLines', optionalNumber(value));
+    setInput(this, 'numberOfLines', value);
   }
   get numberOfLines(): InputReader<number | undefined> {
     return TEXT.numberOfLines;
@@ -106,9 +106,9 @@ export class Text extends TouchableBase {
     return TEXT.ellipsizeMode;
   }
   /** Let the user select and copy the text. */
-  @Input()
+  @Input({ transform: optionalBoolean })
   set selectable(value: unknown) {
-    setInput(this, 'selectable', optionalBoolean(value));
+    setInput(this, 'selectable', value);
   }
   get selectable(): InputReader<boolean | undefined> {
     return TEXT.selectable;
@@ -122,17 +122,17 @@ export class Text extends TouchableBase {
     return TEXT.selectionColor;
   }
   /** Scale with the system Text Size setting. Defaults to true. */
-  @Input()
+  @Input({ transform: optionalBoolean })
   set allowFontScaling(value: unknown) {
-    setInput(this, 'allowFontScaling', optionalBoolean(value));
+    setInput(this, 'allowFontScaling', value);
   }
   get allowFontScaling(): InputReader<boolean | undefined> {
     return TEXT.allowFontScaling;
   }
   /** The most `allowFontScaling` may scale by; 0 means no limit. */
-  @Input()
+  @Input({ transform: optionalNumber })
   set maxFontSizeMultiplier(value: unknown) {
-    setInput(this, 'maxFontSizeMultiplier', optionalNumber(value));
+    setInput(this, 'maxFontSizeMultiplier', value);
   }
   get maxFontSizeMultiplier(): InputReader<number | undefined> {
     return TEXT.maxFontSizeMultiplier;
@@ -146,17 +146,17 @@ export class Text extends TouchableBase {
     return TEXT.dynamicTypeRamp;
   }
   /** iOS: shrink the font to fit `numberOfLines`. */
-  @Input()
+  @Input({ transform: optionalBoolean })
   set adjustsFontSizeToFit(value: unknown) {
-    setInput(this, 'adjustsFontSizeToFit', optionalBoolean(value));
+    setInput(this, 'adjustsFontSizeToFit', value);
   }
   get adjustsFontSizeToFit(): InputReader<boolean | undefined> {
     return TEXT.adjustsFontSizeToFit;
   }
   /** iOS: the smallest scale `adjustsFontSizeToFit` may shrink to, from 0.01 to 1. */
-  @Input()
+  @Input({ transform: optionalNumber })
   set minimumFontScale(value: unknown) {
-    setInput(this, 'minimumFontScale', optionalNumber(value));
+    setInput(this, 'minimumFontScale', value);
   }
   get minimumFontScale(): InputReader<number | undefined> {
     return TEXT.minimumFontScale;
@@ -198,17 +198,17 @@ export class Text extends TouchableBase {
     return TEXT.hyphenationFrequency;
   }
   /** Respond to presses. See the class note. */
-  @Input()
+  @Input({ transform: booleanAttribute })
   set pressable(value: unknown) {
-    setInput(this, 'pressable', booleanAttribute(value));
+    setInput(this, 'pressable', value);
   }
   get pressable(): InputReader<boolean> {
     return TEXT.pressable;
   }
   /** iOS: do not grey the text while it is pressed. */
-  @Input()
+  @Input({ transform: booleanAttribute })
   set suppressHighlighting(value: unknown) {
-    setInput(this, 'suppressHighlighting', booleanAttribute(value));
+    setInput(this, 'suppressHighlighting', value);
   }
   get suppressHighlighting(): InputReader<boolean> {
     return TEXT.suppressHighlighting;

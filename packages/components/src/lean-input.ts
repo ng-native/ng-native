@@ -18,8 +18,11 @@
  *     @Input() set accessibilityLabel(value: string | undefined) { setInput(this, 'accessibilityLabel', value); }
  *     get accessibilityLabel(): InputReader<string | undefined> { return READ.accessibilityLabel; }
  *
- * `ngOnChanges` sees these as it did the signal inputs; `hostDirectives` and template bindings
- * address them by the same names and aliases.
+ * An input with a transform names it in `@Input({ transform })` rather than calling it in the
+ * setter, so Angular applies it before `ngOnChanges` records the change, and a subclass's
+ * `ngOnChanges` sees `true` for a bare `disabled`, as it did with the signal inputs. A `transform`
+ * has to be a function the compiler can name, not the result of a call such as `numberOr(0)`.
+ * `hostDirectives` and template bindings address these inputs by the same names and aliases.
  */
 import { signal, type WritableSignal } from '@angular/core';
 import { getActiveConsumer } from '@angular/core/primitives/signals';

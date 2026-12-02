@@ -22,6 +22,7 @@ interface Host {
   linesText(): { numberOfLines(): number | undefined };
   tappable(): { press: OutputRef<unknown> & { emit(value: unknown): void } } | undefined;
   buttonDisabled(): boolean;
+  ownButton(): { seen: Record<string, unknown>[]; disabled(): boolean | undefined };
 }
 
 const all = (nodes: readonly FakeFabricNode[]): FakeFabricNode[] =>
@@ -166,5 +167,12 @@ describe('the primitives’ inputs', () => {
       errors.map((error) => (error as Error).message),
       ['boom'],
     );
+  });
+
+  it('reach a subclass’s ngOnChanges transformed, as a signal input did', async () => {
+    const app = await render(Fixture);
+    const button = (app.instance as Host).ownButton();
+    assert.deepEqual(button.seen, [{ disabled: true, delayLongPress: 800, ariaChecked: 'mixed' }]);
+    assert.equal(button.disabled(), true);
   });
 });

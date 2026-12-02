@@ -147,14 +147,26 @@ const TOUCHABLE = inputReaders({
   androidRipple: undefined as AndroidRipple | undefined,
 });
 
-/** The transforms with a default, made once rather than on every write. */
-const TRANSFORMS = {
-  delayLongPress: numberOr(DEFAULT_LONG_PRESS_DELAY),
-  delayPressIn: numberOr(0),
-  delayPressOut: numberOr(0),
-  minPressDuration: numberOr(DEFAULT_MIN_PRESS_DURATION),
-  cancelable: booleanOr(true),
-};
+/*
+ * The transforms with a default, as functions of this file: a decorator's `transform` has to be
+ * one the Angular compiler can name, not the result of a call.
+ */
+const delayLongPressOr = numberOr(DEFAULT_LONG_PRESS_DELAY);
+function delayLongPressValue(value: unknown): number {
+  return delayLongPressOr(value);
+}
+const zeroOr = numberOr(0);
+function delayValue(value: unknown): number {
+  return zeroOr(value);
+}
+const minPressDurationOr = numberOr(DEFAULT_MIN_PRESS_DURATION);
+function minPressDurationValue(value: unknown): number {
+  return minPressDurationOr(value);
+}
+const trueOr = booleanOr(true);
+function cancelableValue(value: unknown): boolean {
+  return trueOr(value);
+}
 
 @Directive()
 export abstract class TouchableBase extends ViewBase {
@@ -162,9 +174,9 @@ export abstract class TouchableBase extends ViewBase {
    * Ignore touches entirely. Undefined until set, because React Native tells "not passed" from
    * "passed false": only a passed `disabled` wins over `aria-disabled` in what is announced.
    */
-  @Input()
+  @Input({ transform: optionalBoolean })
   set disabled(value: unknown) {
-    setInput(this, 'disabled', optionalBoolean(value));
+    setInput(this, 'disabled', value);
   }
   get disabled(): InputReader<boolean | undefined> {
     return TOUCHABLE.disabled;
@@ -182,41 +194,41 @@ export abstract class TouchableBase extends ViewBase {
     return TOUCHABLE.pressRetentionOffset;
   }
   /** Milliseconds a touch must be held before `(longPress)` fires. */
-  @Input()
+  @Input({ transform: delayLongPressValue })
   set delayLongPress(value: unknown) {
-    setInput(this, 'delayLongPress', TRANSFORMS.delayLongPress(value));
+    setInput(this, 'delayLongPress', value);
   }
   get delayLongPress(): InputReader<number> {
     return TOUCHABLE.delayLongPress;
   }
   /** Milliseconds between the touch landing and `(pressIn)`, so a scroll can start first. */
-  @Input()
+  @Input({ transform: delayValue })
   set delayPressIn(value: unknown) {
-    setInput(this, 'delayPressIn', TRANSFORMS.delayPressIn(value));
+    setInput(this, 'delayPressIn', value);
   }
   get delayPressIn(): InputReader<number> {
     return TOUCHABLE.delayPressIn;
   }
   /** Milliseconds between the touch lifting and `(pressOut)`. */
-  @Input()
+  @Input({ transform: delayValue })
   set delayPressOut(value: unknown) {
-    setInput(this, 'delayPressOut', TRANSFORMS.delayPressOut(value));
+    setInput(this, 'delayPressOut', value);
   }
   get delayPressOut(): InputReader<number> {
     return TOUCHABLE.delayPressOut;
   }
   /** The pressed state lasts at least this long, so a quick tap still shows it. */
-  @Input()
+  @Input({ transform: minPressDurationValue })
   set minPressDuration(value: unknown) {
-    setInput(this, 'minPressDuration', TRANSFORMS.minPressDuration(value));
+    setInput(this, 'minPressDuration', value);
   }
   get minPressDuration(): InputReader<number> {
     return TOUCHABLE.minPressDuration;
   }
   /** Whether a scrolling ancestor may take the gesture away mid-press. */
-  @Input()
+  @Input({ transform: cancelableValue })
   set cancelable(value: unknown) {
-    setInput(this, 'cancelable', TRANSFORMS.cancelable(value));
+    setInput(this, 'cancelable', value);
   }
   get cancelable(): InputReader<boolean> {
     return TOUCHABLE.cancelable;
