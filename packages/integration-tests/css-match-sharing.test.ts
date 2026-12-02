@@ -346,6 +346,55 @@ describe('style sharing', () => {
     }
   });
 
+  it('starts the share again when something matching reads changes while it is kept', () => {
+    const target = (classes: string, parent: StyleTarget | null): StyleTarget => ({
+      tag: 'view',
+      parent,
+      classes: new Set(classes.split(' ')),
+      props: {},
+      templateSheet: null,
+      hostSheet: null,
+      styleCache: null,
+      styleDirty: true,
+    });
+    const resolver = new StyleResolver(
+      sheet('.a .cell { width: 1px } .b .cell { width: 2px } .wrap .cell { height: 3px }'),
+      BASE,
+    );
+    resolver.shareMatches(true);
+    try {
+      const list = target('a', null) as StyleTarget & { classes: ReadonlySet<string> };
+      assert.equal(resolver.resolve(target('cell', list), 1).style['width'], 1);
+      // The list's class changes in the commit, as the engine tells the resolver of it.
+      list.classes = new Set(['b']);
+      resolver.forgetShared();
+      assert.equal(resolver.resolve(target('cell', list), 1).style['width'], 2);
+      // And the list moves into a box over it.
+      (list as { parent: StyleTarget | null }).parent = target('wrap', null);
+      resolver.forgetShared();
+      assert.equal(resolver.resolve(target('cell', list), 1).style['height'], 3);
+    } finally {
+      resolver.shareMatches(false);
+    }
+  });
+
+  it('shares outside the parent a rule written inside :is() asks for, as Tailwind writes *:', () => {
+    const css = ':is(.list > *):nth-child(2) { width: 2px } .row { height: 10px }';
+    let listed: ReturnType<typeof rows> = [];
+    let other: ReturnType<typeof rows> = [];
+    const { shared } = compare(css, (s) => {
+      listed = rows(s, s.add(s.engine.root, 'list'), 3);
+      other = rows(s, s.add(s.engine.root, 'other'), 3);
+      s.commit();
+    });
+    // The cells of each list but its first, and the rows of `.other` but its first: the rows of
+    // `.list` are each matched on their own.
+    assert.equal(shared, 2 + 2 + 2);
+    assert.equal(props(listed[1]!.row)['width'], 2);
+    assert.equal(props(listed[0]!.row)['width'], undefined);
+    assert.equal(props(other[1]!.row)['width'], undefined);
+  });
+
   it('stripes rows by a class and :nth-child, and shares what the stripe is not for', () => {
     const css =
       '.row:nth-child(2n) { opacity: 0.5 } .striped > :nth-child(odd) > * { width: 2px }' +
@@ -475,6 +524,19 @@ describe('style sharing', () => {
       s.restyle();
     });
     assert.ok(shared > 0);
+    // A host's sheet asking where the host is: its boxes, alike under alike hosts, are not.
+    const placed = compileCss(
+      ':host(:nth-child(2))::after { content: ""; height: 4px } :host::after { content: "" }',
+      'placed.css',
+      { generated: true },
+    ) as StyleSheet;
+    const hosts = compare(boxes, (s) => {
+      const made = rows(s, s.add(s.engine.root, 'list'), 3);
+      for (const { row } of made) s.engine.setHostSheet(row, placed);
+      s.commit();
+      s.restyle();
+    });
+    assert.ok(hosts.shared > 0);
   });
 
   it('gives a pressed, hovered or focused row its own rules, and its cells theirs', () => {
@@ -509,6 +571,90 @@ describe('style sharing', () => {
       assert.equal(props(made[0]!.cell)['paddingTop'], undefined);
     });
     assert.ok(shared > 0);
+  });
+
+  it('gives a row with a focused field its own rules, not the rows without one', () => {
+    const css =
+      '.row:focus-within .label { padding: 4px } .label { height: 10px } .field { width: 5px }';
+    let made: { row: EngineNode; field: EngineNode; label: EngineNode }[] = [];
+    const { shared } = compare(css, (s) => {
+      const list = s.add(s.engine.root, 'list');
+      made = [];
+      for (let at = 0; at < 4; at++) {
+        const row = s.add(list, 'row');
+        const field = s.add(row, 'field');
+        s.engine.setProp(field, 'focusable', true);
+        made.push({ row, field, label: s.add(row, 'label') });
+      }
+      s.commit();
+      // The field focused, not the row: the row is only focus-within.
+      s.engine.dispatchEvent(made[0]!.field, 'topFocus', {});
+      s.commit();
+      s.restyle();
+    });
+    assert.equal(props(made[0]!.label)['paddingTop'], 4);
+    assert.equal(props(made[1]!.label)['paddingTop'], undefined);
+    assert.equal(props(made[3]!.label)['paddingTop'], undefined);
+    assert.ok(shared > 0);
+  });
+
+  it('tells elements apart by each interaction state, and by the engine styling them', () => {
+    const css =
+      '.x:focus { width: 1px } .x:active { height: 2px } .x:hover { opacity: 0.5 }' +
+      ' .x:focus-within { margin: 3px } .x:focus-visible { padding: 4px }';
+    // A flag each, on an element otherwise alike to one without it. A focused element is
+    // focus-within as well, in the engine, so only a target made by hand tells the two apart.
+    const flags = [
+      ['focused', 'view'],
+      ['active', 'view'],
+      ['hovered', 'view'],
+      ['focusWithin', 'view'],
+      ['focusVisible', 'view'],
+      ['styled', 'strong'],
+      ['browserStyled', 'p'],
+    ] as const;
+    const target = (tag: string, flag?: string): StyleTarget => ({
+      tag,
+      parent: null,
+      classes: new Set(['x']),
+      props: {},
+      templateSheet: null,
+      hostSheet: null,
+      styleCache: null,
+      styleDirty: true,
+      ...(flag ? { [flag]: true } : {}),
+    });
+    const run = (share: boolean) => {
+      setMatchSharing(share);
+      try {
+        const styles: unknown[] = [];
+        resetStyleStats();
+        // With and without first: the one matched first must not hand the other its rules.
+        for (const flaggedFirst of [true, false]) {
+          for (const [flag, tag] of flags) {
+            const resolver = new StyleResolver(sheet(css), BASE);
+            resolver.shareMatches(true);
+            try {
+              const pair = flaggedFirst
+                ? [target(tag, flag), target(tag)]
+                : [target(tag), target(tag, flag)];
+              const [first, second] = pair.map((one) => resolver.resolve(one, 1).style);
+              styles.push(flaggedFirst ? [flag, first, second] : [flag, second, first]);
+            } finally {
+              resolver.shareMatches(false);
+            }
+          }
+        }
+        return styles;
+      } finally {
+        setMatchSharing(true);
+      }
+    };
+    const off = run(false) as [string, unknown, unknown][];
+    for (const [flag, flagged, plain] of off) {
+      assert.notDeepEqual(flagged, plain, `${flag} changes what is matched`);
+    }
+    assert.deepEqual(run(true), off);
   });
 
   it('styles a row again for a class added or taken away later, beside rows that keep theirs', () => {

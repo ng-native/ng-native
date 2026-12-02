@@ -3176,7 +3176,11 @@ function valuePart(value: unknown): string | null {
   }
 }
 
-/** The interaction states and kinds of an element matching reads, as bits of one number. */
+/**
+ * The interaction states of an element matching reads, and whether the engine's own styles are
+ * matched on it, as bits of one number. Not `anonymous` or `outsideCascade`: a node that is
+ * either is never matched, and no selector asks either of an element over the one matched.
+ */
 function flagsOf(node: StyleTarget): number {
   return (
     (node.focused ? 1 : 0) |
@@ -3185,9 +3189,7 @@ function flagsOf(node: StyleTarget): number {
     (node.focusWithin ? 8 : 0) |
     (node.focusVisible ? 16 : 0) |
     (node.styled ? 32 : 0) |
-    (node.browserStyled ? 64 : 0) |
-    (node.anonymous ? 128 : 0) |
-    (node.outsideCascade ? 256 : 0)
+    (node.browserStyled ? 64 : 0)
   );
 }
 
