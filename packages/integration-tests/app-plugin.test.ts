@@ -37,6 +37,13 @@ const expoMainApplication = readFileSync(
   'utf8',
 );
 
+// The AndroidManifest.xml `expo prebuild` writes for Expo SDK 58.
+const expoAndroidManifest = readFileSync(
+  new URL('./fixtures/expo-android-manifest.xml', import.meta.url),
+  'utf8',
+);
+const configPlugins = require('expo/config-plugins') as typeof import('expo/config-plugins');
+
 /** The class a declaration opens, up to the next top-level class. */
 function classBody(source: string, declaration: string): string {
   const start = source.indexOf(declaration);
@@ -410,7 +417,7 @@ describe('the config plugin', () => {
     };
   }
 
-  it('leaves the Android project alone unless asked, whatever its application class holds', () => {
+  it('leaves the application class alone unless asked, whatever it holds', () => {
     // No mod at all: a prebuild writes what it writes without the plugin, and an application
     // class the plugin would not recognise is never read, so it cannot be refused either.
     assert.equal(prebuild().mod, undefined);
@@ -445,5 +452,63 @@ describe('the config plugin', () => {
       () => prebuild({ android: { layoutAnimations: 'true' } }),
       /android\.layoutAnimations must be true or false/,
     );
+  });
+
+  describe("on Android's main activity", () => {
+    type Manifest = import('expo/config-plugins').AndroidConfig.Manifest.AndroidManifest;
+
+    /** The manifest `expo prebuild` writes, after the plugin's Android manifest mod. */
+    async function manifest(xml = expoAndroidManifest): Promise<Manifest> {
+      type Mod = (config: object) => Promise<{ modResults: Manifest }>;
+      const plugin = require('@ng-native/metro/app.plugin.cjs') as (config: object) => {
+        mods: { android?: { manifest?: Mod } };
+      };
+      const root = fileURLToPath(new URL('.', import.meta.url));
+      const config = plugin({ name: 'app', slug: 'app', _internal: { projectRoot: root } });
+      const mod = config.mods.android?.manifest;
+      assert.ok(mod, 'the plugin changes the Android manifest');
+      const parsed = (await configPlugins.XML.parseXMLAsync(xml)) as Manifest;
+      return (
+        await mod({
+          ...config,
+          modResults: parsed,
+          modRequest: { platform: 'android', modName: 'manifest', projectRoot: root },
+        })
+      ).modResults;
+    }
+
+    const changes = (result: Manifest) =>
+      configPlugins.AndroidConfig.Manifest.getMainActivityOrThrow(result).$[
+        'android:configChanges'
+      ]?.split('|');
+
+    it('handles a font size change itself, so Android does not restart the app for one', async () => {
+      const declared = changes(await manifest());
+      assert.ok(declared?.includes('fontScale'), `configChanges is ${declared?.join('|')}`);
+      // What Expo's template declares stays, dark mode among it.
+      assert.deepEqual(declared, [
+        'keyboard',
+        'keyboardHidden',
+        'orientation',
+        'screenSize',
+        'screenLayout',
+        'uiMode',
+        'smallestScreenSize',
+        'assetsPaths',
+        'fontScale',
+      ]);
+    });
+
+    it('declares it once, however many times the prebuild runs', async () => {
+      const first = await manifest();
+      const again = await manifest(configPlugins.XML.format(first));
+      assert.deepEqual(changes(again), changes(first));
+    });
+
+    it('declares it on an activity that declares no other change', async () => {
+      const bare = expoAndroidManifest.replace(/ android:configChanges="[^"]*"/, '');
+      assert.notEqual(bare, expoAndroidManifest);
+      assert.deepEqual(changes(await manifest(bare)), ['fontScale']);
+    });
   });
 });
