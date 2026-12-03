@@ -18,7 +18,7 @@
  * from code.
  *
  * On Android, Back closes a field open in the header before it leaves the screen, as a native
- * search toolbar does.
+ * search toolbar does: the first press hides the keyboard, and the next closes the field.
  *
  * ponytail: react-native-screens has no scope bar and no search tokens; a scope is a segmented
  * control under the header, and a token is text. Nor has its search bar a font prop on iOS or
@@ -40,7 +40,7 @@ import {
   runInInjectionContext,
   untracked,
 } from '@angular/core';
-import { HardwareBack } from '@ng-native/device';
+import { HardwareBack, Keyboard, SCREEN_IN_FRONT } from '@ng-native/device';
 import { type EngineNode, HostEngine, type NativeSyntheticEvent } from '@ng-native/fabric';
 import { HeaderSearch } from './header-search.ts';
 import { ownHost } from './own-host.ts';
@@ -105,6 +105,10 @@ export class NativeSearchBar {
   private readonly engine = this.node.engine ?? inject(HostEngine);
   /** What the field last said it holds, to tell a query set from code from the field's echo. */
   private fieldText = '';
+  /** Whether `blur()` asked the field to give up its focus, to tell that blur from Back's. */
+  private blurRequested = false;
+  /** What a blur does beyond reporting it: set while a field in the header is open. */
+  private onFieldBlur: (() => void) | null = null;
 
   constructor() {
     ownHost(this.node, NativeSearchBar);
@@ -115,8 +119,14 @@ export class NativeSearchBar {
     const stops = [
       listen('topSearchButtonPress', ({ text }) => this.search.emit(String(text ?? this.query()))),
       listen('topCancelButtonPress', () => this.cancel.emit()),
-      listen('topSearchFocus', () => this.searchFocus.emit()),
-      listen('topSearchBlur', () => this.searchBlur.emit()),
+      listen('topSearchFocus', () => {
+        this.blurRequested = false;
+        this.searchFocus.emit();
+      }),
+      listen('topSearchBlur', () => {
+        this.searchBlur.emit();
+        if (!this.blurRequested) this.onFieldBlur?.();
+      }),
     ];
     const header = inject(HeaderSearch, { optional: true });
     if (header) {
@@ -155,6 +165,7 @@ export class NativeSearchBar {
   }
 
   blur(): void {
+    this.blurRequested = true;
     this.engine.dispatchCommand(this.node, 'blur');
   }
 
@@ -175,12 +186,23 @@ export class NativeSearchBar {
    * native one, as it does in Expo Go, and the stack's handler would pop the screen. Subscribed when the field opens, so it is
    * the newest handler and outranks an outlet's inside the page; in the screen's injection context,
    * so a screen pushed over this one gets the press.
+   *
+   * A focused field takes a press itself and only gives up its focus, so React Native never hears
+   * of it. On Android 16 and later that is the press after the one that hid the keyboard: a blur
+   * the page did not ask for, with the keyboard already down, is that press, and closes the field.
+   * A blur while the keyboard is up is the press that hides it, which leaves the field open.
    */
   private closeOnBack(): { start(): void; stop(): void } {
     const injector = inject(Injector);
+    const keyboard = inject(Keyboard);
+    const inFront = inject(SCREEN_IN_FRONT);
     let stop: (() => void) | null = null;
+    const onBlur = () => {
+      if (!keyboard.visible() && inFront()) this.cancelSearch();
+    };
     return {
       start: () => {
+        this.onFieldBlur = onBlur;
         stop ??= runInInjectionContext(injector, () =>
           inject(HardwareBack).handle(() => {
             this.cancelSearch();
@@ -189,6 +211,7 @@ export class NativeSearchBar {
         );
       },
       stop: () => {
+        this.onFieldBlur = null;
         stop?.();
         stop = null;
       },

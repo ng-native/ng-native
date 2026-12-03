@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, before, describe, it } from 'node:test';
 import { type Type, type WritableSignal, signal } from '@angular/core';
-import { HardwareBack, SCREEN_IN_FRONT } from '@ng-native/device';
+import { HardwareBack, Keyboard, type KeyboardMetrics, SCREEN_IN_FRONT } from '@ng-native/device';
 import { cleanup, fireEvent, render, screen, userEvent } from '@ng-native/testing';
 import { registerScreenComponents } from '../router/src/screens.ts';
 import { compileFixture } from './compile.ts';
@@ -188,6 +188,8 @@ describe('Back with the header search open', () => {
   let handlers: (() => boolean)[];
   /** How many presses the stack under the page, subscribed before it, took. */
   let popped: number;
+  /** Moves the software keyboard, as React Native reports it. */
+  let moveKeyboard: (metrics: KeyboardMetrics) => void;
 
   before(async () => {
     registerScreenComponents();
@@ -202,6 +204,7 @@ describe('Back with the header search open', () => {
 
   const renderHeader = (inFront = signal(true)) => {
     popped = 0;
+    moveKeyboard = () => {};
     handlers = [
       () => {
         popped += 1;
@@ -220,8 +223,25 @@ describe('Back with the header search open', () => {
           },
         },
         { provide: SCREEN_IN_FRONT, useValue: inFront },
+        {
+          provide: Keyboard.SOURCE,
+          useValue: {
+            subscribe: (listener: (metrics: KeyboardMetrics) => void) => {
+              moveKeyboard = listener;
+              return () => {};
+            },
+            dismiss: () => {},
+          },
+        },
       ],
     });
+  };
+
+  /** Open the field and type in it, so it holds the keyboard. */
+  const openAndType = async (bar: Parameters<typeof fireEvent>[0]) => {
+    await fireEvent(bar, 'open', {});
+    await fireEvent(bar, 'searchFocus', {});
+    moveKeyboard({ height: 300, screenY: 500 });
   };
 
   const cancels = (fabric: { commands: { name: string }[] }) =>
@@ -290,5 +310,82 @@ describe('Back with the header search open', () => {
     pressBack();
     assert.equal(popped, 1);
     assert.equal(cancels(fabric), 0);
+  });
+
+  // On Android 16 and later the keyboard takes the first Back itself and the field keeps its focus.
+  // The field's own native Back handling takes the second and only drops the focus, so React
+  // Native never hears of it: the blur is the one sign of that press (#2080).
+  describe('a press the field takes itself', () => {
+    it('closes the field on the blur Back makes once the keyboard has gone', async () => {
+      const { fabric } = await renderHeader();
+      const bar = fabric.find('RNSSearchBar')!;
+      await openAndType(bar);
+
+      moveKeyboard({ height: 0 });
+      await fireEvent(bar, 'searchBlur', {});
+      assert.equal(cancels(fabric), 1, 'the second press closed the search');
+
+      await fireEvent(bar, 'close', {});
+      pressBack();
+      assert.equal(popped, 1, 'the third press left the screen');
+      assert.equal(cancels(fabric), 1);
+    });
+
+    it('only hides the keyboard on a press that blurs the field while it is up', async () => {
+      const { fabric } = await renderHeader();
+      const bar = fabric.find('RNSSearchBar')!;
+      await openAndType(bar);
+
+      await fireEvent(bar, 'searchBlur', {});
+      moveKeyboard({ height: 0 });
+      assert.equal(cancels(fabric), 0);
+    });
+
+    it('keeps the field open when the page blurs it', async () => {
+      const { fabric, instance } = await renderHeader();
+      const bar = fabric.find('RNSSearchBar')!;
+      await openAndType(bar);
+      moveKeyboard({ height: 0 });
+
+      (instance as { bar(): { blur(): void } }).bar().blur();
+      await fireEvent(bar, 'searchBlur', {});
+      assert.equal(cancels(fabric), 0);
+    });
+
+    it('closes on a Back blur after the page blurred a field that had no focus', async () => {
+      const { fabric, instance } = await renderHeader();
+      const bar = fabric.find('RNSSearchBar')!;
+      await fireEvent(bar, 'open', {});
+      (instance as { bar(): { blur(): void } }).bar().blur();
+      await fireEvent(bar, 'searchFocus', {});
+      moveKeyboard({ height: 300, screenY: 500 });
+
+      moveKeyboard({ height: 0 });
+      await fireEvent(bar, 'searchBlur', {});
+      assert.equal(cancels(fabric), 1);
+    });
+
+    it('does not close a field that has already closed', async () => {
+      const { fabric } = await renderHeader();
+      const bar = fabric.find('RNSSearchBar')!;
+      await openAndType(bar);
+      moveKeyboard({ height: 0 });
+
+      await fireEvent(bar, 'close', {});
+      await fireEvent(bar, 'searchBlur', {});
+      assert.equal(cancels(fabric), 0);
+    });
+
+    it('leaves the field open when a screen pushed over it takes its focus', async () => {
+      const inFront = signal(true);
+      const { fabric } = await renderHeader(inFront);
+      const bar = fabric.find('RNSSearchBar')!;
+      await openAndType(bar);
+      moveKeyboard({ height: 0 });
+
+      inFront.set(false);
+      await fireEvent(bar, 'searchBlur', {});
+      assert.equal(cancels(fabric), 0);
+    });
   });
 });
