@@ -4456,7 +4456,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-
   '@nx/devkit@23.3.3':
     resolution: {integrity: sha512-NPGy22xMlQCyypy6SBB79rfzVfQM0OKIxOGCUEydPX6tZ24kSs4XdVFZiIOxc740bxWMzHJjRp+maLwHcLZKPQ==}
     peerDependencies:
@@ -8545,7 +8544,6 @@ packages:
     resolution: {integrity: sha512-hpd+HLON7HdZXqYchMM/+LaTTbdK0AU3NngIJ4KVyWbY9bfQqdL9cD+4yf6dUoU2Ap4VsU0JkQi6FxAI1B2mXQ==}
     engines: {node: '>= 18'}
 
-
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
@@ -11456,7 +11454,6 @@ snapshots:
 
   '@noxcturnal/noxcturnal-win32-x64-msvc@0.1.8':
     optional: true
-
 
   '@nx/devkit@23.3.3(nx@23.3.3(typescript@6.0.3))':
     dependencies:
@@ -15735,7 +15732,6 @@ snapshots:
   slugify@1.6.9: {}
 
   smol-toml@1.9.0: {}
-
 
   source-map-js@1.3.0: {}
 
