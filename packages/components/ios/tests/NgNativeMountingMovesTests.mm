@@ -1,7 +1,8 @@
-// Unit tests for NgNativePlanMoves and NgNativeMountedChildren: the moves a mounting transaction
-// makes within a parent, mounted as only the moves needed. Each test mounts a transaction's steps
-// as they come and as planned on a model of the children, and checks the two end alike and how
-// many removals and insertions the plan mounts.
+// Unit tests for NgNativePlanMoves, NgNativeApplyPlannedMoves and NgNativeMountedChildren: the
+// moves a mounting transaction makes within a parent, mounted as only the moves needed. Each test
+// mounts a transaction's steps as they come and as planned (through NgNativeApplyPlannedMoves, on
+// stand-in mutations) on a model of the children, and checks the two end alike and how many
+// removals and insertions the plan mounts.
 #import <XCTest/XCTest.h>
 
 #include <algorithm>
@@ -9,8 +10,10 @@
 #include <numeric>
 #include <random>
 #include <set>
+#include <tuple>
 #include <vector>
 
+#include "../NgNativeMountingHooksVersion.h"
 #include "../NgNativeMountingMoves.h"
 
 using Step = NgNativeMountStep;
@@ -157,33 +160,74 @@ static Mounted mountAsSent(const Children &children, const std::vector<Step> &st
   return mounted;
 }
 
+// A mutation for NgNativeApplyPlannedMoves: its step, the version of the view's props it carries
+// (a removal the old view's, an insertion and an update the new view's, an update also the old),
+// and the transaction's step it came from.
+struct FakeMutation {
+  Step step;
+  int oldVersion = 0;
+  int newVersion = 0;
+  std::size_t source = SIZE_MAX;
+  // An update made for a child kept in place: the removal it stands for too.
+  std::size_t removal = SIZE_MAX;
+};
+
+struct FakeOps {
+  using Mutation = FakeMutation;
+  static Step stepOf(const FakeMutation &mutation)
+  {
+    return mutation.step;
+  }
+  static void setIndex(FakeMutation &mutation, int index)
+  {
+    mutation.step.index = index;
+  }
+  static bool sameView(const FakeMutation &removal, const FakeMutation &insertion)
+  {
+    return removal.step.child == insertion.step.child && removal.oldVersion == insertion.newVersion;
+  }
+  static FakeMutation update(const FakeMutation &removal, const FakeMutation &insertion)
+  {
+    return {{Step::Update, insertion.step.parent, insertion.step.child, -1},
+            removal.oldVersion,
+            insertion.newVersion,
+            insertion.source,
+            removal.source};
+  }
+  static FakeMutation remove(int parent, const FakeMutation &update, int index)
+  {
+    return {{Step::Remove, parent, update.step.child, index}, update.newVersion, 0, update.source};
+  }
+  static FakeMutation insert(int parent, const FakeMutation &update, int index)
+  {
+    return {{Step::Insert, parent, update.step.child, index}, 0, update.newVersion, update.source};
+  }
+};
+
+// The transaction's steps as mutations: an insertion and an update carry a view newer than a
+// removal's, so a child kept in place gets an update.
+static std::vector<FakeMutation> mutationsOf(const std::vector<Step> &steps)
+{
+  std::vector<FakeMutation> mutations;
+  for (std::size_t i = 0; i < steps.size(); i++) {
+    bool newer = steps[i].kind == Step::Insert || steps[i].kind == Step::Update;
+    mutations.push_back({steps[i], 0, newer ? 1 : 0, i});
+  }
+  return mutations;
+}
+
 static Mounted mountAsPlanned(const Children &children, const std::vector<Step> &steps)
 {
-  auto plan = NgNativePlanMoves(steps, mountedFrom(children));
-  if (plan.empty()) {
-    return mountAsSent(children, steps);
-  }
+  auto mutations = mutationsOf(steps);
+  NgNativeApplyPlannedMoves<FakeOps>(mutations, mountedFrom(children));
   Mounted mounted{children};
-  for (std::size_t at = 0; at < plan.size(); at++) {
-    const auto &planned = plan[at];
-    Step step = steps[planned.source];
-    switch (planned.kind) {
-      case Planned::Kept:
-        mounted.kept++;
-        mounted.ranAt[planned.source] = at;
-        mounted.ranAt[planned.removal] = at;
-        continue;
-      case Planned::RemoveUpdated:
-        step = removal(planned.parent, step.child, planned.index);
-        break;
-      case Planned::InsertUpdated:
-        step = insertion(planned.parent, step.child, planned.index);
-        break;
-      case Planned::Step:
-        step.index = planned.index;
-        break;
+  for (std::size_t at = 0; at < mutations.size(); at++) {
+    const auto &mutation = mutations[at];
+    if (mutation.removal != SIZE_MAX) {
+      mounted.kept++;
+      mounted.ranAt[mutation.removal] = at;
     }
-    mountStep(mounted, step, planned.source, at);
+    mountStep(mounted, mutation.step, mutation.source, at);
   }
   return mounted;
 }
@@ -393,6 +437,101 @@ static std::vector<int> range(int from, int to)
   XCTAssertEqual(mounted.parentsKnown(), 0u);
 }
 
+- (void)testUpdatesAChildKeptInPlaceFromTheViewRemovedToTheViewInserted
+{
+  // 1 and 2 swap; one of them stays where it is, and its removal and insertion become an update.
+  std::vector<Step> steps{removal(1, 2, 2), removal(1, 1, 1), insertion(1, 2, 1), insertion(1, 1, 2)};
+  auto mutations = mutationsOf(steps);
+  mutations[0].oldVersion = 3;
+  mutations[1].oldVersion = 3;
+  mutations[2].newVersion = 4;
+  mutations[3].newVersion = 4;
+  NgNativeApplyPlannedMoves<FakeOps>(mutations, mountedFrom({{1, range(0, 4)}}));
+  int updates = 0, removes = 0, inserts = 0;
+  for (const auto &mutation : mutations) {
+    if (mutation.step.kind == Step::Update) {
+      updates++;
+      XCTAssertEqual(mutation.step.parent, 1);
+      XCTAssertEqual(mutation.oldVersion, 3);
+      XCTAssertEqual(mutation.newVersion, 4);
+      XCTAssertEqual(steps[mutation.removal].child, mutation.step.child);
+      XCTAssertEqual(steps[mutation.source].child, mutation.step.child);
+      XCTAssertEqual(steps[mutation.source].kind, Step::Insert);
+    }
+    removes += mutation.step.kind == Step::Remove;
+    inserts += mutation.step.kind == Step::Insert;
+  }
+  XCTAssertEqual(updates, 1);
+  XCTAssertEqual(removes, 1);
+  XCTAssertEqual(inserts, 1);
+}
+
+- (void)testAddsNoUpdateForAChildKeptInPlaceAsItWas
+{
+  // The view inserted is the one removed, as React Native's differ sends it: nothing to update.
+  std::vector<Step> steps{removal(1, 2, 2), removal(1, 1, 1), insertion(1, 2, 1), insertion(1, 1, 2)};
+  auto mutations = mutationsOf(steps);
+  for (auto &mutation : mutations) {
+    mutation.oldVersion = 5;
+    mutation.newVersion = 5;
+  }
+  NgNativeApplyPlannedMoves<FakeOps>(mutations, mountedFrom({{1, range(0, 4)}}));
+  XCTAssertEqual(mutations.size(), 2u);
+  for (const auto &mutation : mutations) {
+    XCTAssertNotEqual(mutation.step.kind, Step::Update);
+  }
+}
+
+- (void)testMountsTheRemovalsAndInsertionsAtThePlannedIndexes
+{
+  // 0 and 4 trade ends, each removal at its index as mounted after the one before; the plan
+  // removes 4 first, at its old index.
+  std::vector<Step> steps{removal(1, 0, 0), removal(1, 4, 3), insertion(1, 4, 0), insertion(1, 0, 4)};
+  auto mutations = mutationsOf(steps);
+  NgNativeApplyPlannedMoves<FakeOps>(mutations, mountedFrom({{1, range(0, 5)}}));
+  std::vector<std::tuple<Step::Kind, int, int>> moves;
+  for (const auto &mutation : mutations) {
+    moves.push_back({mutation.step.kind, mutation.step.child, mutation.step.index});
+  }
+  XCTAssertTrue((moves == std::vector<std::tuple<Step::Kind, int, int>>{
+                             {Step::Remove, 4, 4}, {Step::Remove, 0, 0}, {Step::Insert, 4, 0}, {Step::Insert, 0, 4}}));
+}
+
+- (void)testMountsAParentsRemovalsWhereItsFirstWas
+{
+  // 4 is removed for good and deleted between the removals of 2 and 1, which swap.
+  std::vector<Step> steps{
+      removal(1, 4, 4), destroy(4), removal(1, 2, 2), removal(1, 1, 1),
+      insertion(1, 2, 1), insertion(1, 1, 2),
+  };
+  XCTAssertFalse(NgNativePlanMoves(steps, mountedFrom({{1, range(0, 6)}})).empty());
+  Mounted mounted = [self mount:steps on:{{1, range(0, 6)}}];
+  XCTAssertTrue((mounted.children[1] == std::vector<int>{0, 2, 1, 3, 5}));
+  // The delete of 4 still runs after its removal.
+  XCTAssertLessThan(mounted.ranAt[0], mounted.ranAt[1]);
+}
+
+- (void)testPlansAChildMovedToTheEnd
+{
+  std::vector<Step> steps{removal(1, 3, 3), removal(1, 0, 0), insertion(1, 3, 0), insertion(1, 0, 5)};
+  XCTAssertFalse(NgNativePlanMoves(steps, mountedFrom({{1, range(0, 6)}})).empty());
+  Mounted mounted = [self mount:steps on:{{1, range(0, 6)}}];
+  XCTAssertTrue((mounted.children[1] == std::vector<int>{3, 1, 2, 4, 5, 0}));
+}
+
+- (void)testLeavesAParentAloneWhereAChildIsInsertedTwice
+{
+  std::vector<Step> steps{removal(1, 2, 2), insertion(1, 2, 0), insertion(1, 2, 3)};
+  XCTAssertTrue(NgNativePlanMoves(steps, mountedFrom({{1, range(0, 5)}})).empty());
+}
+
+- (void)testLeavesAParentAloneWhereAChildIsInsertedWhileThere
+{
+  // 1 moves, and 4 is inserted while it is still a child.
+  std::vector<Step> steps{removal(1, 1, 1), insertion(1, 1, 3), insertion(1, 4, 0)};
+  XCTAssertTrue(NgNativePlanMoves(steps, mountedFrom({{1, range(0, 5)}})).empty());
+}
+
 - (void)testMountsRandomTransactionsAsTheyWouldBe
 {
   std::mt19937 random(2072);
@@ -474,6 +613,30 @@ static std::vector<int> range(int from, int to)
   }
   // Enough of them planned to mean something.
   XCTAssertGreaterThan(planned, 200);
+}
+
+@end
+
+@interface NgNativeMountingHooksVersionTests : XCTestCase
+@end
+
+@implementation NgNativeMountingHooksVersionTests
+
+- (void)testFitsOnlyTheReactNativeReleasesChecked
+{
+  XCTAssertTrue(NgNativeMountingHooksFit(@{@"major" : @0, @"minor" : @88, @"patch" : @0, @"prerelease" : [NSNull null]}));
+  XCTAssertTrue(NgNativeMountingHooksFit(@{@"major" : @0, @"minor" : @88, @"patch" : @3, @"prerelease" : @"rc.1"}));
+  XCTAssertFalse(NgNativeMountingHooksFit(@{@"major" : @0, @"minor" : @87, @"patch" : @0}));
+  XCTAssertFalse(NgNativeMountingHooksFit(@{@"major" : @0, @"minor" : @89, @"patch" : @0}));
+  XCTAssertFalse(NgNativeMountingHooksFit(@{@"major" : @1, @"minor" : @88, @"patch" : @0}));
+}
+
+- (void)testFitsNoVersionItCannotRead
+{
+  XCTAssertFalse(NgNativeMountingHooksFit(nil));
+  XCTAssertFalse(NgNativeMountingHooksFit(@{}));
+  XCTAssertFalse(NgNativeMountingHooksFit(@{@"major" : @0}));
+  XCTAssertFalse(NgNativeMountingHooksFit(@{@"major" : @"0", @"minor" : @"88"}));
 }
 
 @end

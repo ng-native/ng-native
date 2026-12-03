@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct NgNativeMountStep {
@@ -72,3 +73,68 @@ class NgNativeMountedChildren {
 std::vector<NgNativePlannedStep> NgNativePlanMoves(
     const std::vector<NgNativeMountStep> &steps,
     const NgNativeMountedChildren &mounted);
+
+// Replaces a transaction's removals and insertions with the plan's, given the children mounted
+// before it. Generic over the mutation type, so React Native's glue and the tests run the same
+// code: `Ops` names the type as `Mutation` and provides, as static functions,
+// - `NgNativeMountStep stepOf(const Mutation &)`;
+// - `void setIndex(Mutation &, int index)`;
+// - `bool sameView(const Mutation &removal, const Mutation &insertion)`: whether the view the
+//   removal removes is the one the insertion inserts, props and all;
+// - `Mutation update(const Mutation &removal, const Mutation &insertion)`: an update from the
+//   former to the latter, in the insertion's parent;
+// - `Mutation remove(int parent, const Mutation &update, int index)` and
+//   `Mutation insert(int parent, const Mutation &update, int index)`: the view of an update
+//   removed from or inserted into `parent` at `index`.
+template <typename Ops>
+void NgNativeApplyPlannedMoves(std::vector<typename Ops::Mutation> &mutations, const NgNativeMountedChildren &mounted)
+{
+  bool removes = false;
+  bool inserts = false;
+  for (const auto &mutation : mutations) {
+    auto kind = Ops::stepOf(mutation).kind;
+    removes = removes || kind == NgNativeMountStep::Remove;
+    inserts = inserts || kind == NgNativeMountStep::Insert;
+  }
+  if (!removes || !inserts || mounted.parentsKnown() == 0) {
+    return;
+  }
+  std::vector<NgNativeMountStep> steps;
+  steps.reserve(mutations.size());
+  for (const auto &mutation : mutations) {
+    steps.push_back(Ops::stepOf(mutation));
+  }
+  auto plan = NgNativePlanMoves(steps, mounted);
+  if (plan.empty()) {
+    return;
+  }
+  std::vector<typename Ops::Mutation> planned;
+  planned.reserve(plan.size());
+  for (const auto &step : plan) {
+    const auto &mutation = mutations[step.source];
+    switch (step.kind) {
+      case NgNativePlannedStep::Step:
+        planned.push_back(mutation);
+        Ops::setIndex(planned.back(), step.index);
+        break;
+      case NgNativePlannedStep::Kept: {
+        // The view stays mounted; what its Insert would have applied comes as an update where it
+        // is not already there. React Native's differ removes it as it inserts it, with an update
+        // before both, so this adds nothing then.
+        const auto &removal = mutations[step.removal];
+        if (!Ops::sameView(removal, mutation)) {
+          planned.push_back(Ops::update(removal, mutation));
+        }
+        break;
+      }
+      case NgNativePlannedStep::RemoveUpdated:
+        planned.push_back(Ops::remove(step.parent, mutation, step.index));
+        break;
+      case NgNativePlannedStep::InsertUpdated:
+        // An Insert applies every prop of the view it carries, as of the update.
+        planned.push_back(Ops::insert(step.parent, mutation, step.index));
+        break;
+    }
+  }
+  mutations = std::move(planned);
+}

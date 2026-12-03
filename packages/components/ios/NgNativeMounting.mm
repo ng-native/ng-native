@@ -2,12 +2,17 @@
  How React Native's iOS mounting layer mounts a list's changes, made cheaper (`NgNativeMounting`).
 
  Asked for once by `@ng-native/platform` when it mounts an app, on iOS; it has no methods. Its
- creation, which hands it the JavaScript runtime, installs three things:
+ creation, which hands it the JavaScript runtime, installs three things, the last two only on the
+ React Native releases they were checked against (NgNativeMountingHooksVersion.h):
 
  - Moves within a parent mounted as only the moves needed (NgNativeMountingMoves.h): an override
    of each surface's mounting transactions, the hook React Native's LayoutAnimation and Animated
-   use. It is added once a surface starts, after LayoutAnimation's, so it plans what that leaves,
-   and keeps the children of the views created from then on as it mounts them, to plan from.
+   use. A coordinator passes each transaction through its overrides in the order they were added.
+   The planner is added as a surface starts, which `RCTFabricSurface` does before it adds
+   LayoutAnimation's, so it plans the differ's steps and LayoutAnimation animates the plan; a
+   surface already running gets it after LayoutAnimation's. Either order mounts correctly: the
+   planner keeps the children of the views created from then on only from the steps it passes
+   on, so it plans from the same stream it is given, whatever comes before or after it.
  - A paragraph that only moved keeps what it drew. React Native's iOS paragraph draws its text
    again on any change of its layout, and when a row of a list moves, the texts in it move too:
    a view that forms no stacking context passes its children up to its parent, so they are
@@ -23,17 +28,20 @@
    build keeps the assertions, which check what the plan above mounts.
  */
 #import <React/RCTBridgeModule.h>
+#import <React/RCTVersion.h>
 #import <React/RCTViewComponentView.h>
 #import <ReactCommon/RCTTurboModule.h>
 #import <ReactCommon/RCTTurboModuleWithJSIBindings.h>
 #import <objc/runtime.h>
 
 #include <mutex>
+#include <set>
 
 #include <react/renderer/mounting/MountingOverrideDelegate.h>
 #include <react/renderer/uimanager/UIManager.h>
 #include <react/renderer/uimanager/UIManagerBinding.h>
 
+#import "NgNativeMountingHooksVersion.h"
 #import "NgNativeMountingMoves.h"
 #import "NgNativeResponderHooks.h"
 
@@ -55,74 +63,45 @@ using namespace facebook::react;
 
 namespace {
 
-NgNativeMountStep stepOf(const ShadowViewMutation &mutation)
-{
-  switch (mutation.type) {
-    case ShadowViewMutation::Create:
-      return {NgNativeMountStep::Create, 0, mutation.newChildShadowView.tag, -1};
-    case ShadowViewMutation::Delete:
-      return {NgNativeMountStep::Delete, 0, mutation.oldChildShadowView.tag, -1};
-    case ShadowViewMutation::Insert:
-      return {NgNativeMountStep::Insert, mutation.parentTag, mutation.newChildShadowView.tag, mutation.index};
-    case ShadowViewMutation::Remove:
-      return {NgNativeMountStep::Remove, mutation.parentTag, mutation.oldChildShadowView.tag, mutation.index};
-    default:
-      return {NgNativeMountStep::Update, mutation.parentTag, mutation.newChildShadowView.tag, -1};
-  }
-}
-
-// Replaces a transaction's removals and insertions with the plan's, given the children mounted
-// before it.
-void planMoves(ShadowViewMutationList &mutations, const NgNativeMountedChildren &mounted)
-{
-  bool removes = false;
-  bool inserts = false;
-  for (const auto &mutation : mutations) {
-    removes = removes || mutation.type == ShadowViewMutation::Remove;
-    inserts = inserts || mutation.type == ShadowViewMutation::Insert;
-  }
-  if (!removes || !inserts || mounted.parentsKnown() == 0) {
-    return;
-  }
-  std::vector<NgNativeMountStep> steps;
-  steps.reserve(mutations.size());
-  for (const auto &mutation : mutations) {
-    steps.push_back(stepOf(mutation));
-  }
-  auto plan = NgNativePlanMoves(steps, mounted);
-  if (plan.empty()) {
-    return;
-  }
-  ShadowViewMutationList planned;
-  planned.reserve(plan.size());
-  for (const auto &step : plan) {
-    const auto &mutation = mutations[step.source];
-    switch (step.kind) {
-      case NgNativePlannedStep::Step:
-        planned.push_back(mutation);
-        planned.back().index = step.index;
-        break;
-      case NgNativePlannedStep::Kept: {
-        // The view stays mounted; what its Insert would have applied comes as an update where it
-        // is not already there. React Native's differ removes it as it inserts it, with an update
-        // before both, so this adds nothing then.
-        const auto &removed = mutations[step.removal].oldChildShadowView;
-        if (!(removed == mutation.newChildShadowView)) {
-          planned.push_back(ShadowViewMutation::UpdateMutation(removed, mutation.newChildShadowView, mutation.parentTag));
-        }
-        break;
-      }
-      case NgNativePlannedStep::RemoveUpdated:
-        planned.push_back(ShadowViewMutation::RemoveMutation(step.parent, mutation.newChildShadowView, step.index));
-        break;
-      case NgNativePlannedStep::InsertUpdated:
-        // An Insert applies every prop of the view it carries, as of the update.
-        planned.push_back(ShadowViewMutation::InsertMutation(step.parent, mutation.newChildShadowView, step.index));
-        break;
+// React Native's mutations, for NgNativeApplyPlannedMoves.
+struct MutationOps {
+  using Mutation = ShadowViewMutation;
+  static NgNativeMountStep stepOf(const ShadowViewMutation &mutation)
+  {
+    switch (mutation.type) {
+      case ShadowViewMutation::Create:
+        return {NgNativeMountStep::Create, 0, mutation.newChildShadowView.tag, -1};
+      case ShadowViewMutation::Delete:
+        return {NgNativeMountStep::Delete, 0, mutation.oldChildShadowView.tag, -1};
+      case ShadowViewMutation::Insert:
+        return {NgNativeMountStep::Insert, mutation.parentTag, mutation.newChildShadowView.tag, mutation.index};
+      case ShadowViewMutation::Remove:
+        return {NgNativeMountStep::Remove, mutation.parentTag, mutation.oldChildShadowView.tag, mutation.index};
+      default:
+        return {NgNativeMountStep::Update, mutation.parentTag, mutation.newChildShadowView.tag, -1};
     }
   }
-  mutations = std::move(planned);
-}
+  static void setIndex(ShadowViewMutation &mutation, int index)
+  {
+    mutation.index = index;
+  }
+  static bool sameView(const ShadowViewMutation &removal, const ShadowViewMutation &insertion)
+  {
+    return removal.oldChildShadowView == insertion.newChildShadowView;
+  }
+  static ShadowViewMutation update(const ShadowViewMutation &removal, const ShadowViewMutation &insertion)
+  {
+    return ShadowViewMutation::UpdateMutation(removal.oldChildShadowView, insertion.newChildShadowView, insertion.parentTag);
+  }
+  static ShadowViewMutation remove(int parent, const ShadowViewMutation &update, int index)
+  {
+    return ShadowViewMutation::RemoveMutation(parent, update.newChildShadowView, index);
+  }
+  static ShadowViewMutation insert(int parent, const ShadowViewMutation &update, int index)
+  {
+    return ShadowViewMutation::InsertMutation(parent, update.newChildShadowView, index);
+  }
+};
 
 class MovePlanner final : public MountingOverrideDelegate {
  public:
@@ -143,10 +122,10 @@ class MovePlanner final : public MountingOverrideDelegate {
       return std::nullopt;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    planMoves(mutations, mounted_);
+    NgNativeApplyPlannedMoves<MutationOps>(mutations, mounted_);
     // What is mounted now, for the next plan: the steps as planned.
     for (const auto &mutation : mutations) {
-      mounted_.mount(stepOf(mutation));
+      mounted_.mount(MutationOps::stepOf(mutation));
     }
     return MountingTransaction{surfaceId, number, std::move(mutations), telemetry};
   }
@@ -164,6 +143,34 @@ class PlannerHolder final : public jsi::HostObject {
   std::shared_ptr<MovePlanner> planner = std::make_shared<MovePlanner>();
 };
 
+// Gives each surface's coordinator the planner once. A coordinator keeps every delegate it is
+// given, in a list, and passes each transaction through each in turn, so a second set would plan
+// the planned steps and mount them twice in what the planner knows.
+class PlannerAttacher final {
+ public:
+  explicit PlannerAttacher(std::weak_ptr<const MountingOverrideDelegate> planner) : planner_(std::move(planner)) {}
+
+  void attach(const ShadowTree &shadowTree)
+  {
+    auto coordinator = shadowTree.getMountingCoordinator();
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      // The coordinators of stopped surfaces: their weak pointers keep the control block, so a
+      // new coordinator never compares equal to one, but they need not stay.
+      std::erase_if(attached_, [](const auto &weak) { return weak.expired(); });
+      if (!attached_.insert(coordinator).second) {
+        return;
+      }
+    }
+    coordinator->setMountingOverrideDelegate(planner_);
+  }
+
+ private:
+  std::weak_ptr<const MountingOverrideDelegate> planner_;
+  std::mutex mutex_;
+  std::set<std::weak_ptr<const MountingCoordinator>, std::owner_less<std::weak_ptr<const MountingCoordinator>>> attached_;
+};
+
 void installMovePlanner(jsi::Runtime &runtime)
 {
   // Once per runtime: a reload makes a new runtime, with a new UIManager, surfaces and tags.
@@ -176,16 +183,18 @@ void installMovePlanner(jsi::Runtime &runtime)
     return;
   }
   auto holder = std::make_shared<PlannerHolder>();
-  std::weak_ptr<const MountingOverrideDelegate> planner = holder->planner;
+  auto attacher = std::make_shared<PlannerAttacher>(holder->planner);
   runtime.global().setProperty(runtime, key, jsi::Object::createFromHostObject(runtime, holder));
   auto &uiManager = binding->getUIManager();
-  // Surfaces started from now on, then those already running. Only the views created from now
-  // on are known to it, so a running surface's moves among older views mount as sent.
-  uiManager.addOnSurfaceStartCallback(
-      [planner](const ShadowTree &shadowTree) { shadowTree.getMountingCoordinator()->setMountingOverrideDelegate(planner); });
-  uiManager.getShadowTreeRegistry().enumerate([planner](const ShadowTree &shadowTree, bool &) {
-    shadowTree.getMountingCoordinator()->setMountingOverrideDelegate(planner);
-  });
+  // Surfaces started from now on, then those already running. A surface can start on another
+  // thread between the two, and be met by both: React Native adds it to the registry before it
+  // runs the start callbacks. The attacher gives it the planner once all the same; the other
+  // order would miss a surface added to the registry after the enumeration and before the
+  // callback. Only the views created from now on are known to the planner, so a running
+  // surface's moves among older views mount as sent.
+  uiManager.addOnSurfaceStartCallback([attacher](const ShadowTree &shadowTree) { attacher->attach(shadowTree); });
+  uiManager.getShadowTreeRegistry().enumerate(
+      [attacher](const ShadowTree &shadowTree, bool &) { attacher->attach(shadowTree); });
 }
 
 void installUnmountHook()
@@ -276,6 +285,11 @@ RCT_EXPORT_MODULE()
                           callInvoker:(const std::shared_ptr<CallInvoker> &)callInvoker
 {
   installMovePlanner(runtime);
+  // The hooks replace React Native's methods and read its instance variables: only on a release
+  // they were checked against. The planner uses only React Native's C++ mounting API.
+  if (!NgNativeMountingHooksFit(RCTGetReactNativeVersion())) {
+    return;
+  }
   // The hooks change UIKit classes, which only the main thread touches.
   dispatch_async(dispatch_get_main_queue(), ^{
     installUnmountHook();
