@@ -829,6 +829,46 @@ describe('the device pool', () => {
     }
   });
 
+  it('launches an app that exits before it connects once more, and runs on the next', async () => {
+    const { launch, launches } = fakeLauncher();
+    const run = await setup({ launch });
+    try {
+      const starting = run.worker().worker.start();
+      await wait(20);
+      launches[0]!.exit('signal SIGBUS');
+      await wait(20);
+      assert.equal(launches.length, 2, 'launched again');
+      assert.equal(launches[0]!.stopped, true);
+      void run
+        .app('one')
+        .poll()
+        .catch(() => {});
+      await starting;
+    } finally {
+      await run.done();
+    }
+  });
+
+  it('launches an app again when it exits after a launch that did not connect in time', async () => {
+    const { launch, launches } = fakeLauncher();
+    const run = await setup({ launch, connectTimeout: 600 });
+    try {
+      const starting = run.worker().worker.start();
+      await wait(260);
+      assert.equal(launches.length, 2, 'launched again after the first did not connect');
+      launches[1]!.exit('status 1');
+      await wait(40);
+      assert.equal(launches.length, 3, 'launched again after the second exited');
+      void run
+        .app('one')
+        .poll()
+        .catch(() => {});
+      await starting;
+    } finally {
+      await run.done();
+    }
+  });
+
   it('lets go of its claim when the app it launched exits before it connects', async () => {
     const { launch, launches } = fakeLauncher();
     const run = await setup({ launch });
@@ -836,6 +876,8 @@ describe('the device pool', () => {
       const first = run.worker().worker.start();
       await wait(20);
       launches[0]!.exit('status 1');
+      await wait(20);
+      launches[1]!.exit('status 1');
       await assert.rejects(first, /exited before it connected/);
       void run
         .app('one')
@@ -843,7 +885,7 @@ describe('the device pool', () => {
         .catch(() => {});
       await wait(50);
       await run.worker().worker.start();
-      assert.equal(launches.length, 1, 'the next worker found the app free, and launched none');
+      assert.equal(launches.length, 2, 'the next worker found the app free, and launched none');
     } finally {
       await run.done();
     }
@@ -1115,6 +1157,8 @@ describe('the device pool', () => {
       const starting = run.worker().worker.start();
       await wait(20);
       launches[0]!.exit('status 1');
+      await wait(20);
+      launches[1]!.exit('status 1');
       await assert.rejects(
         starting,
         /exited before it connected \(status 1\)\.\n\nThe app's last output:\nUnhandled JS Exception/,
