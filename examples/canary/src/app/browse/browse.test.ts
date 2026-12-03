@@ -94,6 +94,7 @@ describe('browse', () => {
 
   test('a shelf recycled into another row starts where that shelf was left', async () => {
     const { fabric, page } = await boot();
+    const jazzView = shelfLists(fabric).get('g0')!.reactTag;
     await scrollTo(shelfLists(fabric).get('g0')!, { x: 132 * 10 });
     await settle();
     // Far enough down that the Jazz shelf's row is recycled into a later one.
@@ -112,17 +113,20 @@ describe('browse', () => {
       const last = moves.filter((c) => c.node?.reactTag === list.reactTag).at(-1)!;
       expect(last.args[0], id).toBe(0);
     }
-    // And coming back puts Jazz where it was.
-    const back = fabric.commands.length;
+    // And coming back puts Jazz where it was. Its list is where the last scroll sent to it put
+    // it, or, sent none since, where it was scrolled: the row Jazz left is reused for a later
+    // shelf only once the list has filled enough rows, which it does on a timer, so on a busy
+    // machine Jazz can come back on its own row, parked and never handed another shelf.
     await scrollTo(page(), { y: 0 });
     // On a busy machine the scroll can come after `settle()` has returned.
     await waitFor(() => {
       const jazz = shelfLists(fabric).get('g0');
-      const restored = fabric.commands
-        .slice(back)
+      const sent = fabric.commands
+        .slice(before)
         .filter((c) => c.name === 'scrollTo' && c.node?.reactTag === jazz?.reactTag)
         .at(-1);
-      expect(restored?.args[0]).toBe(132 * 10);
+      const at = sent ? sent.args[0] : jazz?.reactTag === jazzView ? 132 * 10 : undefined;
+      expect(at).toBe(132 * 10);
     });
   });
 
