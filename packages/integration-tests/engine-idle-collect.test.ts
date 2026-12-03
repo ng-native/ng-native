@@ -145,15 +145,22 @@ describe('trimming the heap after the idle collection', () => {
   /** The heap's size, which each collection brings down by one 4 MB segment to `floor`. */
   let heap: number;
   let floor: number;
+  /** What the app allocates by the time collection `count` ends. */
+  let gcGrows: (count: number) => number;
+  /** What collection `count` does to the clock. */
+  let gcTakes: (count: number) => void;
   let engine: Engine;
 
   beforeEach(() => {
     collections = 0;
     heap = 116 * MB;
     floor = 20 * MB;
+    gcGrows = () => 0;
+    gcTakes = () => {};
     scope.gc = () => {
       collections++;
-      heap = Math.max(floor, heap - 4 * MB);
+      heap = Math.max(floor, heap - 4 * MB) + gcGrows(collections);
+      gcTakes(collections);
     };
     scope.HermesInternal = { getInstrumentedStats: () => ({ js_heapSize: heap }) };
     mock.timers.enable({ apis: ['setTimeout'] });
@@ -249,6 +256,33 @@ describe('trimming the heap after the idle collection', () => {
     removeRows(600);
     elapse(60_000);
     assert.equal(collections, 65);
+  });
+
+  it('goes by the least the heap has been, through one that grew it', () => {
+    gcGrows = (count) => (count === 2 ? 12 * MB : 0);
+    removeRows(600);
+    elapse(10_000);
+    // 116 to 112, to 120 as the app allocated, to 116: two in a row above 112, so no more.
+    assert.equal(collections, 3);
+  });
+
+  it('stops after a collection that took longer than 8 ms', () => {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+    let clock = 0;
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => clock },
+    });
+    try {
+      gcTakes = (count) => {
+        clock += count === 4 ? 9 : 8;
+      };
+      removeRows(600);
+      elapse(10_000);
+      assert.equal(collections, 4);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'performance', had);
+    }
   });
 
   it('collects once where the runtime reports no heap size', () => {

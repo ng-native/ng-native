@@ -24,8 +24,11 @@
  * down. After the views of a large list are freed, the heap they grew stays mapped, around a
  * hundred megabytes, until enough collections have run. So after the idle collection, more run, one
  * every `trimMs` (between them the app answers whatever came in), while the heap shrinks or has
- * shrunk within the last `trimPatience` of them, up to `trimMax`. A commit that changed something
- * stops it: the app is busy again, and its next idle collection starts it again.
+ * shrunk within the last `trimPatience` of them, up to `trimMax`, and while none takes longer than
+ * `trimBudgetMs`: a collection costs what is still live, and an app holding a lot of data should not
+ * have its JavaScript wait that long, again and again, for memory it may grow back into. A commit
+ * that changed something stops it: the app is busy again, and its next idle collection starts it
+ * again.
  */
 export class IdleCollector {
   private destroyed = 0;
@@ -44,6 +47,7 @@ export class IdleCollector {
   private readonly trimMs: number;
   private readonly trimPatience: number;
   private readonly trimMax: number;
+  private readonly trimBudgetMs: number;
 
   constructor(
     collect: (() => void) | undefined = (globalThis as { gc?: () => void }).gc,
@@ -55,6 +59,7 @@ export class IdleCollector {
       trimMs = 16,
       trimPatience = 2,
       trimMax = 64,
+      trimBudgetMs = 8,
     }: {
       threshold?: number;
       idleMs?: number;
@@ -62,6 +67,7 @@ export class IdleCollector {
       trimMs?: number;
       trimPatience?: number;
       trimMax?: number;
+      trimBudgetMs?: number;
     } = {},
   ) {
     this.collect = collect;
@@ -72,6 +78,7 @@ export class IdleCollector {
     this.trimMs = trimMs;
     this.trimPatience = trimPatience;
     this.trimMax = trimMax;
+    this.trimBudgetMs = trimBudgetMs;
   }
 
   /** A node was destroyed: its native side waits on a collection. */
@@ -103,9 +110,9 @@ export class IdleCollector {
     this.stopTrimming();
   }
 
+  /** Only a commit sets the timers, and one that destroyed enough changed something: no trim runs. */
   private run(): void {
     this.stop();
-    this.stopTrimming();
     this.destroyed = 0;
     this.collectAndTrim(this.size(), 0, 0);
   }
@@ -113,14 +120,17 @@ export class IdleCollector {
   /**
    * A collection, then another after `trimMs` while the heap shrank within the last
    * `trimPatience` of them: `smallest` is the least it has been, `stalled` how many in a row did
-   * not go under it, `count` how many trimmed so far.
+   * not go under it, `count` how many trimmed so far. One that took longer than `trimBudgetMs` is
+   * the last.
    */
   private collectAndTrim(smallest: number | undefined, stalled: number, count: number): void {
+    const started = now();
     this.collect!();
+    const took = now() - started;
     const size = this.size();
     if (smallest === undefined || size === undefined) return;
     stalled = size < smallest ? 0 : stalled + 1;
-    if (stalled >= this.trimPatience || count >= this.trimMax) return;
+    if (stalled >= this.trimPatience || count >= this.trimMax || took > this.trimBudgetMs) return;
     this.trim = setTimeout(() => {
       this.trim = null;
       this.collectAndTrim(Math.min(size, smallest), stalled, count + 1);
@@ -130,7 +140,7 @@ export class IdleCollector {
   private size(): number | undefined {
     try {
       const size = this.heapSize?.();
-      return typeof size === 'number' && Number.isFinite(size) ? size : undefined;
+      return typeof size === 'number' ? size : undefined;
     } catch {
       return undefined;
     }
@@ -146,6 +156,11 @@ export class IdleCollector {
     if (this.trim !== null) clearTimeout(this.trim);
     this.trim = null;
   }
+}
+
+/** Milliseconds, read at each call so a test can stand in a clock. */
+function now(): number {
+  return (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
 }
 
 /** Hermes's heap size, in bytes: what its segments map. Undefined outside Hermes. */
