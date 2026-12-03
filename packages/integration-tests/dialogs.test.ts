@@ -231,6 +231,107 @@ describe('offering a choice', () => {
     assert.deepEqual(labels, ['Camera', 'Not now']);
   });
 
+  describe("a list longer than Android's three buttons", () => {
+    /** Android, with React Native's list dialog: records what it was handed and lets a test answer. */
+    function listing() {
+      const native = android();
+      const shown = {
+        list: null as { title: string; items: string[]; cancel: string } | null,
+        answer: null as ((index: number | null) => void) | null,
+      };
+      Object.assign(native, {
+        list(
+          title: string,
+          items: string[],
+          cancel: string,
+          onResult: (index: number | null) => void,
+        ) {
+          shown.list = { title, items, cancel };
+          shown.answer = onResult;
+        },
+      });
+      const dialogs = serviceWith(Dialogs.SOURCE, native as never, () => new Dialogs());
+      return { native, shown, dialogs };
+    }
+    const actions = [
+      { label: 'Rename' },
+      { label: 'Share' },
+      { label: 'Delete', style: 'destructive' },
+    ] as const;
+
+    it('is a list dialog, with every choice and a Cancel', async () => {
+      const { shown, dialogs } = listing();
+      const errors: unknown[] = [];
+      const error = console.error;
+      console.error = (...args: unknown[]) => void errors.push(args);
+      let chosen: Promise<number | null>;
+      try {
+        chosen = dialogs.choose('Item', actions);
+      } finally {
+        console.error = error;
+      }
+      assert.deepEqual(shown.list, {
+        title: 'Item',
+        items: ['Rename', 'Share', 'Delete'],
+        cancel: 'Cancel',
+      });
+      assert.deepEqual(errors, [], 'nothing is dropped, so nothing to warn of');
+      shown.answer!(2);
+      assert.equal(await chosen!, 2);
+    });
+
+    it('resolves null when the list is dismissed', async () => {
+      const { shown, dialogs } = listing();
+      const chosen = dialogs.choose('Item', actions);
+      shown.answer!(null);
+      assert.equal(await chosen, null);
+    });
+
+    it("takes the caller's cancel out of the list, as its button, and answers in the caller's indices", async () => {
+      const { shown, dialogs } = listing();
+      const chosen = dialogs.choose('Item', [
+        { label: 'Rename' },
+        { label: 'Not now', style: 'cancel' },
+        { label: 'Share' },
+        { label: 'Delete', style: 'destructive' },
+      ]);
+      assert.deepEqual(shown.list?.items, ['Rename', 'Share', 'Delete']);
+      assert.equal(shown.list?.cancel, 'Not now');
+      shown.answer!(1);
+      assert.equal(await chosen, 2, 'Share is the third choice given');
+    });
+
+    it('puts the message under the title, since a list dialog shows no message', () => {
+      const { shown, dialogs } = listing();
+      void dialogs.choose('Item', actions, { message: 'Pick one' });
+      assert.equal(shown.list?.title, 'Item\nPick one');
+    });
+
+    it('stays a dialog of buttons while they fit', () => {
+      const { native, shown, dialogs } = listing();
+      void dialogs.choose('Photo', [{ label: 'Camera' }, { label: 'Library' }]);
+      assert.equal(shown.list, null);
+      const labels = (native as unknown as { buttons: { text: string }[] }).buttons.map(
+        (b) => b.text,
+      );
+      assert.deepEqual(labels, ['Camera', 'Library', 'Cancel']);
+    });
+
+    it('still says what it drops where there is no list dialog', () => {
+      const native = android();
+      const dialogs = serviceWith(Dialogs.SOURCE, native as never, () => new Dialogs());
+      const errors: unknown[] = [];
+      const error = console.error;
+      console.error = (...args: unknown[]) => void errors.push(args);
+      try {
+        void dialogs.choose('Item', actions);
+      } finally {
+        console.error = error;
+      }
+      assert.equal(errors.length, 1);
+    });
+  });
+
   describe('with a message under the title', () => {
     const message = 'This will permanently delete this appointment. This cannot be undone.';
     const remove = [{ label: 'Delete', style: 'destructive' }] as const;
@@ -380,6 +481,67 @@ describe('reading the platform off React Native', () => {
 
   it('is nothing at all off a device', () => {
     assert.equal(dialogSource(null), null);
+  });
+
+  describe("React Native's Android list dialog", () => {
+    /** Android with `DialogManagerAndroid`, recording what `showAlert` was handed. */
+    const withDialogManager = (os = 'android') => {
+      const shown = {
+        config: null as Record<string, unknown> | null,
+        error: null as ((message: string) => void) | null,
+        action: null as ((action: string, key?: number) => void) | null,
+      };
+      const manager = {
+        showAlert: (
+          config: Record<string, unknown>,
+          onError: (message: string) => void,
+          onAction: (action: string, key?: number) => void,
+        ) => {
+          shown.config = config;
+          shown.error = onError;
+          shown.action = onAction;
+        },
+      };
+      const native = {
+        ...modules(os),
+        TurboModuleRegistry: {
+          get: (name: string) => (name === 'DialogManagerAndroid' ? manager : null),
+        },
+      };
+      return { source: dialogSource(native as never)!, shown };
+    };
+
+    it('shows the items, a Cancel button, and lets Back and a tap outside dismiss it', () => {
+      const { source, shown } = withDialogManager();
+      source.list!('Item', ['Rename', 'Share'], 'Cancel', () => {});
+      assert.deepEqual(shown.config, {
+        title: 'Item',
+        items: ['Rename', 'Share'],
+        buttonNegative: 'Cancel',
+        cancelable: true,
+      });
+    });
+
+    it('answers the item tapped, and null for Cancel, a dismissal or an error', () => {
+      const answers: (number | null)[] = [];
+      for (const answer of [
+        (s: ReturnType<typeof withDialogManager>['shown']) => s.action!('buttonClicked', 1),
+        (s: ReturnType<typeof withDialogManager>['shown']) => s.action!('buttonClicked', 0),
+        (s: ReturnType<typeof withDialogManager>['shown']) => s.action!('buttonClicked', -2),
+        (s: ReturnType<typeof withDialogManager>['shown']) => s.action!('dismissed'),
+        (s: ReturnType<typeof withDialogManager>['shown']) => s.error!('no activity'),
+      ]) {
+        const { source, shown } = withDialogManager();
+        source.list!('Item', ['Rename', 'Share'], 'Cancel', (index) => answers.push(index));
+        answer(shown);
+      }
+      assert.deepEqual(answers, [1, 0, null, null, null]);
+    });
+
+    it('is Android only, and only with the module there', () => {
+      assert.equal(withDialogManager('ios').source.list, undefined);
+      assert.equal(dialogSource(modules('android'))!.list, undefined, 'no module, no list');
+    });
   });
 
   describe("Alert.prompt's buttons", () => {

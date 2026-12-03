@@ -47,6 +47,16 @@ export interface NativeDialogs {
     onSelect: (index: number) => void,
   ): void;
   toast?(message: string, long: boolean): void;
+  /**
+   * A dialog of rows, one per item, with `cancel` as its button. Answers the index tapped, or null
+   * for the button or a dismissal.
+   */
+  list?(
+    title: string,
+    items: readonly string[],
+    cancel: string,
+    onResult: (index: number | null) => void,
+  ): void;
 }
 
 /**
@@ -59,7 +69,7 @@ export interface NativeDialogs {
 export class Dialogs {
   /** Overridden in a test to answer a dialog without one being shown. */
   static readonly SOURCE = new InjectionToken<NativeDialogs | null>('angular-native.dialogSource', {
-    factory: () => dialogSource(reactNative()),
+    factory: () => dialogSource(),
   });
 
   private readonly native = inject(Dialogs.SOURCE);
@@ -115,13 +125,16 @@ export class Dialogs {
   }
 
   /**
-   * Offer a short list of choices. Resolves to the index chosen, or null if dismissed.
+   * Offer a list of choices. Resolves to the index chosen, or null if dismissed.
    *
    * An action sheet on iOS and a dialog on Android, because that is what each platform means by
-   * this. A `cancel` choice is where the platform puts cancel rather than in the list.
+   * this. A `cancel` choice is where the platform puts cancel rather than in the list. Android's
+   * dialog holds three buttons, counting the cancel; a longer list is a dialog of rows instead,
+   * with the cancel as its button.
    *
    * `message` is the smaller line under the title, the one that says what a destructive choice
-   * does: the action sheet's message on iOS and the dialog's message on Android.
+   * does: the action sheet's message on iOS and the dialog's message on Android. A dialog of rows
+   * shows no message, so there it is a second line of the title.
    */
   choose(
     title: string,
@@ -153,6 +166,12 @@ export class Dialogs {
         return;
       }
 
+      const list = longListOn(this.native, choices.length + (cancelAt < 0 ? 1 : 0));
+      if (list) {
+        chooseFromRows(list, title, message, choices, cancelAt, resolve);
+        return;
+      }
+
       /*
        * Android's alert is put up `cancelable: false` by React Native, so a press outside does
        * nothing and neither does the back button. Without a cancel among the choices there is no
@@ -161,7 +180,8 @@ export class Dialogs {
        *
        * Android's dialog holds three buttons: a negative, a neutral and a positive. Anything past
        * that is dropped by the platform without a word, and a choice the user cannot see is worse
-       * than a list that refused to open, so it says so. A Mac's alert, the same call, has a
+       * than a list that refused to open, so where there is no dialog of rows above to take a
+       * longer list, it says so. A Mac's alert, the same call, has a
        * button for every choice, with Cancel bound to Escape.
        */
       const buttons = choices.map((choice, index) => ({
@@ -195,6 +215,33 @@ export class Dialogs {
   }
 }
 
+/** The dialog of rows, when Android would otherwise drop buttons past its three. */
+function longListOn(native: NativeDialogs, buttons: number): NativeDialogs['list'] {
+  return native.platform === 'android' && buttons > 3 ? native.list : undefined;
+}
+
+/**
+ * `choose()` as a dialog of rows: every choice but the cancel, which is the dialog's button, so a
+ * row tapped is mapped back to the choice it came from. A dialog of rows shows no message, so the
+ * message is a second line of the title.
+ */
+function chooseFromRows(
+  list: NonNullable<NativeDialogs['list']>,
+  title: string,
+  message: string | undefined,
+  choices: readonly Choice[],
+  cancelAt: number,
+  resolve: (index: number | null) => void,
+): void {
+  const rows = choices.flatMap((_choice, index) => (index === cancelAt ? [] : [index]));
+  list(
+    message === undefined ? title : `${title}\n${message}`,
+    rows.map((index) => choices[index]!.label),
+    cancelAt >= 0 ? choices[cancelAt]!.label : 'Cancel',
+    (row) => resolve(row === null ? null : (rows[row] ?? null)),
+  );
+}
+
 /**
  * The platform's dialogs, from React Native's own modules.
  *
@@ -212,7 +259,10 @@ export class Dialogs {
  * here; only the platform name is.
  */
 export function dialogSource(
-  native: Pick<ReactNative, 'Platform' | 'Alert' | 'ActionSheetIOS' | 'ToastAndroid'> | null,
+  native: Pick<
+    ReactNative,
+    'Platform' | 'Alert' | 'ActionSheetIOS' | 'ToastAndroid' | 'TurboModuleRegistry'
+  > | null = reactNative(),
 ): NativeDialogs | null {
   if (!native) return null;
 
@@ -221,6 +271,7 @@ export function dialogSource(
   // on macOS and Linux, whose bundles take React Native's iOS files.
   const apple = ios || isDesktopOs(native.Platform.OS);
   const android = native.Platform.OS === 'android';
+  const list = android ? listFrom(native.TurboModuleRegistry) : undefined;
 
   return {
     platform: native.Platform.OS,
@@ -257,5 +308,35 @@ export function dialogSource(
             ),
         }
       : {}),
+    ...(list ? { list } : {}),
   };
+}
+
+/**
+ * React Native's own Android alert, given items: an `AlertDialog` of rows. Rows are answered with
+ * their index and the buttons with negative keys.
+ */
+function listFrom(registry: ReactNative['TurboModuleRegistry']): NativeDialogs['list'] {
+  const manager = registry?.get('DialogManagerAndroid') as DialogManagerAndroid | null | undefined;
+  if (!manager?.showAlert) return undefined;
+  return (title, items, cancel, onResult) =>
+    manager.showAlert(
+      { title, items: [...items], buttonNegative: cancel, cancelable: true },
+      () => onResult(null),
+      (_action, key) => onResult(key !== undefined && key >= 0 ? key : null),
+    );
+}
+
+/** React Native's `NativeDialogManagerAndroid`, as far as a list dialog needs it. */
+interface DialogManagerAndroid {
+  showAlert(
+    config: {
+      title?: string;
+      items?: string[];
+      buttonNegative?: string;
+      cancelable?: boolean;
+    },
+    onError: (error: string) => void,
+    onAction: (action: string, buttonKey?: number) => void,
+  ): void;
 }

@@ -349,7 +349,18 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
     ['Dialogs'],
     ['yes', 'yes', 'yes', 'yes', 'yes', 'absent'],
   ),
-  row('`Dialogs.ask()`', ['ask'], ['yes', 'yes', 'yes', 'yes', 'absent', 'absent']),
+  row(
+    '`Dialogs.ask()`',
+    ['ask'],
+    [
+      'yes',
+      'yes',
+      'yes',
+      'yes',
+      'requires `provideNativeDialogs()` and a development or release build',
+      'absent',
+    ],
+  ),
   row('`Dialogs.notify()`', ['notify'], ['absent', 'absent', 'absent', 'absent', 'yes', 'absent']),
   withFallback(
     row(
@@ -373,6 +384,18 @@ export const OS_SUPPORT: readonly OsSupportRow[] = [
   row(
     '`provideNativeKeyboard()`',
     ['provideNativeKeyboard'],
+    [
+      'ignored',
+      'ignored',
+      'ignored',
+      'ignored',
+      'requires a development or release build',
+      'ignored',
+    ],
+  ),
+  row(
+    '`provideNativeDialogs()`',
+    ['provideNativeDialogs'],
     [
       'ignored',
       'ignored',
