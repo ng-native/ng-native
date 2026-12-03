@@ -63,6 +63,13 @@ Each measured, alternately with the build without it, and dropped for no gain or
 - **A separate engine path for elements never committed**: the update bookkeeping it would skip is
   about 3% of creation.
 - **Reusing built props in `mergeProps`**: 3 to 4% at most, keyed on many more inputs than style.
+- **Sharing a merge between alike elements in one commit** (`mergedStyle` run once per resolved
+  style, its own props, words and what it holds, then copied): Node create1k −17%, but the
+  packaged macOS app only −3% on create1k, replace1k and create10k, within the spread of four
+  alternating rounds, and +14 MB (+1.8%) at 10,000 rows. Most of create1k on a device is native
+  mounting. Kept off for about 250 lines in the engine's busiest path, each new step in
+  `mergedStyle` having to say whether it reads around the element. The work is on the
+  `perf/css-precompute` branch, with a test committing each case with sharing on and off.
 - **View recycling on macOS**: about 14 ms per 1,000 rows, against the risk of one view's state
   leaking into the next.
 - **Splitting `<text>` into a plain text and a pressable one**: at most 6.5%, and making the press
