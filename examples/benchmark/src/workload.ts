@@ -4,7 +4,7 @@
  * It is benchmarks/harness/reference-client.mjs in TypeScript. Each side supplies only `render`,
  * which hands a state to its framework, and the frame wait, which is the same for both.
  */
-import { NativeModules } from 'react-native';
+import { NativeModules, TurboModuleRegistry, type TurboModule } from 'react-native';
 
 const ADJECTIVES = [
   'pretty',
@@ -133,11 +133,14 @@ export const OPS: Readonly<Record<string, Op>> = {
  *
  * The round trip is what makes the time honest. Both commit on the JavaScript thread and mount on
  * the main thread afterwards, and a JavaScript frame callback does not wait for the mount: a
- * change that took seconds to mount read as done in milliseconds. `AppState.getCurrentAppState`
- * answers from the main queue on iOS and from the UI thread on the desktop host, so its answer
- * comes after every mount queued before it. On Android it answers from a background thread, so
- * there the app's own `BenchMounted` module (modules/bench-mounted) waits for the UI thread's
- * next frame instead: its mount, then its drawing.
+ * change that took seconds to mount read as done in milliseconds. The app's own `BenchMounted`
+ * module (modules/bench-mounted) answers once the change is mounted and drawn: on iOS and macOS
+ * from the main thread's run loop after Core Animation has committed the turn the mount ran in,
+ * and on Android after the UI thread's next frame, whose callbacks mount and whose traversal
+ * draws. A main-queue answer alone is not enough: when it is queued before the mount block starts,
+ * both run in the same turn, before the layout, drawing and commit, and the time leaves them out.
+ * Where the module is absent, `AppState.getCurrentAppState`, which answers from the main queue,
+ * is the fallback.
  */
 export function frame(): Promise<void> {
   return new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))).then(
@@ -154,9 +157,10 @@ interface BenchMountedModule {
 }
 
 function mounted(): Promise<void> {
-  const android = (globalThis as { expo?: { modules?: { BenchMounted?: BenchMountedModule } } })
-    .expo?.modules?.BenchMounted;
-  if (android) return android.mounted();
+  const module =
+    (globalThis as { expo?: { modules?: { BenchMounted?: BenchMountedModule } } }).expo?.modules
+      ?.BenchMounted ?? TurboModuleRegistry.get<BenchMountedModule & TurboModule>('BenchMounted');
+  if (module) return module.mounted();
   const appState = NativeModules['AppState'] as AppStateModule | undefined;
   if (!appState) return Promise.resolve();
   return new Promise((resolve) => appState.getCurrentAppState(resolve, resolve));

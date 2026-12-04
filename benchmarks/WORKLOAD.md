@@ -73,21 +73,23 @@ beyond what the framework does by default and what its docs recommend for a list
 The time is from just before the state change to **the first frame after the framework has
 committed the change**, with the change in the views that draw it:
 
-| framework               | how the app waits                                                                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web (Electron, Tauri)   | `requestAnimationFrame` then `setTimeout(0)` inside it (paint ran)                                                                                                         |
-| ng-native, React Native | the same, then a round trip through the main thread: `AppState.getCurrentAppState`, which answers from the main queue (on Android, the app's own `BenchMounted.mounted()`) |
-| Flutter                 | `await WidgetsBinding.instance.endOfFrame`                                                                                                                                 |
-| SwiftUI                 | the next display-link tick after the change's run-loop turn                                                                                                                |
+| framework               | how the app waits                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web (Electron, Tauri)   | `requestAnimationFrame` then `setTimeout(0)` inside it (paint ran)                                                                                                                                                        |
+| ng-native, React Native | the same, then the app's own `BenchMounted.mounted()`: on iOS and macOS, answered on the main thread after Core Animation commits the run-loop turn that mounted the change; on Android, after the UI thread's next frame |
+| Flutter                 | `await WidgetsBinding.instance.endOfFrame`                                                                                                                                                                                |
+| SwiftUI                 | the next display-link tick after the change's run-loop turn                                                                                                                                                               |
 
 ng-native and React Native commit on the JavaScript thread and mount the views on the main thread
 afterwards, and a JavaScript frame callback does not wait for the mount: without the round trip, a
 change the main thread took seconds to mount read as done in milliseconds. The answer of a
-main-queue method comes after every mount queued before it. Android answers `AppState` from a
-background thread, so there the app waits with a module of its own instead
-([`examples/benchmark/modules/bench-mounted`](../examples/benchmark/modules/bench-mounted)): it
-answers after the UI thread's next frame, whose callbacks mount what was committed and whose
-traversal draws it.
+main-queue method comes after every mount queued before it, but not always after the drawing: when
+it is queued before the mount block starts, both run in the same run-loop turn, before AppKit and
+UIKit lay out, draw and commit, and the time leaves those out. So the app waits with a module of
+its own ([`examples/benchmark/modules/bench-mounted`](../examples/benchmark/modules/bench-mounted)).
+On iOS and macOS it answers from a one-shot run-loop observer ordered after Core Animation's commit,
+as the SwiftUI app's display-link tick comes after it. On Android it answers after the UI thread's
+next frame, whose callbacks mount what was committed and whose traversal draws it.
 
 Clock: `performance.now()` (JS), `Stopwatch` (Dart), `CACurrentMediaTime()` (Swift). Report
 milliseconds with at least 0.01 precision.
