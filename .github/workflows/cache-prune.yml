@@ -1,0 +1,31 @@
+name: Prune Actions caches
+
+# Keeps the repository's Actions cache under GitHub's 10 GB limit by deleting what nothing restores:
+# entries of closed pull requests, and the entries of main that a newer one replaced (ccache, CodeQL's
+# trap caches). Over the limit GitHub evicts the least recently used entry, which was the Linux core
+# build's ccache. It runs after the nightly builds have saved theirs. See scripts/prune-actions-caches.mjs.
+on:
+  schedule:
+    - cron: '47 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: github.repository == 'coralogix/ng-native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node scripts/prune-actions-caches.mjs --delete
+        env:
+          GH_TOKEN: ${{ github.token }}
