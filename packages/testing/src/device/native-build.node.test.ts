@@ -3,7 +3,15 @@
  * fingerprint, which leaves out an `ios` or `android` folder the run generated.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -23,7 +31,7 @@ function project(): { root: string; asked: () => object[]; done: () => void } {
     `const fs = require('fs');
      exports.createProjectHashAsync = async (root, options) => {
        fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify([...JSON.parse(fs.readFileSync(${JSON.stringify(log)}, 'utf8')), options]));
-       return 'abc123';
+       return process.env.FINGERPRINT || 'abc123';
      };`,
   );
   return {
@@ -138,4 +146,51 @@ describe('the development build a device run uses', () => {
       done();
     }
   });
+
+  // ccache keys a compile by its command line, which carries the derived data path: one with the
+  // fingerprint in it never hits, and a build is only made for a fingerprint that has none kept.
+  it(
+    'builds iOS in the same derived data folder for every fingerprint, so a compiler cache hits',
+    { skip: process.platform === 'win32' },
+    async () => {
+      const { root, done } = project();
+      const bin = mkdtempSync(path.join(tmpdir(), 'native-build-bin-'));
+      const { PATH, FINGERPRINT } = process.env;
+      try {
+        mkdirSync(path.join(root, 'ios/canary.xcworkspace'), { recursive: true });
+        const tool = (name: string, body: string) => {
+          writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`);
+          chmodSync(path.join(bin, name), 0o755);
+        };
+        tool('pod', 'exit 0');
+        // Records the folder it was told to build in, leaves a stale file there, makes the app.
+        tool(
+          'xcodebuild',
+          `while [ $# -gt 0 ]; do [ "$1" = -derivedDataPath ] && d=$2; shift; done
+           echo "$d" >> "${path.join(root, 'derived.txt')}"
+           [ -e "$d/stale" ] && echo stale >> "${path.join(root, 'derived.txt')}"
+           mkdir -p "$d/Build/Products/Debug-iphonesimulator/canary.app" && touch "$d/stale"`,
+        );
+        process.env['PATH'] = `${bin}${path.delimiter}${PATH ?? ''}`;
+        const paths: string[] = [];
+        for (const fingerprint of ['first', 'second']) {
+          process.env['FINGERPRINT'] = fingerprint;
+          const built = await nativeBuild(root, 'ios');
+          assert.ok(built.path.includes(`ios-${fingerprint}`), 'the app is kept per fingerprint');
+          paths.push(...readFileSync(path.join(root, 'derived.txt'), 'utf8').trim().split('\n'));
+          rmSync(path.join(root, 'derived.txt'));
+        }
+        assert.equal(paths.length, 2, 'no stale intermediates were left to build on');
+        assert.equal(paths[0], paths[1]);
+        assert.ok(!paths[0]?.includes('first'), 'the folder does not carry the fingerprint');
+      } finally {
+        if (PATH === undefined) delete process.env['PATH'];
+        else process.env['PATH'] = PATH;
+        if (FINGERPRINT === undefined) delete process.env['FINGERPRINT'];
+        else process.env['FINGERPRINT'] = FINGERPRINT;
+        rmSync(bin, { recursive: true, force: true });
+        done();
+      }
+    },
+  );
 });
