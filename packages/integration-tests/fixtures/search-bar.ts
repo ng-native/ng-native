@@ -98,6 +98,7 @@ export class SearchClear {
   `,
 })
 export class SearchInHeader {
+  readonly bar = viewChild(NativeSearchBar);
   readonly more = signal(false);
   readonly searchable = signal(true);
   presses = 0;

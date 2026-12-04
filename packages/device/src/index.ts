@@ -19,7 +19,13 @@ export {
   watchConditions,
   type WatchOptions,
 } from './conditions.ts';
-export { DeepLinks, deepLinkSource, pathOf, type DeepLinkSource } from './deep-links.ts';
+export {
+  DeepLinks,
+  deepLinkSource,
+  pathOf,
+  type AppSettingsPage,
+  type DeepLinkSource,
+} from './deep-links.ts';
 export {
   Direction,
   type DirectionContext,
@@ -32,7 +38,7 @@ export {
   type PermissionAnswer,
 } from './android-permissions.ts';
 export { DevMenu, type DevMenuSource, type NativeDevMenu } from './dev-menu.ts';
-export { Dialogs, type Choice, type NativeDialogs } from './dialogs.ts';
+export { Dialogs, dialogSource, type Choice, type NativeDialogs } from './dialogs.ts';
 export {
   LayoutAnimation,
   type LayoutChange,

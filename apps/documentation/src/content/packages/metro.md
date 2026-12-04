@@ -36,6 +36,11 @@ writes, which an app built with the iOS 27 SDK needs to launch at all. It also h
 to view controllers: that SDK ignores the app-wide setters React Native's status bar module calls,
 so without it [`StatusBar`](/packages/device/status-bar) changes nothing on iOS 27.
 
+On Android it adds `fontScale` to the `android:configChanges` of the main activity in the
+`AndroidManifest.xml` that `expo prebuild` writes. Without it, Android restarts the app when the
+system font size changes, losing the open screens and anything typed, and with it the app keeps
+running and lays its text out again at the new size.
+
 It takes two options, each off by default. `ios.multipleWindows` says in `Info.plist` that the app
 supports several scenes, which [`AppWindows`](/packages/device/app-windows) needs to open windows
 on an iPad, and declares the activity it asks for each one with. iPadOS then also offers New Window
@@ -58,7 +63,7 @@ React Native ships that flag off, and with it off
 [`LayoutAnimation`](/packages/device/layout-animation) makes its change on Android without
 animating it. With the option on, a prebuild fails when `MainApplication` is not the Kotlin class
 Expo's template writes, or already overrides the flag some other way, and says so. Without it the
-plugin leaves the Android project as `expo prebuild` wrote it. A prebuild after the option is
+plugin leaves `MainApplication.kt` as `expo prebuild` wrote it. A prebuild after the option is
 removed writes `MainApplication.kt` again without the override.
 
 ## What it does

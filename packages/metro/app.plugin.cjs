@@ -339,6 +339,21 @@ function enableLayoutAnimations(contents) {
   return contents.replace(LOAD_REACT_NATIVE, (line) => line + LAYOUT_ANIMATIONS);
 }
 
+// Changes Android otherwise restarts the main activity for, and with it the app: the screens open,
+// what was typed and the scroll positions are lost. React Native already re-lays out text at a new
+// font size.
+const HANDLED_CONFIG_CHANGES = ['fontScale'];
+
+/** The main activity of a manifest, declaring the changes the app handles without a restart. */
+function handleConfigChanges(manifest, getMainActivity) {
+  const activity = getMainActivity(manifest);
+  const declared = (activity.$['android:configChanges'] ?? '').split('|').filter(Boolean);
+  activity.$['android:configChanges'] = [...new Set([...declared, ...HANDLED_CONFIG_CHANGES])].join(
+    '|',
+  );
+  return manifest;
+}
+
 function configPlugins(config) {
   const root = config._internal?.projectRoot ?? process.cwd();
   return require(require.resolve('expo/config-plugins', { paths: [path.resolve(root)] }));
@@ -356,7 +371,20 @@ function wantsLayoutAnimations(options) {
 }
 
 function withAngularNative(config, options) {
-  const { withAppDelegate, withInfoPlist, withMainApplication } = configPlugins(config);
+  const {
+    AndroidConfig,
+    withAndroidManifest,
+    withAppDelegate,
+    withInfoPlist,
+    withMainApplication,
+  } = configPlugins(config);
+  config = withAndroidManifest(config, (mod) => {
+    mod.modResults = handleConfigChanges(
+      mod.modResults,
+      AndroidConfig.Manifest.getMainActivityOrThrow,
+    );
+    return mod;
+  });
   if (wantsLayoutAnimations(options)) {
     config = withMainApplication(config, (mod) => {
       if (mod.modResults.language !== 'kt') {

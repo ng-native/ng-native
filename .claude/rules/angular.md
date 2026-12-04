@@ -13,6 +13,10 @@ defaults below are already in effect.
 - `OnPush` change detection is the default in v22+. Never set
   `changeDetection: ChangeDetectionStrategy.OnPush` explicitly.
 - Use `input()`, `output()`, and `model()` functions rather than `@Input`/`@Output` decorators.
+  The exception is the primitives every element carries (`ViewBase`, `TouchableBase`, `Text` in
+  `packages/components`): their many rarely-bound inputs are lean inputs
+  (`packages/components/src/lean-input.ts`), because a signal input allocates per element whether
+  or not it is bound. They still read as `view.accessibilityLabel()` and a `computed` follows them.
 - Use `computed()` for derived state.
 - Use `linkedSignal()` for state that needs to stay synchronized with another reactive source.
 - Choose inline templates for small components.

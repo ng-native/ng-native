@@ -12,13 +12,27 @@ import {
 } from '@angular/core';
 import { reactNative } from './react-native.ts';
 
+/** A page of the app's own in the system settings, beyond the app's own page itself. */
+export type AppSettingsPage = 'notifications';
+
 export interface DeepLinkSource {
   /** The url the app was launched with. A promise, and nothing says it settles before mount. */
   launchUrl(): Promise<string | null>;
   subscribe(listener: (url: string) => void): () => void;
   open(url: string): void;
   /** Optional, so a source written before there was one is still a source. */
-  openSettings?(): void;
+  openSettings?(page?: AppSettingsPage): void;
+}
+
+/**
+ * The app's Android package, which the notification settings intent has to name and React Native
+ * does not give. Expo's application module knows it, in Expo Go as in an app's own build.
+ */
+function applicationId(): string | null {
+  const expo = (globalThis as { expo?: { modules?: Record<string, { applicationId?: unknown }> } })
+    .expo;
+  const id = expo?.modules?.['ExpoApplication']?.applicationId;
+  return typeof id === 'string' ? id : null;
 }
 
 /**
@@ -43,7 +57,21 @@ export function deepLinkSource(): DeepLinkSource {
       return () => subscription.remove();
     },
     open: (url) => void native.Linking.openURL(url).catch(() => {}),
-    openSettings: () => void native.Linking.openSettings().catch(() => {}),
+    openSettings: (page) => {
+      const appPage = () => void native.Linking.openSettings().catch(() => {});
+      if (page !== 'notifications') return appPage();
+      const os = native.Platform?.OS;
+      if (os === 'ios') {
+        // UIApplicationOpenNotificationSettingsURLString.
+        void native.Linking.openURL('app-settings:notifications').catch(appPage);
+        return;
+      }
+      const id = os === 'android' ? applicationId() : null;
+      if (!id || !native.Linking.sendIntent) return appPage();
+      void native.Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [
+        { key: 'android.provider.extra.APP_PACKAGE', value: id },
+      ]).catch(appPage);
+    },
   };
 }
 
@@ -193,8 +221,12 @@ export class DeepLinks {
   /**
    * Open the app's own page in the system settings, where a person turns on a permission the
    * platform no longer asks for. Android has no url for that page, so `open()` cannot reach it.
+   *
+   * `'notifications'` opens the app's notification settings instead. On Android that needs the
+   * app's package name from `expo-application`; without it, or where the screen will not open, the
+   * app's own page opens.
    */
-  openSettings(): void {
-    this.source.openSettings?.();
+  openSettings(page?: AppSettingsPage): void {
+    this.source.openSettings?.(page);
   }
 }

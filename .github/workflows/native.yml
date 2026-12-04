@@ -21,6 +21,9 @@ on:
   workflow_dispatch:
   workflow_call:
 
+permissions:
+  contents: read
+
 # A newer push to a pull request, or to main, makes the older run of the same workflow pointless: the
 # newest run on main is the one a release waits for. A run started by hand, or called by the Release
 # workflow, has a group of its own and is never cancelled.

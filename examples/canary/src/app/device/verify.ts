@@ -132,7 +132,8 @@ import { page } from '../screen-styles.ts';
       </view>
       <text class="hint">
         Choose is an action sheet on iOS and a dialog on Android; notify is a toast on Android and
-        an alert on iOS. Prompt is iOS-only and resolves to null elsewhere.
+        an alert on iOS. Prompt is iOS's own, or Android's from provideNativeDialogs() in a
+        development build, and resolves to null in Expo Go on Android.
       </text>
 
       <text class="heading">Share, vibrate, status bar</text>

@@ -125,10 +125,11 @@ function keepsAttribute(
 /** Whether an attribute runs a script: an event handler, or a URL of the `javascript:` scheme. */
 function runsScript(name: string, value: string | null): boolean {
   if (/^on/i.test(name)) return true;
-  // The URL parser drops the spaces, tabs and line feeds a scheme is hidden by.
+  // The URL parser drops what a scheme is hidden by: tabs and line breaks anywhere in it, and every
+  // control character and space before it. Other whitespace there is dropped here as well.
   const scheme = (value ?? '')
     .replace(/[\t\n\r]/g, '')
-    .trimStart()
+    .replace(/^[\u0000- \s]+/, '')
     .toLowerCase();
   return NAVIGATING.has(name) && scheme.startsWith('javascript:');
 }

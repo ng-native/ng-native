@@ -1046,6 +1046,132 @@ describe('the deep link source', () => {
     assert.equal(asked, true);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+
+  describe("the app's notification settings", () => {
+    const NOTIFICATION_SETTINGS = 'android.settings.APP_NOTIFICATION_SETTINGS';
+    const APP_PACKAGE = 'android.provider.extra.APP_PACKAGE';
+
+    /** A platform that records what it was asked to open. */
+    const platform = (
+      os: string,
+      answers: { intent?: () => Promise<void>; url?: () => Promise<unknown> } = {},
+    ) => {
+      const calls: unknown[][] = [];
+      const native = {
+        Platform: { OS: os },
+        Linking: {
+          getInitialURL: () => Promise.resolve(null),
+          openURL: (url: string) => (
+            calls.push(['openURL', url]),
+            (answers.url ?? (() => Promise.resolve(true)))()
+          ),
+          openSettings: () => (calls.push(['openSettings']), Promise.resolve()),
+          sendIntent: (action: string, extras?: unknown) => (
+            calls.push(['sendIntent', action, extras]),
+            (answers.intent ?? (() => Promise.resolve()))()
+          ),
+          addEventListener: () => ({ remove: () => {} }),
+        },
+      };
+      return { native, calls };
+    };
+
+    /** Run with Expo's native module registry holding the application module, as an Expo app has. */
+    const withApplicationId = async (id: string | null, run: () => Promise<void> | void) => {
+      const host = globalThis as Record<string, unknown>;
+      const before = host['expo'];
+      host['expo'] = { modules: id === null ? {} : { ExpoApplication: { applicationId: id } } };
+      try {
+        await run();
+      } finally {
+        if (before === undefined) delete host['expo'];
+        else host['expo'] = before;
+      }
+    };
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("opens the app's notification settings on Android, naming the app's package", async () => {
+      const { native, calls } = platform('android');
+      await withApplicationId('com.example.app', async () => {
+        withNative(native, () => deepLinkSource()).openSettings?.('notifications');
+        await settle();
+      });
+      assert.deepEqual(calls, [
+        ['sendIntent', NOTIFICATION_SETTINGS, [{ key: APP_PACKAGE, value: 'com.example.app' }]],
+      ]);
+    });
+
+    it("opens the app's own page on Android when the notification settings would not open", async () => {
+      const { native, calls } = platform('android', {
+        intent: () => Promise.reject(new Error('Could not launch Intent')),
+      });
+      await withApplicationId('com.example.app', async () => {
+        withNative(native, () => deepLinkSource()).openSettings?.('notifications');
+        await settle();
+      });
+      assert.deepEqual(
+        calls.map(([name]) => name),
+        ['sendIntent', 'openSettings'],
+      );
+    });
+
+    it("opens the app's own page on Android when nothing names the app's package", async () => {
+      for (const id of [null, '']) {
+        const { native, calls } = platform('android');
+        await withApplicationId(id, async () => {
+          withNative(native, () => deepLinkSource()).openSettings?.('notifications');
+          await settle();
+        });
+        assert.deepEqual(calls, [['openSettings']], JSON.stringify(id));
+      }
+    });
+
+    it("opens the app's own page on Android when Linking cannot send an intent", async () => {
+      const { native, calls } = platform('android');
+      const linking = native.Linking as Partial<typeof native.Linking>;
+      delete linking.sendIntent;
+      await withApplicationId('com.example.app', async () => {
+        withNative(native, () => deepLinkSource()).openSettings?.('notifications');
+        await settle();
+      });
+      assert.deepEqual(calls, [['openSettings']]);
+    });
+
+    it("opens the app's notification settings on iOS by their url", async () => {
+      const { native, calls } = platform('ios');
+      withNative(native, () => deepLinkSource()).openSettings?.('notifications');
+      await settle();
+      assert.deepEqual(calls, [['openURL', 'app-settings:notifications']]);
+    });
+
+    it("opens the app's own page on iOS when the notification settings url would not open", async () => {
+      const { native, calls } = platform('ios', {
+        url: () => Promise.reject(new Error('no handler')),
+      });
+      withNative(native, () => deepLinkSource()).openSettings?.('notifications');
+      await settle();
+      assert.deepEqual(
+        calls.map(([name]) => name),
+        ['openURL', 'openSettings'],
+      );
+    });
+
+    it("opens the app's own page elsewhere, and with no page named", async () => {
+      for (const [os, page] of [
+        ['macos', 'notifications'],
+        ['android', undefined],
+        ['ios', undefined],
+      ] as const) {
+        const { native, calls } = platform(os);
+        await withApplicationId('com.example.app', async () => {
+          withNative(native, () => deepLinkSource()).openSettings?.(page);
+          await settle();
+        });
+        assert.deepEqual(calls, [['openSettings']], `${os}, ${page ?? 'no page'}`);
+      }
+    });
+  });
 });
 
 describe('an Android permission on the wrong platform', () => {

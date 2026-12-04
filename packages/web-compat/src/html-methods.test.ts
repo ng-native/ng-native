@@ -73,6 +73,11 @@ describe('HTML parsing methods', () => {
     const div = document.createElement('div');
     div.setHTML('<a href=" javascript:x" onclick="y" title="t">a</a><script>z</script><p>p</p>');
     assert.equal(div.innerHTML, '<a title="t">a</a><p>p</p>');
+    // The URL parser drops every control character at the start, not only the whitespace.
+    for (const hidden of ['\u0001', '\u001f \u0008', ' \u0001']) {
+      div.setHTML(`<a href="${hidden}javascript:x">a</a>`);
+      assert.equal(div.innerHTML, '<a>a</a>', JSON.stringify(hidden));
+    }
     div.setHTMLUnsafe('<script>z</script><p>p</p><!--c-->');
     assert.equal(div.innerHTML, '<script>z</script><p>p</p><!--c-->');
     div.setHTMLUnsafe('<i a="1" b="2">i</i><p>p</p><!--c-->', {

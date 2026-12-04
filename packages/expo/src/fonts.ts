@@ -79,11 +79,116 @@ export function expoFonts(): NativeFonts | null {
   if (!expo) return null;
   // Missing, the stand-in itself: `available` reads false, and a load says what to install.
   if (!present(expo)) return expo as unknown as NativeFonts;
+  return withEmbeddedFonts(
+    {
+      loadAsync: (map) => expo.loadAsync(map as Parameters<typeof expo.loadAsync>[0]),
+      isLoaded: (family) => expo.isLoaded(family),
+      getLoadedFonts: () => expo.getLoadedFonts(),
+    },
+    embeddedFonts(),
+  );
+}
+
+/** The copies of font files built into the app, and how to register one. */
+export interface EmbeddedFonts {
+  /** Where the app's own copy of `source`'s file is, or null where it has none. */
+  uriOf(source: unknown): string | null;
+  /** Register the file at `uri` under `name`. Rejects when there is no such file. */
+  load(name: string, uri: string): Promise<void>;
+}
+
+/**
+ * `native`, registering each face whose file is built into the app from that copy, and only the
+ * others through `native.loadAsync`. A dev build's `loadAsync` first fetches each file from Metro
+ * into the app's cache, on every fresh install. A copy that fails to register is fetched instead.
+ */
+export function withEmbeddedFonts(
+  native: NativeFonts,
+  embedded: EmbeddedFonts | null,
+): NativeFonts {
+  if (!embedded) return native;
   return {
-    loadAsync: (map) => expo.loadAsync(map as Parameters<typeof expo.loadAsync>[0]),
-    isLoaded: (family) => expo.isLoaded(family),
-    getLoadedFonts: () => expo.getLoadedFonts(),
+    ...native,
+    loadAsync: async (map) => {
+      const rest: Record<string, unknown> = {};
+      await Promise.all(
+        Object.entries(map).map(async ([name, source]) => {
+          // Left to `native.loadAsync`, which skips a name already loaded; registering it again
+          // would replace a face the app may be showing.
+          const uri = native.isLoaded(name) ? null : embedded.uriOf(source);
+          try {
+            if (uri !== null) return await embedded.load(name, uri);
+          } catch {
+            // Not in this build after all: fetched below, as any other face.
+          }
+          rest[name] = source;
+        }),
+      );
+      if (Object.keys(rest).length) await native.loadAsync(rest);
+    },
   };
+}
+
+/**
+ * The font files expo-font's config plugin built into the app: in the APK's `assets/fonts` on
+ * Android, which expo-font lists among its loaded fonts by file name, and in the app bundle on
+ * iOS. Null where neither can be found, as on the web and the desktop hosts.
+ */
+function embeddedFonts(): EmbeddedFonts | null {
+  const modules = (globalThis as { expo?: { modules?: Record<string, unknown> } }).expo?.modules;
+  const loader = modules?.['ExpoFontLoader'] as
+    | { loadAsync?(name: string, uri: string): Promise<void>; getLoadedFonts?(): string[] }
+    | undefined;
+  if (!loader?.loadAsync) return null;
+  const { Platform } = require('react-native') as { Platform: { OS: string } };
+  const where =
+    Platform.OS === 'android'
+      ? androidAssetFonts(loader.getLoadedFonts?.() ?? [])
+      : Platform.OS === 'ios'
+        ? bundleFonts(modules?.['FileSystem'] as { bundleDirectory?: unknown } | undefined)
+        : null;
+  if (!where) return null;
+  return {
+    uriOf: (source) => {
+      const file = fileOf(source);
+      return file && where(file);
+    },
+    load: (name, uri) => loader.loadAsync!(name, uri),
+  };
+}
+
+/** A file in the APK's `assets/fonts`, which React Native and expo-font list by its name alone. */
+function androidAssetFonts(listed: readonly string[]): ((file: AssetFile) => string | null) | null {
+  const names = new Set(listed);
+  if (!names.size) return null;
+  return ({ name, type }) => (names.has(name) ? `asset:///fonts/${name}.${type}` : null);
+}
+
+/** A file in the app bundle, where expo-font's plugin copies it on iOS. Tried, and fetched if absent. */
+function bundleFonts(
+  fileSystem: { bundleDirectory?: unknown } | undefined,
+): ((file: AssetFile) => string | null) | null {
+  const directory = fileSystem?.bundleDirectory;
+  if (typeof directory !== 'string' || !directory) return null;
+  const base = directory.endsWith('/') ? directory : `${directory}/`;
+  return ({ name, type }) => `${base}${encodeURIComponent(`${name}.${type}`)}`;
+}
+
+interface AssetFile {
+  readonly name: string;
+  readonly type: string;
+}
+
+/** The file name a bundled asset (a number from `require`) was built from, read with no fetch. */
+function fileOf(source: unknown): AssetFile | null {
+  if (typeof source !== 'number') return null;
+  try {
+    const { Asset } = require('expo-asset') as typeof import('expo-asset');
+    const { name, type } = Asset.fromModule(source);
+    return name && type ? { name, type } : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

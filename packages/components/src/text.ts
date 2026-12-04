@@ -1,6 +1,7 @@
-import { Directive, booleanAttribute, input } from '@angular/core';
+import { Directive, Input, booleanAttribute } from '@angular/core';
 import { nativePlatform } from '@ng-native/fabric';
 import { TouchableBase } from './pressable.ts';
+import { inputReaders, setInput, type InputReader } from './lean-input.ts';
 import { optionalBoolean, optionalNumber } from './transforms.ts';
 import type { AccessibilityRole } from './view-base.ts';
 
@@ -17,6 +18,25 @@ export type DynamicTypeRamp =
   | 'title2'
   | 'title1'
   | 'largeTitle';
+
+/** `Text`'s inputs: see `lean-input.ts`. */
+const TEXT = inputReaders({
+  numberOfLines: undefined as number | undefined,
+  ellipsizeMode: undefined as EllipsizeMode | undefined,
+  selectable: undefined as boolean | undefined,
+  selectionColor: undefined as string | undefined,
+  allowFontScaling: undefined as boolean | undefined,
+  maxFontSizeMultiplier: undefined as number | undefined,
+  dynamicTypeRamp: undefined as DynamicTypeRamp | undefined,
+  adjustsFontSizeToFit: undefined as boolean | undefined,
+  minimumFontScale: undefined as number | undefined,
+  lineBreakStrategyIOS: undefined as 'none' | 'standard' | 'hangul-word' | 'push-out' | undefined,
+  textBreakStrategy: undefined as 'simple' | 'highQuality' | 'balanced' | undefined,
+  dataDetectorType: undefined as 'phoneNumber' | 'link' | 'email' | 'none' | 'all' | undefined,
+  hyphenationFrequency: undefined as 'normal' | 'none' | 'full' | undefined,
+  pressable: false as boolean,
+  suppressHighlighting: false as boolean,
+});
 
 /**
  * A run of text. Commits as `Paragraph`, or as a span (`VirtualText`) when nested in another
@@ -66,41 +86,133 @@ export class Text extends TouchableBase {
   }
 
   /** Truncate after this many lines, with `ellipsizeMode` deciding where the ellipsis goes. */
-  readonly numberOfLines = input<number>(undefined, { transform: optionalNumber });
+  @Input({ transform: optionalNumber })
+  set numberOfLines(value: unknown) {
+    setInput(this, 'numberOfLines', value);
+  }
+  get numberOfLines(): InputReader<number | undefined> {
+    return TEXT.numberOfLines;
+  }
   /**
    * Where truncated text is cut. `clip` is iOS only. Defaults to `tail`, as React Native's `Text`
    * does in JavaScript: native's own default is to clip, with no ellipsis. The default is the
    * engine's, below `text-overflow` in a stylesheet, which in turn is below this input.
    */
-  readonly ellipsizeMode = input<EllipsizeMode>();
+  @Input()
+  set ellipsizeMode(value: EllipsizeMode | undefined) {
+    setInput(this, 'ellipsizeMode', value);
+  }
+  get ellipsizeMode(): InputReader<EllipsizeMode | undefined> {
+    return TEXT.ellipsizeMode;
+  }
   /** Let the user select and copy the text. */
-  readonly selectable = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input({ transform: optionalBoolean })
+  set selectable(value: unknown) {
+    setInput(this, 'selectable', value);
+  }
+  get selectable(): InputReader<boolean | undefined> {
+    return TEXT.selectable;
+  }
   /** The highlight colour of a selection. */
-  readonly selectionColor = input<string>();
+  @Input()
+  set selectionColor(value: string | undefined) {
+    setInput(this, 'selectionColor', value);
+  }
+  get selectionColor(): InputReader<string | undefined> {
+    return TEXT.selectionColor;
+  }
   /** Scale with the system Text Size setting. Defaults to true. */
-  readonly allowFontScaling = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input({ transform: optionalBoolean })
+  set allowFontScaling(value: unknown) {
+    setInput(this, 'allowFontScaling', value);
+  }
+  get allowFontScaling(): InputReader<boolean | undefined> {
+    return TEXT.allowFontScaling;
+  }
   /** The most `allowFontScaling` may scale by; 0 means no limit. */
-  readonly maxFontSizeMultiplier = input<number>(undefined, { transform: optionalNumber });
+  @Input({ transform: optionalNumber })
+  set maxFontSizeMultiplier(value: unknown) {
+    setInput(this, 'maxFontSizeMultiplier', value);
+  }
+  get maxFontSizeMultiplier(): InputReader<number | undefined> {
+    return TEXT.maxFontSizeMultiplier;
+  }
   /** iOS: the Dynamic Type style this text follows. */
-  readonly dynamicTypeRamp = input<DynamicTypeRamp>();
+  @Input()
+  set dynamicTypeRamp(value: DynamicTypeRamp | undefined) {
+    setInput(this, 'dynamicTypeRamp', value);
+  }
+  get dynamicTypeRamp(): InputReader<DynamicTypeRamp | undefined> {
+    return TEXT.dynamicTypeRamp;
+  }
   /** iOS: shrink the font to fit `numberOfLines`. */
-  readonly adjustsFontSizeToFit = input<boolean>(undefined, { transform: optionalBoolean });
+  @Input({ transform: optionalBoolean })
+  set adjustsFontSizeToFit(value: unknown) {
+    setInput(this, 'adjustsFontSizeToFit', value);
+  }
+  get adjustsFontSizeToFit(): InputReader<boolean | undefined> {
+    return TEXT.adjustsFontSizeToFit;
+  }
   /** iOS: the smallest scale `adjustsFontSizeToFit` may shrink to, from 0.01 to 1. */
-  readonly minimumFontScale = input<number>(undefined, { transform: optionalNumber });
+  @Input({ transform: optionalNumber })
+  set minimumFontScale(value: unknown) {
+    setInput(this, 'minimumFontScale', value);
+  }
+  get minimumFontScale(): InputReader<number | undefined> {
+    return TEXT.minimumFontScale;
+  }
   /** iOS: the line-breaking strategy. */
-  readonly lineBreakStrategyIOS = input<'none' | 'standard' | 'hangul-word' | 'push-out'>();
+  @Input()
+  set lineBreakStrategyIOS(value: 'none' | 'standard' | 'hangul-word' | 'push-out' | undefined) {
+    setInput(this, 'lineBreakStrategyIOS', value);
+  }
+  get lineBreakStrategyIOS(): InputReader<
+    'none' | 'standard' | 'hangul-word' | 'push-out' | undefined
+  > {
+    return TEXT.lineBreakStrategyIOS;
+  }
   /** Android: the line-breaking strategy. */
-  readonly textBreakStrategy = input<'simple' | 'highQuality' | 'balanced'>();
+  @Input()
+  set textBreakStrategy(value: 'simple' | 'highQuality' | 'balanced' | undefined) {
+    setInput(this, 'textBreakStrategy', value);
+  }
+  get textBreakStrategy(): InputReader<'simple' | 'highQuality' | 'balanced' | undefined> {
+    return TEXT.textBreakStrategy;
+  }
   /** Android: turn phone numbers, links and addresses into tappable text. */
-  readonly dataDetectorType = input<'phoneNumber' | 'link' | 'email' | 'none' | 'all'>();
+  @Input()
+  set dataDetectorType(value: 'phoneNumber' | 'link' | 'email' | 'none' | 'all' | undefined) {
+    setInput(this, 'dataDetectorType', value);
+  }
+  get dataDetectorType(): InputReader<
+    'phoneNumber' | 'link' | 'email' | 'none' | 'all' | undefined
+  > {
+    return TEXT.dataDetectorType;
+  }
   /** Android: how often to hyphenate. */
-  readonly hyphenationFrequency = input<'normal' | 'none' | 'full'>(undefined, {
-    alias: 'android_hyphenationFrequency',
-  });
+  @Input({ alias: 'android_hyphenationFrequency' })
+  set hyphenationFrequency(value: 'normal' | 'none' | 'full' | undefined) {
+    setInput(this, 'hyphenationFrequency', value);
+  }
+  get hyphenationFrequency(): InputReader<'normal' | 'none' | 'full' | undefined> {
+    return TEXT.hyphenationFrequency;
+  }
   /** Respond to presses. See the class note. */
-  readonly pressable = input(false, { transform: booleanAttribute });
+  @Input({ transform: booleanAttribute })
+  set pressable(value: unknown) {
+    setInput(this, 'pressable', value);
+  }
+  get pressable(): InputReader<boolean> {
+    return TEXT.pressable;
+  }
   /** iOS: do not grey the text while it is pressed. */
-  readonly suppressHighlighting = input(false, { transform: booleanAttribute });
+  @Input({ transform: booleanAttribute })
+  set suppressHighlighting(value: unknown) {
+    setInput(this, 'suppressHighlighting', value);
+  }
+  get suppressHighlighting(): InputReader<boolean> {
+    return TEXT.suppressHighlighting;
+  }
 
   /**
    * Written when the press starts and ends rather than bound from the host: a host binding would

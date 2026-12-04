@@ -110,6 +110,62 @@ TEST_CASE("a transaction reaches the backend in order, on the UI thread") {
       });
 }
 
+TEST_CASE("a child removed and inserted again under one parent is reordered once, where it can be") {
+  for (bool movable : {false, true}) {
+    CAPTURE(movable);
+    Fixture f;
+    f.backend->movable = movable;
+    auto a = shadowView(2, "View", {{0, 0}, {10, 10}});
+    auto b = shadowView(3, "View", {{0, 10}, {10, 10}});
+    auto c = shadowView(4, "View", {{0, 20}, {10, 10}});
+    auto d = shadowView(5, "View", {{0, 30}, {10, 10}});
+    f.mount({
+        ShadowViewMutation::CreateMutation(a),
+        ShadowViewMutation::CreateMutation(b),
+        ShadowViewMutation::CreateMutation(c),
+        ShadowViewMutation::CreateMutation(d),
+        ShadowViewMutation::InsertMutation(1, a, 0),
+        ShadowViewMutation::InsertMutation(1, b, 1),
+        ShadowViewMutation::InsertMutation(1, c, 2),
+        ShadowViewMutation::InsertMutation(1, d, 3),
+    });
+    f.backend->calls.clear();
+    // How Fabric's differ swaps the first and last: every child between them goes out and back,
+    // and one that leaves for good (c) goes out with them.
+    f.mount({
+        ShadowViewMutation::RemoveMutation(1, a, 0),
+        ShadowViewMutation::RemoveMutation(1, b, 0),
+        ShadowViewMutation::RemoveMutation(1, c, 0),
+        ShadowViewMutation::DeleteMutation(c),
+        ShadowViewMutation::RemoveMutation(1, d, 0),
+        ShadowViewMutation::InsertMutation(1, d, 0),
+        ShadowViewMutation::InsertMutation(1, b, 1),
+        ShadowViewMutation::InsertMutation(1, a, 2),
+    });
+    CHECK(f.mounting->tree().find(1)->children == std::vector<Tag>{5, 3, 2});
+    if (movable) {
+      // Only c is taken out; the rest stay as they are and are put in order in one step.
+      CHECK(
+          f.backend->calls ==
+          std::vector<std::string>{"remove 4 from 1 at 0", "delete 4", "reorder 1: 5,3,2", "mounted 1"});
+    } else {
+      CHECK(
+          f.backend->calls ==
+          std::vector<std::string>{
+              "remove 2 from 1 at 0",
+              "remove 3 from 1 at 0",
+              "remove 4 from 1 at 0",
+              "delete 4",
+              "remove 5 from 1 at 0",
+              "insert 5 into 1 at 0",
+              "insert 3 into 1 at 1",
+              "insert 2 into 1 at 2",
+              "mounted 1",
+          });
+    }
+  }
+}
+
 TEST_CASE("transactions mount in the order they were committed") {
   Fixture f;
   auto a = shadowView(2, "View", {{0, 0}, {10, 10}});

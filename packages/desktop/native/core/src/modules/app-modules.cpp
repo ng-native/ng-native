@@ -90,9 +90,21 @@ std::shared_ptr<NativeModule> makeAppState(const CoreModuleServices &s) {
     explicit AppState(const CoreModuleServices &s) : Listening("AppState") {
       auto state = s.state;
       constants([state] { return folly::dynamic::object("initialAppState", activityName(state->activity.get())); });
-      async("getCurrentAppState", [state](const folly::dynamic &, std::vector<JsCallback> callbacks) {
-        if (!callbacks.empty()) {
-          callbacks[0](folly::dynamic::array(folly::dynamic::object("app_state", activityName(state->activity.get()))));
+      // Answered from the UI thread, as React Native iOS's RCTAppState answers from the main queue:
+      // the answer then comes after whatever the UI thread had queued before it, the views of the
+      // last commit mounted among it, which is how a caller waits for a change to be on screen.
+      auto runOnUiThread = s.runOnUiThread;
+      async("getCurrentAppState", [state, runOnUiThread](const folly::dynamic &, std::vector<JsCallback> callbacks) {
+        if (callbacks.empty()) {
+          return;
+        }
+        auto answer = [state, callback = callbacks[0]] {
+          callback(folly::dynamic::array(folly::dynamic::object("app_state", activityName(state->activity.get()))));
+        };
+        if (runOnUiThread) {
+          runOnUiThread(answer);
+        } else {
+          answer();
         }
       });
       listeners();

@@ -3,7 +3,10 @@
 #include "ngn/absent-views.h"
 #include "ngn/accessibility.h"
 
+#include <algorithm>
 #include <chrono>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "ngn/desktop-modal.h"
 #include "ngn/dom-web-view.h"
@@ -163,6 +166,21 @@ void MountingManager::ensureRoot(SurfaceId surfaceId, Tag tag) {
 
 void MountingManager::apply(SurfaceId surfaceId, const ShadowViewMutationList &mutations) {
   mountedBy_[surfaceId] = applying_;
+  // The children removed from a parent and inserted into it again in this transaction: moves,
+  // which the backend puts in place once at the end where it can (`canMove`).
+  std::unordered_map<Tag, Tag> removedFrom;
+  std::unordered_set<Tag> moved;
+  std::vector<Tag> reordered;
+  for (const auto &m : mutations) {
+    if (m.type == ShadowViewMutation::Remove) {
+      removedFrom[m.oldChildShadowView.tag] = m.parentTag;
+    } else if (m.type == ShadowViewMutation::Insert) {
+      auto it = removedFrom.find(m.newChildShadowView.tag);
+      if (it != removedFrom.end() && it->second == m.parentTag && backend_->canMove(m.parentTag, it->first)) {
+        moved.insert(it->first);
+      }
+    }
+  }
   for (const auto &m : mutations) {
     switch (m.type) {
       case ShadowViewMutation::Create: {
@@ -196,7 +214,11 @@ void MountingManager::apply(SurfaceId surfaceId, const ShadowViewMutationList &m
       case ShadowViewMutation::Insert:
         ensureRoot(surfaceId, m.parentTag);
         tree_.insert(m.parentTag, m.newChildShadowView.tag, m.index);
-        backend_->insertChild(surfaceId, m.parentTag, m.newChildShadowView.tag, m.index);
+        if (moved.contains(m.newChildShadowView.tag)) {
+          reordered.push_back(m.parentTag);
+        } else {
+          backend_->insertChild(surfaceId, m.parentTag, m.newChildShadowView.tag, m.index);
+        }
         screens_->childrenChanged(tree_, m.parentTag);
         sidebars_.childrenChanged(tree_, m.parentTag);
         tabs_->childrenChanged(tree_, m.parentTag);
@@ -205,7 +227,9 @@ void MountingManager::apply(SurfaceId surfaceId, const ShadowViewMutationList &m
         break;
       case ShadowViewMutation::Remove:
         tree_.remove(m.parentTag, m.oldChildShadowView.tag);
-        backend_->removeChild(surfaceId, m.parentTag, m.oldChildShadowView.tag, m.index);
+        if (!moved.contains(m.oldChildShadowView.tag)) {
+          backend_->removeChild(surfaceId, m.parentTag, m.oldChildShadowView.tag, m.index);
+        }
         screens_->childrenChanged(tree_, m.parentTag);
         sidebars_.childrenChanged(tree_, m.parentTag);
         tabs_->childrenChanged(tree_, m.parentTag);
@@ -248,6 +272,15 @@ void MountingManager::apply(SurfaceId surfaceId, const ShadowViewMutationList &m
       }
       default:
         break;
+    }
+  }
+  if (!reordered.empty()) {
+    std::sort(reordered.begin(), reordered.end());
+    reordered.erase(std::unique(reordered.begin(), reordered.end()), reordered.end());
+    for (Tag parent : reordered) {
+      if (const auto *node = tree_.find(parent)) {
+        backend_->reorderChildren(surfaceId, parent, node->children);
+      }
     }
   }
   for (const auto &change : screens_->settle(tree_)) {

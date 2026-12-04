@@ -46,6 +46,17 @@ class MountingBackend {
   virtual void insertChild(SurfaceId surfaceId, Tag parent, Tag child, int index) = 0;
   virtual void removeChild(SurfaceId surfaceId, Tag parent, Tag child, int index) = 0;
 
+  // Whether `child`, removed from `parent` and inserted into it again in one transaction, can be
+  // left where it is and put in place by `reorderChildren` instead. Fabric's differ moves a row by
+  // removing and inserting every row between its old place and its new one, and a toolkit that
+  // tears a view down on removal pays for each. False, the default, takes the remove and insert.
+  virtual bool canMove(Tag /*parent*/, Tag /*child*/) const {
+    return false;
+  }
+  // Put the children of `parent` in `order`, the transaction's last word on them: a move that
+  // `canMove` allowed is applied here, once, after the transaction's inserts and removes.
+  virtual void reorderChildren(SurfaceId /*surfaceId*/, Tag /*parent*/, const std::vector<Tag> & /*order*/) {}
+
   virtual void updateProps(const ShadowView &view) = 0;
   virtual void updateState(const ShadowView &view) = 0;
   virtual void updateLayout(const ShadowView &view) = 0;

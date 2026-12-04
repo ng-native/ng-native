@@ -488,5 +488,7 @@ includes. It needs Android 8 (API 26) or later. Expo Go does not have it, and ma
   something on the machine (CocoaPods, a JDK, the Android SDK) says so there.
 - **No simulator or emulator of that name:** the error lists the ones there are.
 - **The app did not connect:** the app crashed at launch, or its entry does not call
-  `startDeviceTests()` when `EXPO_PUBLIC_DEVICE_TESTS` is set.
+  `startDeviceTests()` when `EXPO_PUBLIC_DEVICE_TESTS` is set. An app that exits before it connects
+  is launched once more, after its crash is printed, and the run fails only when that launch exits
+  too.
 - **Port 51730 is in use:** another Vitest run still has it.

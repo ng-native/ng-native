@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -2101,6 +2102,12 @@ std::optional<SvgElement> SvgDrawings::element(const ViewTree &tree, Tag tag) co
   }
   if (reader_) {
     return reader_(*found->view.props);
+  }
+  // Only react-native-svg's views are an svg's elements, and each is named `RNSVG...`. Asked by
+  // name first: the glue tries a dozen dynamic_casts, every one a miss for any other view, and this
+  // is asked of a parent on every insert and remove, which was 3% of the main thread building a list.
+  if (std::string_view(found->view.componentName).rfind("RNSVG", 0) != 0) {
+    return std::nullopt;
   }
   const auto &glue = libraryGlue().svgElement;
   return glue ? glue(*found->view.props) : std::nullopt;

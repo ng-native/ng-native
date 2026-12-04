@@ -72,7 +72,8 @@ export interface DevicePoolOptions {
   /**
    * How long to wait for an app to connect, in milliseconds. Default 60 seconds for an app opened
    * by hand, and ten minutes for one the pool launched, which can be building first (the desktop
-   * host builds itself on its first run); a launched app that exits fails at once either way.
+   * host builds itself on its first run). A launched app that exits before it connects is launched
+   * once more, and a second exit fails at once.
    */
   connectTimeout?: number;
   /**
@@ -261,13 +262,16 @@ class DeviceWorker implements PoolWorker {
     const timeout = this.options.connectTimeout ?? 600_000;
     const deadline = Date.now() + timeout;
     const window = Math.min(RELAUNCH_MS, timeout / LAUNCHES);
-    for (let launches = 1; ; launches++) {
+    const tries = { launches: 1, exits: 0 };
+    for (;;) {
       const launched = app;
       // A claim for this launch alone, given up when its window ends or the app ends: one left
       // waiting would take the next app, or a session of the app stopped for being late.
       const claiming = new AbortController();
       let late = false;
+      let exited = false;
       const early = launched.exited.then((how) => {
+        exited = true;
         const error = new Error(`The app exited before it connected (${how}).${lastOutputs()}`);
         return crashReportOf(launch, this.launchedAt).then((report) => {
           if (report) error.message += `\n${report}`;
@@ -278,7 +282,7 @@ class DeviceWorker implements PoolWorker {
       // An app that does not connect in its window is launched afresh, but for the last: one whose
       // first look for Metro failed, on a runner too busy for Metro to answer, never asks again.
       const timer =
-        launches < LAUNCHES
+        tries.launches < LAUNCHES
           ? setTimeout(() => ((late = true), claiming.abort()), window)
           : undefined;
       try {
@@ -293,16 +297,13 @@ class DeviceWorker implements PoolWorker {
         ]);
         break;
       } catch (error) {
-        if (!late) throw error;
+        const again = launchAgain(tries, error as Error, { exited, late, window });
+        if (!again) throw error;
+        progress(this.options.platform ?? 'app', again, this.launchedAt);
       } finally {
         clearTimeout(timer);
         claiming.abort();
       }
-      progress(
-        this.options.platform ?? 'app',
-        `not connected after ${Math.round(window / 1000)}s; launching it again`,
-        this.launchedAt,
-      );
       // Stopped before the next claim is made: its poll closes with it, so it is no app to take.
       await launched.stop();
       app = await launchApp();
@@ -611,6 +612,8 @@ const START_WAIT_MS = 20_000;
 /** How long a launched app has to connect before it is launched afresh, and how many launches. */
 const RELAUNCH_MS = 90_000;
 const LAUNCHES = 3;
+/** How many times an app that exits before it connects is launched again. */
+const EXIT_RELAUNCHES = 1;
 
 /** The platforms a reference screenshot can be named for. */
 const SCREENSHOT_PLATFORMS = new Set(['ios', 'android', 'macos']);
@@ -1214,6 +1217,25 @@ function lastOutput(whose: string, text: string | undefined): string {
 }
 
 /** What a launcher can say of a lost app's crash: nothing, rather than a failure of its own. */
+/**
+ * Why an app that did not connect is launched again, counting the launch in `tries`, or nothing
+ * when it is not. An app's first launch on a fresh device can die in its own startup while the
+ * next comes up: one that exits is launched once more, and a second exit fails the start.
+ */
+function launchAgain(
+  tries: { launches: number; exits: number },
+  error: Error,
+  how: { exited: boolean; late: boolean; window: number },
+): string | undefined {
+  if (how.exited && tries.exits < EXIT_RELAUNCHES) {
+    tries.exits++;
+    return `${error.message}\nLaunching it again`;
+  }
+  if (how.exited || !how.late) return undefined;
+  tries.launches++;
+  return `not connected after ${Math.round(how.window / 1000)}s; launching it again`;
+}
+
 async function crashReportOf(launch: AppLauncher, since: number): Promise<string | undefined> {
   try {
     return await launch.crashReport?.(since);

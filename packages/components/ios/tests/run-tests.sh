@@ -31,7 +31,7 @@ xcrun --sdk iphonesimulator clang++ -std=c++20 -fobjc-arc -fmodules -bundle \
   -I "$here/stubs" -F "$platform/Developer/Library/Frameworks" \
   -Xlinker -rpath -Xlinker "$platform/Developer/Library/Frameworks" \
   -framework XCTest -framework UIKit -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers \
-  "$here/NgNativeComponentsTests.mm" "$ios/NgNativeViewBinder.mm" "$ios/NgNativeMenuBuilding.mm" \
+  "$here/NgNativeComponentsTests.mm" "$here/NgNativeMountingMovesTests.mm" "$ios/NgNativeMountingMoves.mm" "$ios/NgNativeViewBinder.mm" "$ios/NgNativeMenuBuilding.mm" \
   "$ios/NgNativeResponderHooks.mm" "$ios/NgNativeUndoSteps.mm" "$ios/NgNativeDropItems.mm" \
   "$ios/NgNativeSplitViewDelegate.mm" \
   "$ios/NgNativeSceneKeys.mm" "$ios/NgNativePressMenu.mm" "$ios/NgNativeButtonMetrics.mm" \

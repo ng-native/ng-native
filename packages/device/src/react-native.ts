@@ -170,6 +170,11 @@ export interface ReactNative {
     getInitialURL(): Promise<string | null>;
     openURL(url: string): Promise<unknown>;
     openSettings(): Promise<void>;
+    /** Android only. */
+    sendIntent?(
+      action: string,
+      extras?: { key: string; value: string | number | boolean }[],
+    ): Promise<void>;
     addEventListener(event: 'url', handler: (event: { url: string }) => void): { remove(): void };
   };
 }

@@ -26,6 +26,13 @@ class FakeBackend final : public MountingBackend, public DesktopPropsSink {
   void deleteView(SurfaceId surfaceId, Tag tag) override;
   void insertChild(SurfaceId surfaceId, Tag parent, Tag child, int index) override;
   void removeChild(SurfaceId surfaceId, Tag parent, Tag child, int index) override;
+  // Whether a child removed and inserted again under one parent may be reordered instead: off by
+  // default, so a test sees the inserts and removes a toolkit without moves would.
+  bool movable = false;
+  bool canMove(Tag /*parent*/, Tag /*child*/) const override {
+    return movable;
+  }
+  void reorderChildren(SurfaceId surfaceId, Tag parent, const std::vector<Tag> &order) override;
   void updateProps(const ShadowView &view) override;
   void updateState(const ShadowView &view) override;
   void updateLayout(const ShadowView &view) override;

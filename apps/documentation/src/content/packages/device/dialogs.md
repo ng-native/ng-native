@@ -38,24 +38,25 @@ The buttons keep the platform's own order: on iOS, Cancel on the left and the co
 the right.
 
 `ask(title, options?)` asks for a line of text on iOS, macOS and Linux, and resolves to `null` if
-canceled. Android has no native prompt through this API, so the call resolves to `null` there.
+canceled. Android has no native prompt through React Native, so there the call resolves to `null`
+unless the app provides [`provideNativeDialogs()`](/packages/expo/dialogs) from `@ng-native/expo`,
+which shows the platform's alert dialog with a text field in a development or release build.
 
 `choose(title, choices)` offers a short list of `Choice`s (`{ label, style? }`, with `style` one of
 `'default' | 'cancel' | 'destructive'`) and resolves to the index chosen, or `null` if dismissed. It
 picks the platform's own idiom - an action sheet on iOS, a dialog on Android - so the call site
 writes the intent once. It appends a Cancel choice on both platforms if the list does not already
 have one, because neither an action sheet nor an Android alert should be a dead end. Android's own
-dialog holds at most three buttons, cancel included; past that the platform silently drops the rest,
-so `choose()` logs a console error naming the fix rather than showing a list some of whose choices
-nobody could ever reach - reach for a select built on your own control or an action-sheet-shaped
-list instead for anything longer. On the desktop it is an alert with a button for each choice; on
-Linux more than three stack one above another, as libadwaita stacks buttons that do not fit side by
-side.
+dialog holds at most three buttons, cancel included, so a longer list is a dialog of rows instead,
+one per choice, with the cancel as its button; Back and a tap outside dismiss it. A row is not
+painted red for a `destructive` choice. On the desktop it is an alert with a button for each choice;
+on Linux more than three stack one above another, as libadwaita stacks buttons that do not fit side
+by side.
 
 `choose(title, choices, { message })` adds the smaller line under the title that says what a
 choice does, such as the explanation under a destructive one. On iOS it is the action sheet's
 message, shown under the title; on Android it is the dialog's message, between the title and the
-buttons.
+buttons, and in a dialog of rows, which shows no message, a second line of the title.
 
 ```ts
 const choice = await this.dialogs.choose(
