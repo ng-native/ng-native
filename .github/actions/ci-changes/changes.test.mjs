@@ -86,6 +86,25 @@ test('runtime, registry, and setup changes keep their verification', () => {
   assert.equal(classify(['pnpm-lock.yaml'])['desktop-linux'], true);
 });
 
+test('a Node test file alone runs no mobile job, and a device test still does', () => {
+  for (const file of [
+    'examples/canary/src/app/browse/browse.test.ts',
+    'packages/testing/src/device/native-build.node.test.ts',
+    'packages/fabric/src/style/cascade.test.ts',
+  ]) {
+    const jobs = selected([file]);
+    for (const name of ['native', 'native-ios', 'device']) {
+      assert.ok(!jobs.includes(name), `${file} selected ${name}`);
+    }
+  }
+  assert.ok(selected(['examples/canary/src/device-tests/phone/list.device.ts']).includes('device'));
+  const mixed = selected([
+    'examples/canary/src/app/browse/browse.test.ts',
+    'examples/canary/src/app/browse/browse.ts',
+  ]);
+  assert.ok(mixed.includes('native') && mixed.includes('device'));
+});
+
 test('only what the Android smoke test covers skips the iOS one', () => {
   for (const file of [
     'packages/web-compat/src/document.ts',
