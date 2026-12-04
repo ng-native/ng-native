@@ -198,6 +198,15 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "francesco-agnoletto",
+      "name": "Francesco Agnoletto",
+      "avatar_url": "https://avatars.githubusercontent.com/u/11630180?v=4",
+      "profile": "https://francesco-agnoletto.com/",
+      "contributions": [
+        "infra"
+      ]
     }
   ],
   "contributorsPerLine": 7,
