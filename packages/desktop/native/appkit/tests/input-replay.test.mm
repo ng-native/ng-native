@@ -23,6 +23,7 @@ TEST_CASE("a replayed scroll moves the scroll view under its point, though the p
   scroll.documentView = [[NGNFlippedTestView alloc] initWithFrame:NSMakeRect(0, 0, 300, 4000)];
   window.contentView = scroll;
   // On screen, as a dev run's window is, though never key.
+  window.animationBehavior = NSWindowAnimationBehaviorNone;
   [window orderFront:nil];
   [window layoutIfNeeded];
   REQUIRE(scroll.contentView.bounds.origin.y == 0);
@@ -197,6 +198,7 @@ TEST_CASE("a press a view tracks in its own loop gets its drags and release, and
   window.releasedWhenClosed = NO;
   NGNTrackingTestView *view = [[NGNTrackingTestView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
   window.contentView = view;
+  window.animationBehavior = NSWindowAnimationBehaviorNone;
   [window orderFront:nil];
   auto script = ngn::parseInputScript("down 50 50\ndrag 60 60\nup 60 60\ndown 100 50\nup 100 50\n");
   REQUIRE_FALSE(script.error);
@@ -225,6 +227,7 @@ TEST_CASE("the steps after a tracked press's release wait for the press to end")
   NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(150, 150, 140, 24)];
   [view addSubview:field];
   view.focusOnRelease = field;
+  window.animationBehavior = NSWindowAnimationBehaviorNone;
   [window orderFront:nil];
   // The press's view has the keyboard until the release moves it to the field.
   REQUIRE([window makeFirstResponder:view]);
@@ -253,6 +256,7 @@ TEST_CASE("a key step reaches an alert a tracked press's release runs, so the pr
   window.contentView = view;
   NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(150, 150, 140, 24)];
   [view addSubview:field];
+  window.animationBehavior = NSWindowAnimationBehaviorNone;
   [window orderFront:nil];
   __block NSModalResponse response = 0;
   __block bool timedOut = false;
@@ -313,6 +317,7 @@ TEST_CASE("a type step reaches the field of an alert a tracked press's release r
   window.releasedWhenClosed = NO;
   NGNTrackingTestView *view = [[NGNTrackingTestView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
   window.contentView = view;
+  window.animationBehavior = NSWindowAnimationBehaviorNone;
   [window orderFront:nil];
   [NSApp deactivate];
   __block NSString *typed = nil;

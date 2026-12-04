@@ -112,8 +112,9 @@ TEST_CASE("renderHtmlPdf lays HTML out on pages of the size asked, breaking wher
   CHECK(rendered.pages == 3);
   CHECK(rendered.pdf.pageCount == 3);
   NSRect box = [[rendered.pdf pageAtIndex:0] boundsForBox:kPDFDisplayBoxMediaBox];
-  CHECK(box.size.width == doctest::Approx(595));
-  CHECK(box.size.height == doctest::Approx(842));
+  // A default printer that knows A4 can snap the paper to its exact size, 595.28 by 841.89.
+  CHECK(box.size.width == doctest::Approx(595).epsilon(0.002));
+  CHECK(box.size.height == doctest::Approx(842).epsilon(0.002));
   CHECK([[rendered.pdf pageAtIndex:0].string containsString:@"Invoice 1042"]);
   CHECK([[rendered.pdf pageAtIndex:2].string containsString:@"Third"]);
 }
