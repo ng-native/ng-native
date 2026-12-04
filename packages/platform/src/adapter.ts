@@ -82,6 +82,7 @@ import {
 import { calmLoadingBanner, type LoadingBanner } from './dev-loading-view.ts';
 import { installHotEpoch } from './hot-epoch.ts';
 import { afterLogBoxStops, watchLogBoxSurface } from './logbox-surface.ts';
+import { installNativeMounting } from './native-mounting.ts';
 import { onSurfaceStop } from './surface-stop.ts';
 
 /**
@@ -1738,6 +1739,7 @@ export function mount(
   }
   installDeferTriggers();
   installNodeGlobal();
+  installNativeMounting();
   const { providers: extraProviders = [], inputs = {}, bindings, ...engineOptions } = options;
   // The factory needs the engine and the engine needs the factory's dirty hook, so the hook is
   // handed over once both exist rather than through the constructor.
