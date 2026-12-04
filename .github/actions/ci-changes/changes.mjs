@@ -39,6 +39,9 @@ export function classify(files, desktopPinsChanged = true) {
   const mobile = (file, workflow) =>
     product(file) &&
     !mobileIrrelevant.test(file) &&
+    // A Node test (`*.test.ts`) is never bundled into the app nor run on a device, where the
+    // tests are `*.device.ts`; the `tests` and coverage jobs run it.
+    !file.endsWith('.test.ts') &&
     // The canary uses the desktop package's Expo plugin, but never builds the desktop host.
     !file.startsWith('packages/desktop/native/') &&
     !file.startsWith('packages/desktop/bin/') &&
