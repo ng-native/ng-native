@@ -285,6 +285,65 @@ describe('trimming the heap after the idle collection', () => {
     }
   });
 
+  it('trims after an idle collection that took longer than 8 ms', () => {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+    let clock = 0;
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => clock },
+    });
+    try {
+      // The idle collection also frees what the removed rows left, so it is the long one.
+      gcTakes = (count) => {
+        clock += count === 1 ? 40 : 2;
+      };
+      removeRows(600);
+      elapse(10_000);
+      // 116 down to the 20 MB floor, a segment a collection, then two that leave it no smaller.
+      assert.equal(heap, 20 * MB);
+      assert.equal(collections, 26);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'performance', had);
+    }
+  });
+
+  it('does not trim after the collection the app kept busy past ten seconds', () => {
+    removeRows(600);
+    // A change every half second: the idle collection never comes, the one at ten seconds does.
+    for (let at = 500; at < 10_000; at += 500) {
+      elapse(500);
+      engine.appendChild(engine.root, engine.createElement('view'));
+      engine.commit();
+    }
+    elapse(600);
+    assert.equal(collections, 1, 'the collection at ten seconds');
+    elapse(10_000);
+    assert.equal(collections, 1, 'and no trim among the work of the app');
+  });
+
+  it('stops trimming at a turn that comes late, the thread held up by other work', () => {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+    let clock = 0;
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => clock },
+    });
+    try {
+      removeRows(600);
+      for (let at = 0; at < 10_000; at++) {
+        // 40 ms of other work just after the fourth trimming collection.
+        if (at === 1000 + 16 * 4 + 1) clock += 40;
+        clock++;
+        mock.timers.tick(1);
+      }
+      // The idle collection and four trimming ones, then the late turn gives up.
+      assert.equal(collections, 5);
+      assert.ok(heap > floor);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'performance', had);
+    }
+  });
+
   it('collects once where the runtime reports no heap size', () => {
     delete scope.HermesInternal;
     engine.dispose();
