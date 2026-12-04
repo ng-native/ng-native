@@ -307,6 +307,43 @@ describe('trimming the heap after the idle collection', () => {
     }
   });
 
+  it('does not trim after the collection the app kept busy past ten seconds', () => {
+    removeRows(600);
+    // A change every half second: the idle collection never comes, the one at ten seconds does.
+    for (let at = 500; at < 10_000; at += 500) {
+      elapse(500);
+      engine.appendChild(engine.root, engine.createElement('view'));
+      engine.commit();
+    }
+    elapse(600);
+    assert.equal(collections, 1, 'the collection at ten seconds');
+    elapse(10_000);
+    assert.equal(collections, 1, 'and no trim among the work of the app');
+  });
+
+  it('stops trimming at a turn that comes late, the thread held up by other work', () => {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+    let clock = 0;
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => clock },
+    });
+    try {
+      removeRows(600);
+      for (let at = 0; at < 10_000; at++) {
+        // 40 ms of other work just after the fourth trimming collection.
+        if (at === 1000 + 16 * 4 + 1) clock += 40;
+        clock++;
+        mock.timers.tick(1);
+      }
+      // The idle collection and four trimming ones, then the late turn gives up.
+      assert.equal(collections, 5);
+      assert.ok(heap > floor);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'performance', had);
+    }
+  });
+
   it('collects once where the runtime reports no heap size', () => {
     delete scope.HermesInternal;
     engine.dispose();

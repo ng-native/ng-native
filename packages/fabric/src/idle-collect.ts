@@ -27,9 +27,10 @@
  * shrunk within the last `trimPatience` of them, up to `trimMax`, and while none of those takes
  * longer than `trimBudgetMs`: a collection costs what is still live, and an app holding a lot of
  * data should not have its JavaScript wait that long, again and again, for memory it may grow back
- * into. A commit
- * that changed something stops it: the app is busy again, and its next idle collection starts it
- * again.
+ * into. The trim stays out of the app's way: it follows only the idle collection, never the one
+ * `maxWaitMs` forced on a busy app; a commit that changed something stops it; and so does a turn
+ * that comes more than `trimMs` late, because something else held the JavaScript thread. The app's
+ * next idle collection starts it again.
  */
 export class IdleCollector {
   private destroyed = 0;
@@ -96,12 +97,12 @@ export class IdleCollector {
   committed(changed: boolean): void {
     if (changed) this.stopTrimming();
     if (this.disposed || !this.collect || this.destroyed < this.threshold) return;
-    this.deadline ??= setTimeout(() => this.run(), this.maxWaitMs);
+    this.deadline ??= setTimeout(() => this.run(false), this.maxWaitMs);
     if (this.timer !== null) {
       if (!changed) return;
       clearTimeout(this.timer);
     }
-    this.timer = setTimeout(() => this.run(), this.idleMs);
+    this.timer = setTimeout(() => this.run(true), this.idleMs);
   }
 
   /** The engine is going away: no collection on its behalf, from a commit after it either. */
@@ -111,11 +112,15 @@ export class IdleCollector {
     this.stopTrimming();
   }
 
-  /** Only a commit sets the timers, and one that destroyed enough changed something: no trim runs. */
-  private run(): void {
+  /**
+   * Only a commit sets the timers, and one that destroyed enough changed something: no trim runs.
+   * The heap is trimmed only after the collection the app's being idle (`idle`) set off: the one
+   * `maxWaitMs` forced finds it busy, and the trim would land among its work.
+   */
+  private run(idle: boolean): void {
     this.stop();
     this.destroyed = 0;
-    this.collectAndTrim(this.size(), 0, 0);
+    this.collectAndTrim(idle ? this.size() : undefined, 0, 0);
   }
 
   /**
@@ -124,7 +129,8 @@ export class IdleCollector {
    * not go under it, `count` how many trimmed so far. A trimming one that took longer than
    * `trimBudgetMs` is the last. The idle collection, `count` 0, is not held to it: it also frees what
    * the removed views left, which a large list makes long, and the heap they grew is what the
-   * trimming gives back.
+   * trimming gives back. A trimming one that comes more than `trimMs` late does not run: whatever
+   * held the JavaScript thread up is work the app is doing, and the trim leaves it alone.
    */
   private collectAndTrim(smallest: number | undefined, stalled: number, count: number): void {
     const started = now();
@@ -135,8 +141,10 @@ export class IdleCollector {
     stalled = size < smallest ? 0 : stalled + 1;
     if (stalled >= this.trimPatience || count >= this.trimMax) return;
     if (count > 0 && took > this.trimBudgetMs) return;
+    const due = now() + this.trimMs;
     this.trim = setTimeout(() => {
       this.trim = null;
+      if (now() - due > this.trimMs) return;
       this.collectAndTrim(Math.min(size, smallest), stalled, count + 1);
     }, this.trimMs);
   }
