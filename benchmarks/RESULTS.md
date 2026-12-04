@@ -6,8 +6,9 @@ The latest run of the suite in [WORKLOAD.md](WORKLOAD.md), produced by `harness/
 from [`results/macos-2026-12-01.json`](results/macos-2026-12-01.json). iOS:
 [`results/ios-2026-12-01.json`](results/ios-2026-12-01.json), with ng-native measured again with
 every change in place
-([`results/ios-2026-12-01-ng-native.json`](results/ios-2026-12-01-ng-native.json)).
-Release builds, the screen unlocked, App Nap off, one app at a time. [FINDINGS.md](FINDINGS.md) says
+([`results/ios-2026-12-01-ng-native.json`](results/ios-2026-12-01-ng-native.json)). Android:
+[`results/android-2026-12-04.json`](results/android-2026-12-04.json), on a Pixel 9a, with `main`
+as of 2026-12-04. Release builds, the screen unlocked, App Nap off, one app at a time. [FINDINGS.md](FINDINGS.md) says
 what the numbers mean for ng-native.
 
 Read with these in mind:
@@ -19,6 +20,11 @@ Read with these in mind:
 - **ng-native and React Native wait for the main thread** before an operation counts as done (a
   round trip through `AppState`): both commit on the JavaScript thread and mount afterwards. The web
   views count from the paint, Flutter from the end of its frame, SwiftUI from the display link.
+- **Android is a phone, not a simulator,** and slows as it heats: the same app's times moved by up
+  to 40% between runs on one day. Compare the two Android apps within one run, and Android with
+  nothing else.
+- **Android launch times include `am start`**, run in the same `adb shell` as the clock reading,
+  and its memory is `TOTAL PSS` from `dumpsys meminfo`, not `phys_footprint`.
 - **Tauri's times are whole milliseconds:** WKWebView rounds `performance.now()`.
 - **Memory is the whole process family:** Electron's helpers and WebKit's WebContent, GPU and
   Networking processes count against the app that started them.
@@ -141,5 +147,52 @@ Apple M4 Pro, 48 GB, macOS 26.6.2. 2026-12-01 and 2026-12-02. 5 timed launches a
 - **ng-native**: Benchmark 61.4
 - **React Native**: Benchmark 54.7
 - **Flutter**: Runner 159.1
+
+</details>
+
+## Android
+
+Pixel 9a (Google Tensor G4), Android 17. 2026-12-04. 5 timed launches after a warm-up, 8 timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.
+
+### Size, launch and idle
+
+|                                 | ng-native | React Native |
+| ------------------------------- | --------: | -----------: |
+| App size (MB)                   |      23.3 |     **21.3** |
+| Download, zipped (MB)           |      23.3 |     **21.3** |
+| Launch to first frame (ms)      |   **297** |          338 |
+| First launch after install (ms) |   **284** |          368 |
+| Idle memory (MB)                |     121.8 |    **111.8** |
+| Processes                       |     **1** |        **1** |
+| Idle CPU (%)                    |  **3.20** |     **3.20** |
+| Idle wakeups (/s)               |         - |            - |
+
+### Memory under load (MB)
+
+|                                  | ng-native | React Native |
+| -------------------------------- | --------: | -----------: |
+| 1,000 rows                       | **216.6** |        232.8 |
+| 10,000 rows                      |    1011.6 |    **987.1** |
+| Cleared again                    | **806.9** |        926.0 |
+| Empty again after the operations | **509.2** |        594.7 |
+
+### Operations (ms, median)
+
+|              |  ng-native | React Native |
+| ------------ | ---------: | -----------: |
+| `create1k`   |    1534.54 |  **1223.96** |
+| `replace1k`  |    1777.01 |  **1409.41** |
+| `update10th` | **334.52** |       375.78 |
+| `select`     |  **99.49** |       124.80 |
+| `swap`       |     618.10 |   **558.26** |
+| `remove`     | **329.95** |       356.66 |
+| `create10k`  |   29615.38 | **27342.72** |
+| `append1k`   |    2166.88 |  **1652.41** |
+| `clear`      |     133.64 |   **100.91** |
+
+<details><summary>Idle memory by process</summary>
+
+- **ng-native**: dev.ngnative.bench 121.8
+- **React Native**: dev.ngnative.bench 111.8
 
 </details>

@@ -22,6 +22,13 @@ the two run alternately in the same session so the machine's load falls on both.
 - **Moving rows on iOS costs what React Native's does** (swap 544 ms against 548): React Native's
   differ sends a swap of two rows in 1,000 as a removal and reinsertion of every row between them,
   and UIKit mounts each. On macOS the desktop host now collapses that to one reorder (22 ms).
+- **On Android it is level with React Native, slower to build and quicker to update.** On a Pixel
+  9a, creating 1,000 rows takes 1.5 s against React Native's 1.2 s, while selecting a row, updating
+  every tenth and removing one are each 7 to 20% quicker (99, 335 and 330 ms against 125, 376 and
+  357). Memory is level: 1,012 MB with 10,000 rows against 987, and 509 MB once empty again after
+  the operations against 595. Building rows and small updates take three to four times as long as
+  on the iOS simulator (create 1,000 rows 1.5 s against 377 ms, select 99 against 34): the phone's
+  CPU more than the platform, as the JavaScript thread is most of that time.
 
 ## What was changed, and what it gained
 
@@ -108,6 +115,17 @@ as `:nth-child(odd)` or `* + *`, still turns sharing off for its sheet.
   off for every app and refuses to run with the screen locked.
 
 ## What is left
+
+- **Android drawing, in React Native 0.88.** Every change to a view with many children makes
+  Android record that view's drawing again, and React Native 0.88's `ReactViewGroup.drawChild` asks
+  every sibling for a blend mode for each child it draws: about a million lookups for a list of
+  1,000 rows, about two thirds of the recording. Replacing the view to skip it took `remove` from
+  265 to 125 ms and `update10th` from 285 to 150 on the Pixel, but it replaces the view behind
+  every element of every app, so it stays out of ng-native. React Native 0.89 fixes it
+  (facebook/react-native#59016), which arrives with Expo SDK 59 and needs no change here.
+- **Android creation (1.5 s against React Native's 1.2 s).** Most of it is the JavaScript thread,
+  and 72% of that is Hermes running ng-native's and Angular's code, against 11% in React Native's
+  commit and layout. It is the same work as iOS creation below, on a slower CPU.
 
 - **iOS creation (377 ms against React Native's 236).** The remaining JavaScript is spread thin:
   Angular's view creation about a quarter, the CSS engine's reconcile, resolve and merge about
