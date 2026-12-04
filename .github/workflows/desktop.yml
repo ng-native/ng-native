@@ -82,7 +82,7 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && github.event.pull_request.draft != true &&
-      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       ((github.event_name == 'push' || github.event_name == 'pull_request') &&
       (needs.changes.outputs.desktop-core != 'false')))
     runs-on: ubuntu-latest
@@ -95,7 +95,9 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends ninja-build lld
 
       # Keyed by the pins the compiles read, so a bump of any starts a fresh set; a near miss
-      # restores the latest, which still holds every file the change did not reach.
+      # restores the latest, which still holds every file the change did not reach. The nightly
+      # schedule runs this job too and saves it: a push to main saves it only when the path filter
+      # lets the job run, and an entry nothing refreshes is left to be evicted.
       - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
           key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/desktop/native/scripts/fetch.sh', 'pnpm-lock.yaml') }}
