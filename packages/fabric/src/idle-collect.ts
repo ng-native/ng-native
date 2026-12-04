@@ -24,9 +24,10 @@
  * down. After the views of a large list are freed, the heap they grew stays mapped, around a
  * hundred megabytes, until enough collections have run. So after the idle collection, more run, one
  * every `trimMs` (between them the app answers whatever came in), while the heap shrinks or has
- * shrunk within the last `trimPatience` of them, up to `trimMax`, and while none takes longer than
- * `trimBudgetMs`: a collection costs what is still live, and an app holding a lot of data should not
- * have its JavaScript wait that long, again and again, for memory it may grow back into. A commit
+ * shrunk within the last `trimPatience` of them, up to `trimMax`, and while none of those takes
+ * longer than `trimBudgetMs`: a collection costs what is still live, and an app holding a lot of
+ * data should not have its JavaScript wait that long, again and again, for memory it may grow back
+ * into. A commit
  * that changed something stops it: the app is busy again, and its next idle collection starts it
  * again.
  */
@@ -120,8 +121,10 @@ export class IdleCollector {
   /**
    * A collection, then another after `trimMs` while the heap shrank within the last
    * `trimPatience` of them: `smallest` is the least it has been, `stalled` how many in a row did
-   * not go under it, `count` how many trimmed so far. One that took longer than `trimBudgetMs` is
-   * the last.
+   * not go under it, `count` how many trimmed so far. A trimming one that took longer than
+   * `trimBudgetMs` is the last. The idle collection, `count` 0, is not held to it: it also frees what
+   * the removed views left, which a large list makes long, and the heap they grew is what the
+   * trimming gives back.
    */
   private collectAndTrim(smallest: number | undefined, stalled: number, count: number): void {
     const started = now();
@@ -130,7 +133,8 @@ export class IdleCollector {
     const size = this.size();
     if (smallest === undefined || size === undefined) return;
     stalled = size < smallest ? 0 : stalled + 1;
-    if (stalled >= this.trimPatience || count >= this.trimMax || took > this.trimBudgetMs) return;
+    if (stalled >= this.trimPatience || count >= this.trimMax) return;
+    if (count > 0 && took > this.trimBudgetMs) return;
     this.trim = setTimeout(() => {
       this.trim = null;
       this.collectAndTrim(Math.min(size, smallest), stalled, count + 1);

@@ -285,6 +285,28 @@ describe('trimming the heap after the idle collection', () => {
     }
   });
 
+  it('trims after an idle collection that took longer than 8 ms', () => {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+    let clock = 0;
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => clock },
+    });
+    try {
+      // The idle collection also frees what the removed rows left, so it is the long one.
+      gcTakes = (count) => {
+        clock += count === 1 ? 40 : 2;
+      };
+      removeRows(600);
+      elapse(10_000);
+      // 116 down to the 20 MB floor, a segment a collection, then two that leave it no smaller.
+      assert.equal(heap, 20 * MB);
+      assert.equal(collections, 26);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'performance', had);
+    }
+  });
+
   it('collects once where the runtime reports no heap size', () => {
     delete scope.HermesInternal;
     engine.dispose();
