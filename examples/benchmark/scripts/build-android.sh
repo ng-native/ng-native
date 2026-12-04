@@ -55,8 +55,10 @@ build_side() {
   (cd "$out" && zip -q -0 unsigned.apk assets/index.android.bundle)
   rm -f "$apk"
   "$tools/zipalign" -f -p 4 "$out/unsigned.apk" "$out/aligned.apk"
+  # No v4 signature: it is a separate .idsig file, for incremental installs only.
   "$tools/apksigner" sign --ks "$shell/debug.keystore" --ks-pass pass:android \
-    --key-pass pass:android --ks-key-alias androiddebugkey --out "$apk" "$out/aligned.apk"
+    --key-pass pass:android --ks-key-alias androiddebugkey --v4-signing-enabled false \
+    --out "$apk" "$out/aligned.apk"
   rm -rf "$out"
   echo "$apk: $(($(stat -f%z "$apk") / 1024)) KB"
 }
