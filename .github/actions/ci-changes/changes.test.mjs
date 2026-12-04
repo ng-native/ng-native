@@ -30,6 +30,16 @@ test('public prose builds the site and internal prose only needs formatting', ()
   ]);
 });
 
+test('the benchmark suite only needs the workspace checks', () => {
+  for (const file of [
+    'benchmarks/RESULTS.md',
+    'benchmarks/harness/run.mjs',
+    'benchmarks/apps/flutter/lib/main.dart',
+  ]) {
+    assert.deepEqual(selected([file]), ['workspace'], file);
+  }
+});
+
 test('docs site code needs Nx and the site build', () => {
   assert.deepEqual(selected(['apps/documentation/build/markdown.ts', article]), [
     'workspace',

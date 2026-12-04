@@ -1,0 +1,32 @@
+[
+  {
+    "id": "ng-native",
+    "macos": {
+      "build": "pnpm run bench:macos",
+      "app": "dist/macos/Benchmark.app"
+    },
+    "ios": {
+      "build": "sh scripts/build-ios.sh ng-native",
+      "app": "dist/ios/ng-native.app",
+      "bundleId": "dev.ngnative.bench.ngnative"
+    },
+    "android": {
+      "build": "sh scripts/build-android.sh ng-native",
+      "apk": "dist/android/ng-native.apk",
+      "package": "dev.ngnative.bench"
+    }
+  },
+  {
+    "id": "react-native",
+    "ios": {
+      "build": "sh scripts/build-ios.sh react-native",
+      "app": "dist/ios/react-native.app",
+      "bundleId": "dev.ngnative.bench.reactnative"
+    },
+    "android": {
+      "build": "sh scripts/build-android.sh react-native",
+      "apk": "dist/android/react-native.apk",
+      "package": "dev.ngnative.bench"
+    }
+  }
+]

@@ -1,0 +1,15 @@
+# The benchmark apps are their own pnpm workspace, kept out of the root one so the comparison apps'
+# dependencies (Electron, Tauri, the Angular CLI) never touch the root lockfile.
+packages:
+  - apps/web
+  - apps/electron
+  - apps/tauri
+
+allowBuilds:
+  # @electron/packager downloads the Electron build it packages, so the npm package's own download
+  # of the binary is not needed.
+  electron: false
+  esbuild: true
+  '@parcel/watcher': false
+  lmdb: false
+  msgpackr-extract: false

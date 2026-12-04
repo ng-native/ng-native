@@ -1,0 +1,12 @@
+{
+  "id": "flutter",
+  "macos": {
+    "build": "flutter build macos --release && rm -rf dist/macos && mkdir -p dist/macos && ditto build/macos/Build/Products/Release/bench.app dist/macos/bench.app",
+    "app": "dist/macos/bench.app"
+  },
+  "ios": {
+    "build": "flutter build ios --simulator --debug && rm -rf dist/ios && mkdir -p dist/ios && ditto build/ios/iphonesimulator/Runner.app dist/ios/Runner.app",
+    "app": "dist/ios/Runner.app",
+    "bundleId": "dev.ngnative.bench.flutter"
+  }
+}

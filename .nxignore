@@ -1,0 +1,3 @@
+# The cross-framework benchmark suite is a pnpm workspace of its own (benchmarks/pnpm-workspace.yaml),
+# with its own dependencies: none of its apps is a project of this one.
+benchmarks/

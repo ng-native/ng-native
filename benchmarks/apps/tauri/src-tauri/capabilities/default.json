@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The benchmark window needs no plugin permissions: it only invokes the app's own quit command.",
+  "windows": ["main"],
+  "permissions": []
+}

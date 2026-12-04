@@ -13,8 +13,11 @@ const gtkTest = 'packages/desktop/native/gtk/tests/';
 const osTest = (file) => file.startsWith(appkitTest) || file.startsWith(gtkTest);
 const workflowFiles = '.github/workflows/';
 const tooling = /^\.github\/actions\/(?:setup|ci-changes)\//;
+// The cross-framework benchmark suite is its own pnpm workspace, run by hand on a Mac: formatting is
+// all CI checks of it.
+const benchmarks = 'benchmarks/';
 const mobileIrrelevant =
-  /^(?:apps\/documentation\/|examples\/(?!canary\/)|packages\/(?:eslint-plugin|integration-tests|migrate|nx|schematics)\/|template(?:-desktop)?\/)/;
+  /^(?:benchmarks\/|apps\/documentation\/|examples\/(?!canary\/)|packages\/(?:eslint-plugin|integration-tests|migrate|nx|schematics)\/|template(?:-desktop)?\/)/;
 // What a pull request leaves to the Android release build and the iOS device tests: code bundled
 // for both systems, the CSS compiler and the test library. An iOS branch in a shared file first
 // meets an iOS release build on main. The rest of `metro`, and `device` and `expo`, are left out,
@@ -35,6 +38,7 @@ export function classify(files, desktopPinsChanged = true) {
     file.startsWith('examples/') ||
     (product(file) &&
       !file.startsWith('packages/integration-tests/') &&
+      !file.startsWith(benchmarks) &&
       (!file.startsWith(workflowFiles) || file === `${workflowFiles}docs.yml`));
   const mobile = (file, workflow) =>
     product(file) &&
@@ -56,7 +60,10 @@ export function classify(files, desktopPinsChanged = true) {
 
   return {
     workspace: matches(workspace),
-    coverage: matches((file) => workspace(file) && !file.startsWith('apps/documentation/')),
+    coverage: matches(
+      (file) =>
+        workspace(file) && !file.startsWith('apps/documentation/') && !file.startsWith(benchmarks),
+    ),
     published: matches(
       (file) =>
         product(file) &&

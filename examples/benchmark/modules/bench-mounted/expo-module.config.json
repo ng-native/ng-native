@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android", "macos"],
+  "apple": {
+    "modules": ["BenchMountedModule"]
+  },
+  "android": {
+    "modules": ["dev.ngnative.bench.mounted.BenchMountedModule"]
+  }
+}
