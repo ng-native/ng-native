@@ -135,7 +135,9 @@ export const OPS: Readonly<Record<string, Op>> = {
  * the main thread afterwards, and a JavaScript frame callback does not wait for the mount: a
  * change that took seconds to mount read as done in milliseconds. `AppState.getCurrentAppState`
  * answers from the main queue on iOS and from the UI thread on the desktop host, so its answer
- * comes after every mount queued before it.
+ * comes after every mount queued before it. On Android it answers from a background thread, so
+ * there the app's own `BenchMounted` module (modules/bench-mounted) waits for the UI thread's
+ * next frame instead: its mount, then its drawing.
  */
 export function frame(): Promise<void> {
   return new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))).then(
@@ -147,7 +149,14 @@ interface AppStateModule {
   getCurrentAppState(success: () => void, failure: () => void): void;
 }
 
+interface BenchMountedModule {
+  mounted(): Promise<void>;
+}
+
 function mounted(): Promise<void> {
+  const android = (globalThis as { expo?: { modules?: { BenchMounted?: BenchMountedModule } } })
+    .expo?.modules?.BenchMounted;
+  if (android) return android.mounted();
   const appState = NativeModules['AppState'] as AppStateModule | undefined;
   if (!appState) return Promise.resolve();
   return new Promise((resolve) => appState.getCurrentAppState(resolve, resolve));
@@ -155,7 +164,10 @@ function mounted(): Promise<void> {
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The harness's server. A simulator shares the Mac's loopback, so this is right for both. */
+/**
+ * The harness's server. A simulator shares the Mac's loopback, and on an Android device the harness
+ * forwards the port to it (`adb reverse`), so this is right everywhere.
+ */
 const BASE = 'http://127.0.0.1:51742';
 
 interface Command {

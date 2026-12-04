@@ -48,7 +48,8 @@ const fmt = (n, digits = 1) => (n === null || n === undefined ? '-' : Number(n).
 function row(label, values, digits = 1) {
   const numbers = values.filter((v) => typeof v === 'number');
   const best = numbers.length > 1 ? Math.min(...numbers) : null;
-  return `| ${label} | ${values.map((v) => (v === best ? `**${fmt(v, digits)}**` : fmt(v, digits))).join(' | ')} |`;
+  // `best` is null with fewer than two numbers, and an empty cell is never the best.
+  return `| ${label} | ${values.map((v) => (best !== null && v === best ? `**${fmt(v, digits)}**` : fmt(v, digits))).join(' | ')} |`;
 }
 
 /** @param {ReturnType<typeof load>} platforms */
@@ -59,9 +60,16 @@ export function markdown(platforms) {
     const list = ids.map((id) => apps.get(id));
     // The days the apps in the tables were measured, which differ when one app was re-run.
     const dates = [...new Set(list.map((r) => r.date.slice(0, 10)))].sort().join(' and ');
-    out.push(`## ${platform === 'macos' ? 'macOS' : 'iOS simulator'}`, '');
+    const title =
+      { macos: 'macOS', ios: 'iOS simulator', android: 'Android' }[platform] ?? platform;
+    out.push(`## ${title}`, '');
+    // On Android, the device the apps ran on; the Mac only drove it.
+    const where =
+      platform === 'android'
+        ? `${machine.device} (${machine.soc}), Android ${machine.android}`
+        : `${machine.cpu}, ${machine.memoryGb} GB, macOS ${machine.macos}`;
     out.push(
-      `${machine.cpu}, ${machine.memoryGb} GB, macOS ${machine.macos}. ${dates}. ` +
+      `${where}. ${dates}. ` +
         `${options.launches} timed launches after a warm-up, ${options.iterations - 2} timed iterations of each operation after two warm-ups; medians. Lower is better; the best in each row is bold.`,
       '',
     );
@@ -161,10 +169,10 @@ export function markdown(platforms) {
       );
     out.push('');
 
-    out.push('### Relative to the native baseline', '');
+    // Only where the native baseline ran: Android has none yet.
     const base = apps.get('swiftui');
     if (base) {
-      out.push(head, rule);
+      out.push('### Relative to the native baseline', '', head, rule);
       const ratio = (r, pick) => {
         const a = pick(r);
         const b = pick(base);

@@ -4,7 +4,7 @@
     "slug": "benchmark",
     "version": "1.0.0",
     "newArchEnabled": true,
-    "platforms": ["ios", "macos"],
+    "platforms": ["ios", "android", "macos"],
     "experiments": {
       "outOfTreePlatforms": true
     },
@@ -20,6 +20,9 @@
         }
       }
     },
-    "plugins": ["@ng-native/metro", "@ng-native/desktop"]
+    "plugins": ["@ng-native/metro", "@ng-native/desktop"],
+    "android": {
+      "package": "dev.ngnative.bench"
+    }
   }
 }

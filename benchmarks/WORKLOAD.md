@@ -73,17 +73,21 @@ beyond what the framework does by default and what its docs recommend for a list
 The time is from just before the state change to **the first frame after the framework has
 committed the change**, with the change in the views that draw it:
 
-| framework               | how the app waits                                                                                                     |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Web (Electron, Tauri)   | `requestAnimationFrame` then `setTimeout(0)` inside it (paint ran)                                                    |
-| ng-native, React Native | the same, then a round trip through the main thread: `AppState.getCurrentAppState`, which answers from the main queue |
-| Flutter                 | `await WidgetsBinding.instance.endOfFrame`                                                                            |
-| SwiftUI                 | the next display-link tick after the change's run-loop turn                                                           |
+| framework               | how the app waits                                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web (Electron, Tauri)   | `requestAnimationFrame` then `setTimeout(0)` inside it (paint ran)                                                                                                         |
+| ng-native, React Native | the same, then a round trip through the main thread: `AppState.getCurrentAppState`, which answers from the main queue (on Android, the app's own `BenchMounted.mounted()`) |
+| Flutter                 | `await WidgetsBinding.instance.endOfFrame`                                                                                                                                 |
+| SwiftUI                 | the next display-link tick after the change's run-loop turn                                                                                                                |
 
 ng-native and React Native commit on the JavaScript thread and mount the views on the main thread
 afterwards, and a JavaScript frame callback does not wait for the mount: without the round trip, a
 change the main thread took seconds to mount read as done in milliseconds. The answer of a
-main-queue method comes after every mount queued before it.
+main-queue method comes after every mount queued before it. Android answers `AppState` from a
+background thread, so there the app waits with a module of its own instead
+([`examples/benchmark/modules/bench-mounted`](../examples/benchmark/modules/bench-mounted)): it
+answers after the UI thread's next frame, whose callbacks mount what was committed and whose
+traversal draws it.
 
 Clock: `performance.now()` (JS), `Stopwatch` (Dart), `CACurrentMediaTime()` (Swift). Report
 milliseconds with at least 0.01 precision.
@@ -98,7 +102,8 @@ JSON. Responses carry `Access-Control-Allow-Origin: *`. The app is the client th
    rule as an operation - the app sends `POST /ready` with `{ "app": "<id>", "t": <epoch ms> }`.
    `t` is wall-clock time (`Date.now()`, `DateTime.now().millisecondsSinceEpoch`,
    `Date().timeIntervalSince1970 * 1000`). The harness took its own wall-clock time just before it
-   launched the process, so launch time is `t - launchedAt`.
+   launched the process, so launch time is `t - launchedAt`. On Android it reads the device's
+   clock instead, in the shell that starts the app, so the two clocks never meet.
 2. **Commands.** The app then loops: `GET /cmd?app=<id>` (the server holds the request until it
    has a command, so this can wait minutes: no client timeout under 10 minutes), performs the
    command, `POST /result`, and asks again. Commands:
@@ -128,6 +133,10 @@ Release builds only, built the way the framework's docs say to ship:
 - **iOS simulator:** a Release-configuration `.app` for the simulator, installed with
   `xcrun simctl install`, launched with `xcrun simctl launch`. Bundle ids:
   `dev.ngnative.bench.<id with dashes removed>`, e.g. `dev.ngnative.bench.reactnative`.
+- **Android:** a release APK (arm64-v8a), installed with `adb install`, launched with
+  `am start -n <package>/.MainActivity` on one device. The harness forwards the port to the device
+  with `adb reverse`, so the app reaches it on `127.0.0.1` there too, and the app must allow
+  cleartext traffic (`android:usesCleartextTraffic`).
 - On iOS and macOS, App Transport Security must allow plain HTTP to `127.0.0.1`
   (`NSAppTransportSecurity` / `NSAllowsLocalNetworking = true`), and a sandboxed macOS app needs
   the `com.apple.security.network.client` entitlement.

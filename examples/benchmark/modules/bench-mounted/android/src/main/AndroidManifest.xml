@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- The harness is plain HTTP on the device's loopback (adb reverse), which a release build
+       refuses unless the app allows cleartext traffic. -->
+  <application android:usesCleartextTraffic="true" />
+</manifest>

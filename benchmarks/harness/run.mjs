@@ -4,6 +4,7 @@
  *
  *   node harness/run.mjs --platform macos                    # every app with a macOS build
  *   node harness/run.mjs --platform ios --apps flutter,swiftui
+ *   node harness/run.mjs --platform android --apps ng-native,react-native
  *   node harness/run.mjs --platform macos --build            # run each app's build command first
  *   node harness/run.mjs --platform macos --launches 7 --iterations 12
  *
@@ -18,7 +19,8 @@
  *   then once more, empty, after the operations
  *
  * Nothing else should be running: close other apps, plug in the Mac, leave it alone. Apps run one
- * at a time, and the iOS apps on one simulator that nothing else uses.
+ * at a time, the iOS apps on one simulator that nothing else uses, and the Android apps on one
+ * device over adb (androidMemoryOf and androidIdleOf below say which readings differ there).
  */
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import {
@@ -193,6 +195,78 @@ function signalGroup(pgid, signal) {
   }
 }
 
+/**
+ * The Android device the apps run on: `BENCH_ANDROID_SERIAL`, or the one device adb has attached.
+ * With several, adb would refuse every command, so the harness asks which instead.
+ */
+function androidSerial() {
+  if (process.env.BENCH_ANDROID_SERIAL) return process.env.BENCH_ANDROID_SERIAL;
+  const devices = execFileSync('adb', ['devices'], { encoding: 'utf8' })
+    .split('\n')
+    .slice(1)
+    .map((line) => /^(\S+)\s+device$/.exec(line.trim())?.[1])
+    .filter(Boolean);
+  if (devices.length !== 1) {
+    throw new Error(
+      `${devices.length} Android devices are attached: set BENCH_ANDROID_SERIAL to the serial of the one to use`,
+    );
+  }
+  return /** @type {string} */ (devices[0]);
+}
+
+/** A command on the Android device, its output as text. @param {string[]} args */
+function adb(...args) {
+  return execFileSync('adb', ['-s', androidSerial(), ...args], { encoding: 'utf8' });
+}
+
+/**
+ * Memory of an Android app: its proportional set size from `dumpsys meminfo`, Android's own
+ * measure of an app's memory (private pages, and a share of each shared one). macOS and the
+ * simulator report a process's physical footprint instead, so compare Android with Android.
+ *
+ * @param {number} pid @param {string} name
+ */
+function androidMemoryOf(pid, name) {
+  const text = adb('shell', 'dumpsys', 'meminfo', String(pid));
+  const pss = /TOTAL PSS:\s+(\d+)/.exec(text);
+  if (!pss) throw new Error(`dumpsys meminfo ${pid} printed no TOTAL PSS:\n${text.slice(0, 2000)}`);
+  const mb = round((Number(pss[1]) * 1024) / MB);
+  return { mb, processes: [{ pid, mb, name }] };
+}
+
+/**
+ * CPU of an Android app over `secs`: the ticks its threads ran (`utime` and `stime` in
+ * `/proc/<pid>/stat`, 100 a second), as a percentage of one core. Android has no per-process count
+ * of wakeups to read without root, so that column stays empty.
+ *
+ * @param {number} pid @param {number} secs
+ */
+async function androidIdleOf(pid, secs) {
+  const ticks = () => {
+    const stat = adb('shell', 'cat', `/proc/${pid}/stat`);
+    // After the command name, which is in parentheses and may hold spaces: utime and stime are
+    // the 12th and 13th fields.
+    const fields = stat
+      .slice(stat.lastIndexOf(')') + 2)
+      .trim()
+      .split(/\s+/);
+    return Number(fields[11]) + Number(fields[12]);
+  };
+  const before = ticks();
+  await wait(secs * 1000);
+  return { cpu: round((ticks() - before) / secs), wakeups: null };
+}
+
+/**
+ * Whether the Android device's screen is off or locked. An app behind the lock screen is stopped,
+ * so it would never report its first frame.
+ */
+function androidLocked() {
+  const power = adb('shell', 'dumpsys', 'power');
+  const window = adb('shell', 'dumpsys', 'window');
+  return !/mWakefulness=Awake/.test(power) || /isKeyguardShowing=true/.test(window);
+}
+
 /** Launchers: start the app, return its pid, and stop it. */
 const platforms = {
   macos: {
@@ -280,12 +354,77 @@ const platforms = {
     },
     bundle: (app) => path.resolve(app.dir, app.ios.app),
   },
+  android: {
+    async launch(app) {
+      const pkg = app.android.package;
+      adb('reverse', 'tcp:51742', 'tcp:51742');
+      adb('shell', 'am', 'force-stop', pkg);
+      // The launch time from the device's clock, the one the app's `Date.now()` reads: the Mac's
+      // differs by however far the two have drifted. `date` runs in the same shell as `am start`,
+      // so the time includes starting the activity, as `simctl launch` does on iOS.
+      const out = adb('shell', `date +%s%N; am start -n ${pkg}/.MainActivity`);
+      const launchedAt = Number(BigInt(out.trim().split('\n')[0]) / 1_000_000n);
+      let pid = 0;
+      for (let waited = 0; !pid && waited < 10_000; waited += 100) {
+        pid = Number(
+          spawnSync('adb', ['-s', androidSerial(), 'shell', 'pidof', pkg], {
+            encoding: 'utf8',
+          }).stdout.trim(),
+        );
+        if (!pid) await wait(100);
+      }
+      if (!pid) throw new Error(`${pkg} has no process 10 s after am start:\n${out}`);
+      return {
+        pid,
+        launchedAt,
+        log: () => '',
+        async stop() {
+          adb('shell', 'am', 'force-stop', pkg);
+        },
+      };
+    },
+    install(app) {
+      execFileSync(
+        'adb',
+        ['-s', androidSerial(), 'install', '-r', path.resolve(app.dir, app.android.apk)],
+        { stdio: 'inherit' },
+      );
+    },
+    bundle: (app) => path.resolve(app.dir, app.android.apk),
+    // An APK is already the zip a user downloads.
+    size: (bundle) => ({
+      appMb: round(statSync(bundle).size / MB),
+      zippedMb: round(statSync(bundle).size / MB),
+    }),
+    memory: (app, pid) => androidMemoryOf(pid, app.android.package),
+    idle: (pid, secs) => androidIdleOf(pid, secs),
+    // `kill -0` from adb's shell user is refused for an app's process, so ask for its pids instead.
+    alive: (pid, app) =>
+      spawnSync('adb', ['-s', androidSerial(), 'shell', 'pidof', app.android.package], {
+        encoding: 'utf8',
+      })
+        .stdout.trim()
+        .split(/\s+/)
+        .includes(String(pid)),
+    locked: androidLocked,
+    machine: androidDevice,
+  },
 };
+
+/** The Android device a run measured, for the report. */
+function androidDevice() {
+  const prop = (name) => adb('shell', 'getprop', name).trim();
+  return {
+    device: prop('ro.product.model'),
+    soc: `${prop('ro.soc.manufacturer')} ${prop('ro.soc.model')}`.trim(),
+    android: prop('ro.build.version.release'),
+  };
+}
 
 /**
  * One app, start to finish.
  *
- * @param {any} app @param {'macos' | 'ios'} platform @param {BenchServer} server
+ * @param {any} app @param {'macos' | 'ios' | 'android'} platform @param {BenchServer} server
  * @param {string} proctree @param {{ launches: number, iterations: number, idleSecs: number }} options
  */
 async function measureApp(app, platform, server, proctree, options) {
@@ -294,11 +433,15 @@ async function measureApp(app, platform, server, proctree, options) {
   if (!existsSync(bundle))
     throw new Error(`${app.id}: no build at ${bundle}. Build it, or pass --build.`);
   launcher.install?.(app);
+  const memory = (pid) => launcher.memory?.(app, pid) ?? memoryOf(proctree, pid);
 
   const result = {
     id: app.id,
     platform,
-    size: { appMb: round(treeBytes(bundle) / MB), zippedMb: round(zippedBytes(bundle) / MB) },
+    size: launcher.size?.(bundle) ?? {
+      appMb: round(treeBytes(bundle) / MB),
+      zippedMb: round(zippedBytes(bundle) / MB),
+    },
     launches: [],
     coldLaunchMs: null,
     launchMs: null,
@@ -329,14 +472,16 @@ async function measureApp(app, platform, server, proctree, options) {
       }
 
       await wait(3000);
-      const idle = memoryOf(proctree, running.pid);
+      const idle = memory(running.pid);
       result.idleMb = idle.mb;
       result.idleProcesses = idle.processes;
-      const cpu = idleOf(proctree, running.pid, options.idleSecs);
+      const cpu = launcher.idle
+        ? await launcher.idle(running.pid, options.idleSecs)
+        : idleOf(proctree, running.pid, options.idleSecs);
       result.idleCpu = cpu.cpu;
       result.idleWakeups = cpu.wakeups;
       process.stdout.write(
-        `  idle: ${idle.mb} MB in ${idle.processes.length} process(es), ${cpu.cpu}% CPU, ${cpu.wakeups} wakeups/s\n`,
+        `  idle: ${idle.mb} MB in ${idle.processes.length} process(es), ${cpu.cpu}% CPU${cpu.wakeups === null ? '' : `, ${cpu.wakeups} wakeups/s`}\n`,
       );
 
       // Memory per row on a fresh app, before the operations fill the heap with their garbage.
@@ -347,7 +492,7 @@ async function measureApp(app, platform, server, proctree, options) {
       ]) {
         await server.send({ cmd: 'state', rows });
         await wait(settleMs);
-        result.memory[label] = memoryOf(proctree, running.pid).mb;
+        result.memory[label] = memory(running.pid).mb;
       }
 
       const samples = Object.fromEntries(OPS.map((op) => [op, []]));
@@ -374,7 +519,7 @@ async function measureApp(app, platform, server, proctree, options) {
       // list. A runtime that keeps its heap at its high-water mark shows it here.
       await server.send({ cmd: 'state', rows: 0 });
       await wait(3000);
-      result.memory.afterOps = memoryOf(proctree, running.pid).mb;
+      result.memory.afterOps = memory(running.pid).mb;
       // BENCH_VMMAP=1: where that memory is, by region type, for telling a runtime's heap from
       // native allocations. macOS only, and only the app's own process.
       if (process.env.BENCH_VMMAP && platform === 'macos') {
@@ -385,7 +530,9 @@ async function measureApp(app, platform, server, proctree, options) {
       await server.send({ cmd: 'quit' }, 10_000).catch(() => {});
     } catch (error) {
       // What the app last printed, and whether it is still running, say why it stopped answering.
-      const alive = spawnSync('kill', ['-0', String(running.pid)]).status === 0;
+      const alive =
+        launcher.alive?.(running.pid, app) ??
+        spawnSync('kill', ['-0', String(running.pid)]).status === 0;
       const log = running.log().slice(-3000);
       const detail = `${alive ? 'still running' : 'exited'}${log ? `, last output:\n${log}` : ''}`;
       throw new Error(`${error instanceof Error ? error.message : error} (the app ${detail})`);
@@ -430,7 +577,8 @@ async function main(argv) {
     return at >= 0 ? argv[at + 1] : fallback;
   };
   const platform = option('--platform', 'macos');
-  if (!(platform in platforms)) throw new Error(`--platform is macos or ios, not ${platform}`);
+  if (!(platform in platforms))
+    throw new Error(`--platform is macos, ios or android, not ${platform}`);
   const wanted = option('--apps')?.split(',');
   const count = (name, fallback, min) => {
     const value = Number(option(name, fallback));
@@ -452,6 +600,8 @@ async function main(argv) {
   }
   if (!apps.length) throw new Error(`No app has a ${platform} entry in its bench.json.`);
 
+  // The screen that has to stay unlocked: the device's on Android, the Mac's otherwise.
+  const locked = platforms[platform].locked ?? screenLocked;
   const proctree = buildProctree();
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130));
   const server = await new BenchServer().start();
@@ -464,7 +614,7 @@ async function main(argv) {
   try {
     for (const app of apps) {
       console.log(`\n${app.id} (${platform})`);
-      if (screenLocked() && !argv.includes('--allow-locked')) {
+      if (locked() && !argv.includes('--allow-locked')) {
         failed = true;
         console.error('  FAILED: the screen is locked; unlock it and run again');
         results.push({ id: app.id, platform, error: 'the screen was locked' });
@@ -485,7 +635,7 @@ async function main(argv) {
       }
       try {
         const result = await measureApp(app, platform, server, proctree, options);
-        if (screenLocked() && !argv.includes('--allow-locked')) {
+        if (locked() && !argv.includes('--allow-locked')) {
           throw new Error('the screen locked during the run');
         }
         results.push(result);
@@ -512,7 +662,13 @@ async function main(argv) {
   writeFileSync(
     file,
     JSON.stringify(
-      { platform, machine: machine(), date: new Date().toISOString(), options, results },
+      {
+        platform,
+        machine: { ...machine(), ...platforms[platform].machine?.() },
+        date: new Date().toISOString(),
+        options,
+        results,
+      },
       null,
       2,
     ) + '\n',

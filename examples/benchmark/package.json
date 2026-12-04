@@ -5,6 +5,9 @@
   "main": "src/main.ts",
   "scripts": {
     "start": "expo start",
+    "bench:android:native": "sh scripts/build-android.sh native",
+    "bench:android:ng-native": "sh scripts/build-android.sh ng-native",
+    "bench:android:react-native": "sh scripts/build-android.sh react-native",
     "bench:ios:native": "sh scripts/build-ios.sh native",
     "bench:ios:ng-native": "sh scripts/build-ios.sh ng-native",
     "bench:ios:react-native": "sh scripts/build-ios.sh react-native",
