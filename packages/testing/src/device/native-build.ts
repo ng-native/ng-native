@@ -157,7 +157,11 @@ async function buildIos(
   const workspace = readdirSync(native).find((name) => name.endsWith('.xcworkspace'));
   if (!workspace) throw new Error(`No .xcworkspace in ${native}`);
   const scheme = workspace.replace(/\.xcworkspace$/, '');
-  const derived = path.join(dir, 'derived');
+  // The same folder whatever the fingerprint: the compile commands carry its path, and ccache
+  // (React Native's Podfile setting, `USE_CCACHE=1`) keys a compile by its command, so a path
+  // with the fingerprint in it makes every build, the one a changed fingerprint needs, a miss.
+  const derived = path.join(path.dirname(dir), `${path.basename(native)}-derived`);
+  rmSync(derived, { recursive: true, force: true });
   await runCommand(
     'xcodebuild',
     [
